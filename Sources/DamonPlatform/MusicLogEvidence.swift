@@ -64,6 +64,8 @@ public struct MusicLogPlaybackContext: Sendable {
 public struct MusicLogLifecycleSelector: Sendable {
     /// Bounds early lifecycles on same-rate track changes to reduce stale attribution.
     public static let trackChangeEarlyStartLimit: TimeInterval = 5
+    /// A queued lifecycle may prebuffer earlier, provided its report is fresh at the boundary.
+    public static let trackChangePrebufferedStartLimit: TimeInterval = 30
     /// The nearest lifecycle must beat every competitor by this margin.
     public static let competingLifecycleMargin: TimeInterval = 3
 
@@ -71,21 +73,24 @@ public struct MusicLogLifecycleSelector: Sendable {
     public let estimatedStart: Date
     public let maximumStartOffset: TimeInterval
     public let maximumEarlyStart: TimeInterval?
+    public let maximumPrebufferedStartOffset: TimeInterval?
     /// Lifecycles already attributed to a different track; they cannot belong to this one.
     public var excludedLifecycles: Set<String> = []
 
     public init(
         reportedRate: Int, estimatedStart: Date, maximumStartOffset: TimeInterval = 15,
-        maximumEarlyStart: TimeInterval? = nil
+        maximumEarlyStart: TimeInterval? = nil,
+        maximumPrebufferedStartOffset: TimeInterval? = nil
     ) {
         self.reportedRate = reportedRate
         self.estimatedStart = estimatedStart
         self.maximumStartOffset = maximumStartOffset
         self.maximumEarlyStart = maximumEarlyStart
+        self.maximumPrebufferedStartOffset = maximumPrebufferedStartOffset
     }
 
-    /// Track changes without a rate change limit early lifecycles; rate changes allow Music's
-    /// prebuffered lifecycle to start up to 30 s before the observed boundary.
+    /// Rate changes use a normal 30-second start window. Same-rate track changes use a
+    /// separate 30-second prebuffer window only when the decoder report is fresh at the boundary.
     public static func forEpoch(
         reportedRate: Int, estimatedStart: Date, previousKnownRate: Int?, trackChanged: Bool
     ) -> MusicLogLifecycleSelector {
@@ -93,19 +98,35 @@ public struct MusicLogLifecycleSelector: Sendable {
         return MusicLogLifecycleSelector(
             reportedRate: reportedRate, estimatedStart: estimatedStart,
             maximumStartOffset: rateChanged ? 30 : 15,
-            maximumEarlyStart: trackChanged && !rateChanged ? trackChangeEarlyStartLimit : nil
+            maximumEarlyStart: trackChanged && !rateChanged ? trackChangeEarlyStartLimit : nil,
+            maximumPrebufferedStartOffset: trackChanged && !rateChanged
+                ? trackChangePrebufferedStartLimit : nil
         )
     }
 
     public func eligible(_ events: [MusicLogEvidence]) -> [MusicLogEvidence] {
         events.filter { event in
-            guard event.matches(
-                reportedRate: reportedRate, estimatedStart: estimatedStart, maximumStartOffset: maximumStartOffset
-            ), event.playbackStartAt != nil else { return false }
+            guard event.playbackStartAt != nil else { return false }
+            let normallyTimed = event.matches(
+                reportedRate: reportedRate, estimatedStart: estimatedStart,
+                maximumStartOffset: maximumStartOffset
+            )
+            let boundaryFreshPrebuffer = maximumPrebufferedStartOffset.flatMap { startLimit in
+                maximumEarlyStart.map { reportLimit in
+                    event.matches(
+                        reportedRate: reportedRate, estimatedStart: estimatedStart,
+                        maximumStartOffset: startLimit
+                    )
+                        && abs(event.at.timeIntervalSince(estimatedStart)) <= reportLimit
+                }
+            } ?? false
+            guard normallyTimed || boundaryFreshPrebuffer else { return false }
             if let lifecycle = event.lifecycle, excludedLifecycles.contains(lifecycle) { return false }
             // Music can start a queued item early but reports its format when it begins rendering,
             // so the report time, not the start time, bounds how stale a lifecycle may be.
-            return maximumEarlyStart.map { event.at >= estimatedStart.addingTimeInterval(-$0) } ?? true
+            if boundaryFreshPrebuffer { return true }
+            return normallyTimed
+                && (maximumEarlyStart.map { event.at >= estimatedStart.addingTimeInterval(-$0) } ?? true)
         }
     }
 

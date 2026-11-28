@@ -107,7 +107,7 @@ struct TrackTransitionRegressionTests {
         #expect(advance.select(from: beforeReport) == nil)
     }
 
-    @Test func rateChangeAllowsPrebufferedLifecycleButSameRateSkipDoesNot() throws {
+    @Test func rateChangeAndBoundaryFreshSameRateTransitionAllowPrebufferedLifecycle() throws {
         let events = try Self.parse([
             .start("13:00:00.000", "0x1|I/AAA.01"),
             .report("13:00:20.000", "0x1|I/AAA.01", rate: 96_000, depth: 24)
@@ -118,6 +118,45 @@ struct TrackTransitionRegressionTests {
         #expect(rateChange.select(from: events)?.depth == 24)
         let sameRateSkip = Self.selector(
             rate: 96_000, estimatedStart: "13:00:16.000", previousRate: 96_000, trackChanged: true
+        )
+        #expect(sameRateSkip.select(from: events)?.depth == 24)
+        #expect(sameRateSkip.attributableLifecycle(from: events) == "<0x1|I/AAA.01>")
+    }
+
+    @Test func observedSameRateBoundaryReportsPublishAtSixteenAndTwentyFourBits() throws {
+        for depth in [16, 24] {
+            let events = try Self.parse([
+                .start("13:00:00.000", "0x1|I/LIVE.01"),
+                .report("13:00:19.450", "0x1|I/LIVE.01", rate: 44_100, depth: depth)
+            ])
+            let sameRateSkip = Self.selector(
+                rate: 44_100, estimatedStart: "13:00:19.500",
+                previousRate: 44_100, trackChanged: true
+            )
+            #expect(sameRateSkip.select(from: events)?.depth == depth)
+        }
+    }
+
+    @Test func sameRateTransitionRejectsStalePrebufferedReport() throws {
+        let events = try Self.parse([
+            .start("13:00:00.000", "0x1|I/AAA.01"),
+            .report("13:00:09.000", "0x1|I/AAA.01", rate: 96_000, depth: 24)
+        ])
+        let sameRateSkip = Self.selector(
+            rate: 96_000, estimatedStart: "13:00:16.000", previousRate: 96_000, trackChanged: true
+        )
+        #expect(sameRateSkip.select(from: events) == nil)
+    }
+
+    @Test func sameRateBoundaryReportRejectsConflictingPrebufferedLifecycles() throws {
+        let events = try Self.parse([
+            .start("13:00:00.000", "0x1|I/AAA.01"),
+            .report("13:00:19.950", "0x1|I/AAA.01", rate: 44_100, depth: 24),
+            .start("12:59:58.500", "0x2|I/BBB.01"),
+            .report("13:00:20.050", "0x2|I/BBB.01", rate: 44_100, depth: 16)
+        ])
+        let sameRateSkip = Self.selector(
+            rate: 44_100, estimatedStart: "13:00:20.000", previousRate: 44_100, trackChanged: true
         )
         #expect(sameRateSkip.select(from: events) == nil)
     }

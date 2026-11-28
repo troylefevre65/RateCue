@@ -48,6 +48,13 @@ actual playback start or the source format. The Back-twice improvement passed
 regression tests and log replay but has not yet been confirmed live. See the
 [listening results and remaining hazards](MCP-PLAN.md#monitored-listening-session).
 
+For a same-rate track change, a prebuffered decoder lifecycle may now start up
+to 30 seconds early only when its decoder report is within five seconds of the
+observed boundary, is rate-consistent, is not excluded by lifecycle attribution,
+and agrees with nearby competing lifecycles. Other same-rate candidates retain
+the 15-second lifecycle-start bound. This remains unverified correlation evidence,
+not source-format proof.
+
 ## Build and run
 
 Requires macOS 15 or later, Xcode 16 or later with its command-line tools selected, and Swift 6 or later. Music is needed for live playback tests, not the automated test suite. A DAC is optional for monitoring and required only for relevant hardware trials.
