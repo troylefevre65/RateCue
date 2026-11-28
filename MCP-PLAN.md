@@ -330,6 +330,21 @@ not yet known. These are small observational samples, not independent
 verification of source depth, and they did not repeat the Back-twice
 interaction. Device alignment remained unknown in the captured session.
 
+**November 28 same-rate prebuffer candidate.** A later StreamWatch session
+captured two controlled organic-transition/restart pairs. In each organic
+transition, the selected lifecycle began approximately 19 seconds before the
+estimated track start but its matching 44.1 kHz decoder report arrived at the
+boundary. RateCue withheld 24-bit depth in one pair and 16-bit depth in the
+other. Restarting each same track produced a new lifecycle at approximately
+the boundary and RateCue published the unchanged depth in 1.217 s and 0.926 s.
+The original prebuffer window plus the live restarts support a narrow
+remediation hypothesis: allow a same-rate track-change lifecycle to start up
+to 30 seconds early only when its report is within five seconds of the
+observed boundary. The normal 15-second bound, lifecycle exclusions,
+rate agreement and competing-depth checks remain in force. This is
+correlation evidence, not source-format proof; the candidate requires
+regression tests and a new live comparison.
+
 ## Research sequence and decision gates
 
 The objective is to assess whether a local agent can eventually improve
