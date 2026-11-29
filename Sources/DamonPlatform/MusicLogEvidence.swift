@@ -203,30 +203,6 @@ public struct TransientPlaybackObservationHold: Sendable {
     }
 }
 
-public enum PlaybackObservationRecovery {
-    public static let maximumGapSeconds: TimeInterval = 300
-    public static let positionToleranceSeconds: TimeInterval = 15
-
-    public static func canRestore(
-        previous: PlaybackSample, current: PlaybackSample, sameProcess: Bool
-    ) -> Bool {
-        guard sameProcess,
-              let old = previous.playback, old.state == .playing,
-              let currentPlayback = current.playback, currentPlayback.state == .playing,
-              let oldTrackID = old.trackID, !oldTrackID.isEmpty,
-              oldTrackID == currentPlayback.trackID,
-              let oldRate = old.reportedRate, oldRate > 0,
-              oldRate == currentPlayback.reportedRate,
-              let oldPosition = old.position, oldPosition.isFinite,
-              let currentPosition = currentPlayback.position, currentPosition.isFinite else {
-            return false
-        }
-        let gap = current.at - previous.at
-        guard (0...Self.maximumGapSeconds).contains(gap) else { return false }
-        return abs(currentPosition - (oldPosition + gap)) <= Self.positionToleranceSeconds
-    }
-}
-
 public struct MusicPlaybackLogAnchor: Sendable {
     private var trackID: String?
     private var startedAt: Date?

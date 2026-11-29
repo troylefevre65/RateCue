@@ -80,45 +80,6 @@ struct MusicLogEvidenceTests {
         #expect(afterRecovery)
     }
 
-    @Test func playbackObservationRecoveryRestoresOnlyContinuousSameTrackEvidence() {
-        func sample(
-            trackID: String, position: Double, rate: Int, at: TimeInterval
-        ) -> PlaybackSample {
-            PlaybackSample(
-                outputs: nil,
-                playback: Playback(
-                    state: .playing, trackID: trackID, position: position, file: nil, reportedRate: rate
-                ),
-                format: nil, route: nil, message: "playing", at: at
-            )
-        }
-        let previous = sample(trackID: "same", position: 60, rate: 44_100, at: 100)
-        #expect(PlaybackObservationRecovery.canRestore(
-            previous: previous, current: sample(trackID: "same", position: 120, rate: 44_100, at: 160),
-            sameProcess: true
-        ))
-        #expect(!PlaybackObservationRecovery.canRestore(
-            previous: previous, current: sample(trackID: "other", position: 120, rate: 44_100, at: 160),
-            sameProcess: true
-        ))
-        #expect(!PlaybackObservationRecovery.canRestore(
-            previous: previous, current: sample(trackID: "same", position: 0, rate: 44_100, at: 160),
-            sameProcess: true
-        ))
-        #expect(!PlaybackObservationRecovery.canRestore(
-            previous: previous, current: sample(trackID: "same", position: 120, rate: 96_000, at: 160),
-            sameProcess: true
-        ))
-        #expect(!PlaybackObservationRecovery.canRestore(
-            previous: previous, current: sample(trackID: "same", position: 361, rate: 44_100, at: 401),
-            sameProcess: true
-        ))
-        #expect(!PlaybackObservationRecovery.canRestore(
-            previous: previous, current: sample(trackID: "same", position: 120, rate: 44_100, at: 160),
-            sameProcess: false
-        ))
-    }
-
     @Test func playbackLogAnchorSurvivesPauseAndResetsOnTrackOrRestart() {
         let startedAt = Date(timeIntervalSince1970: 1_700_000_000)
         var anchor = MusicPlaybackLogAnchor()

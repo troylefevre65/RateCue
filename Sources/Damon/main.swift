@@ -57,7 +57,6 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var rateDetectionMilliseconds: Int?
     private var depthDetectionMilliseconds: Int?
     private var observationHold = TransientPlaybackObservationHold()
-    private var observationUnavailable = false
     private var logEvidenceContext = MusicLogPlaybackContext()
     private let menuDiagnostics = MenuDiagnosticsStore()
     private var lastMenuDiagnosticsAt = 0.0
@@ -123,7 +122,6 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let version = self.audioRefresh.version
                 await self.tick()
                 let pendingLogEvidence = self.automation
-                    && !self.observationUnavailable
                     && self.previous?.playback?.state == .playing
                     && self.previous?.playback?.reportedRate != nil
                     && self.logEvidenceBackfilledEpoch != self.epoch
@@ -140,7 +138,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 } else if let logProbeWake {
                     logProbeWake
                 } else if self.previous?.playback?.state == .playing {
-                    self.observationUnavailable ? 500 : 300
+                    300
                 } else {
                     self.automation && self.previous?.playback != nil ? 500 : 1_000
                 }
@@ -164,7 +162,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func scheduleLogEvidenceRead() {
         let now = ProcessInfo.processInfo.systemUptime
-        guard !observationUnavailable, logEvidenceTask == nil,
+        guard logEvidenceTask == nil,
               now >= nextLogEvidenceProbeAt,
               logEvidenceBackfilledEpoch != epoch,
               logEvidenceAttempts < MusicLogProbeTiming.maximumAttempts,
@@ -277,37 +275,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sameProcess: pid != nil && pid == previousMusicPID,
             previousWasPlaying: previous?.playback?.state == .playing
         )
-        let sameMusicProcess = pid != nil && pid == previousMusicPID
-        if enabled, !holdPlayback, observedSample.playback == nil, sameMusicProcess,
-           previous?.playback?.state == .playing {
-            if !observationUnavailable {
-                observationUnavailable = true
-                appendLog("Music observation unavailable; retaining same-track recovery context")
-            }
-            traceSample(
-                observedSample, availableAt: sampleAvailableAt, disposition: .discarded,
-                trackChanged: false, processChanged: false
-            )
-            updateButton()
-            return
-        }
         let sample: PlaybackSample
         if holdPlayback, let previous {
             appendLog("Holding current playback through transient Music observation failure")
             sample = previous
         } else {
             sample = observedSample
-        }
-        let recoveredSameContext = observationUnavailable
-            && previous.map {
-                PlaybackObservationRecovery.canRestore(previous: $0, current: sample, sameProcess: sameMusicProcess)
-            } == true
-        let forceContextChange = observationUnavailable && !recoveredSameContext
-        observationUnavailable = false
-        if recoveredSameContext {
-            appendLog("Restored current playback after transient Music observation failure")
-        } else if forceContextChange {
-            appendLog("Cleared playback context after Music observation could not be reidentified")
         }
         if previousMusicPID != pid {
             logEvidenceContext = MusicLogPlaybackContext()
@@ -318,14 +291,13 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let repeatOrSeek = if let old = previous?.playback?.position, let new = sample.playback?.position {
             old - new > 0.5 && new >= 0 && new < 1
         } else { false }
-        let playbackChanged = forceContextChange
-            || previous?.playback?.trackID != sample.playback?.trackID
+        let playbackChanged = previous?.playback?.trackID != sample.playback?.trackID
             || previous?.playback?.state != sample.playback?.state
             || previous?.playback?.reportedRate != sample.playback?.reportedRate
             || previousMusicPID != pid || formatChanged || repeatOrSeek
         logPlaybackAnchor.observe(
             sample.playback, at: Date(),
-            restarted: repeatOrSeek || previousMusicPID != pid || forceContextChange
+            restarted: repeatOrSeek || previousMusicPID != pid
         )
         if previous?.playback?.reportedRate != sample.playback?.reportedRate {
             automaticPanelTask?.cancel()
@@ -507,11 +479,6 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func formatDisplay() -> FormatDisplay {
-        if observationUnavailable {
-            return FormatDisplay(
-                verified: Format(), playback: nil, panel: nil, epoch: epoch, depthEstimate: nil
-            )
-        }
         return FormatDisplay(
             verified: currentFormat, playback: previous?.playback, panel: panelSnapshot, epoch: epoch,
             depthEstimate: depthResolution(for: previous)
@@ -553,10 +520,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             display.statusBarTitle(showRate: showRate, showDepth: showDepth, warning: warning)
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
-        let correlation = (observationUnavailable ? nil : depthResolution(for: previous)).map {
+        let correlation = depthResolution(for: previous).map {
             " • Bit-depth: 16-bit \($0.posterior16)% / 24-bit \($0.posterior24)%"
         } ?? ""
-        button.toolTip = "\(display.certainty.rawValue) • \(status(sample: observationUnavailable ? nil : previous))\(correlation)"
+        button.toolTip = "\(display.certainty.rawValue) • \(status(sample: previous))\(correlation)"
         button.setAccessibilityLabel("RateCue: \(title.string). \(display.certainty.rawValue).")
         publishMenuDiagnostics(display: display, title: title.string)
         if firstTrackTrace != nil {
@@ -642,7 +609,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastMenuDiagnosticsAt >= 0.25 else { return }
         lastMenuDiagnosticsAt = now
-        let resolution = observationUnavailable ? nil : depthResolution(for: previous)
+        let resolution = depthResolution(for: previous)
         let snapshot = MenuDiagnosticsSnapshot(
             snapshotAt: Date(),
             processIdentifier: ProcessInfo.processInfo.processIdentifier,
@@ -653,7 +620,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             correlationConflict: resolution?.conflict ?? false,
             usedHighRatePrior: resolution?.usedHighRatePrior ?? false,
             correlationProvenance: resolution?.provenance.map(\.rawValue) ?? [],
-            playbackState: observationUnavailable ? nil : previous?.playback?.state.rawValue,
+            playbackState: previous?.playback?.state.rawValue,
             automaticPanelStatus: automaticPanelStatus,
             logEvidenceStatus: logEvidenceStatus,
             mostLikelyDepth: (resolution?.posterior24 ?? 50) > (resolution?.posterior16 ?? 50) ? 24 : 16,
@@ -1202,8 +1169,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             || logEvidenceBackfilledEpoch == epoch
             || (logEvidenceAttempts >= MusicLogProbeTiming.maximumAttempts && logEvidenceTask == nil)
         let correlatedDepthAvailable = depthResolution(for: previous)?.candidate != nil
-        guard !observationUnavailable,
-              settings.autoReadMusicPanel, automation, panelTask == nil, automaticPanelTask == nil,
+        guard settings.autoReadMusicPanel, automation, panelTask == nil, automaticPanelTask == nil,
               panelSnapshot == nil, !correlatedDepthAvailable,
               logCollectionSettled,
               automaticPanelAttemptEpoch != epoch
