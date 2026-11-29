@@ -460,6 +460,11 @@ struct DamonTests {
         #expect(try !store.read().autoReadMusicPanel)
     }
 
+    @Test func automaticPanelReadStartsAfterItsTrackBoundaryGracePeriod() {
+        #expect(!MusicFormatPanel.automaticProbeReady(playbackBoundary: 100, now: 101.9))
+        #expect(MusicFormatPanel.automaticProbeReady(playbackBoundary: 100, now: 102))
+    }
+
     @Test func menuDiagnosticsStoreRoundTripsCorrelationState() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

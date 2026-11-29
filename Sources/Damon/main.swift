@@ -417,6 +417,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scheduleAutomaticPanelRead()
         scheduleLogEvidenceRead()
         traceAlignment()
+        if panelSnapshot != nil,
+           let resolution = depthResolution(for: previous),
+           resolution.provenance.contains(.decoderLog) {
+            panelSnapshot = nil
+        }
         let statusNow = ProcessInfo.processInfo.systemUptime
         if settings.developerMode, statusNow - lastDeveloperRefreshAt >= 5 {
             refreshDeveloperStatus(checkLLM: true)
@@ -1319,13 +1324,15 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func scheduleAutomaticPanelRead() {
-        let logCollectionSettled = previous?.playback?.reportedRate == nil
-            || logEvidenceBackfilledEpoch == epoch
-            || (logEvidenceAttempts >= MusicLogProbeTiming.maximumAttempts && logEvidenceTask == nil)
         let correlatedDepthAvailable = depthResolution(for: previous)?.candidate != nil
+        let panelProbeReady = previous?.playback?.reportedRate == nil
+            || MusicFormatPanel.automaticProbeReady(
+                playbackBoundary: playbackBoundary,
+                now: ProcessInfo.processInfo.systemUptime
+            )
         guard settings.autoReadMusicPanel, automation, panelTask == nil, automaticPanelTask == nil,
               panelSnapshot == nil, !correlatedDepthAvailable,
-              logCollectionSettled,
+              panelProbeReady,
               automaticPanelAttemptEpoch != epoch
                 || automaticPanelRetryAt.map({ $0 <= ProcessInfo.processInfo.systemUptime }) == true,
               currentFormat.rate == nil, currentFormat.depth == nil,
