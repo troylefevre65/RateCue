@@ -15,6 +15,7 @@ public enum DamonCLI {
         --local-audio <file-or-folder> | --clear-local-audio
         --monitor-music <on|off>
         --auto-switch <on|off>
+        --midi-setup-switcher <on|off>         Experimental: switch the selected device before the track-start deadline.
         --show-rate <on|off>
         --show-depth <on|off>
     --auto-read-panel <on|off>                 Experimental: lets the menu app operate Music's Lossless panel.
@@ -495,7 +496,7 @@ public enum DamonCLI {
         let options = try parseOptions(
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
                             "--auto-read-panel", "--camera-verification", "--relay-verification",
-                            "--developer-mode"],
+                            "--developer-mode", "--midi-setup-switcher"],
             flags: ["--clear-local-audio"]
         )
         guard !options.isEmpty else { throw CommandError("Provide at least one option to 'config set'.") }
@@ -511,7 +512,8 @@ public enum DamonCLI {
             ("--auto-read-panel", SettingEdit.autoReadMusicPanel),
             ("--camera-verification", SettingEdit.cameraVerification),
             ("--relay-verification", SettingEdit.relayVerification),
-            ("--developer-mode", SettingEdit.developerMode)
+            ("--developer-mode", SettingEdit.developerMode),
+            ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher)
         ] {
             if let value = options[key] {
                 guard value == "on" || value == "off" else { throw CommandError("\(key) expects 'on' or 'off'.") }

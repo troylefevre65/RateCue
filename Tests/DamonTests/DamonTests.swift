@@ -875,6 +875,7 @@ struct DamonTests {
             ["--show-rate", "off", "--show-rate", "on"],
             ["--auto-switch", "yes"],
             ["--developer-mode", "yes"],
+            ["--midi-setup-switcher", "yes"],
             ["--local-audio", "/does-not-exist", "--clear-local-audio"]
         ] {
             #expect(throws: (any Error).self) {
@@ -893,7 +894,8 @@ struct DamonTests {
         #expect(try store.read().authorizedAudio?.path == folder.path)
 
         let edits = try DamonCLI.configurationEdits(
-            ["--device", "Test DAC", "--show-rate", "off", "--clear-local-audio", "--developer-mode", "on"],
+            ["--device", "Test DAC", "--show-rate", "off", "--clear-local-audio",
+             "--developer-mode", "on", "--midi-setup-switcher", "on"],
                                                    devices: { [output(uid: "first", id: 17)] })
         try store.apply(edits)
         let process = Process()
@@ -907,6 +909,7 @@ struct DamonTests {
         #expect(updated.showSampleRate == false)
         #expect(updated.showBitDepth == false)
         #expect(updated.developerMode == true)
+        #expect(updated.midiSetupSwitcher == true)
         #expect(updated.authorizedAudio == nil)
     }
 
@@ -953,6 +956,155 @@ struct DamonTests {
             "/bin/launchctl", "bootstrap", "gui/501",
             launchAgents.appendingPathComponent("com.streamwatch.agent.plist").path
         ]))
+    }
+
+    @Test func midiSetupSwitcherUsesOnlyDeadlineBoundCurrentTrackRates() throws {
+        let dac = OutputDevice(
+            objectID: 17, uid: "dac", name: "DAC", transport: kAudioDeviceTransportTypeUSB,
+            nominalRate: 44_100, availableRates: [44_100...192_000], isRateSettable: true
+        )
+        let candidate = MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: "current", rate: 96_000, source: .decoder,
+            playbackBoundary: 100, observedAt: 101, endpoint: dac.endpoint
+        )
+        let ready = MIDISetupSwitcher.decide(
+            candidate: candidate, enabled: true, playing: true, routeConfirmed: true,
+            device: dac, now: 101.2
+        )
+        #expect(ready.reason == .ready)
+        #expect(ready.request?.deadline == candidate.deadline)
+        let panelCandidate = MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: "current", rate: 96_000, source: .panel,
+            playbackBoundary: 100, observedAt: 102, endpoint: dac.endpoint
+        )
+        #expect(panelCandidate.deadline == 102.5)
+        #expect(MIDISetupSwitcher.decide(
+            candidate: candidate, enabled: false, playing: true, routeConfirmed: true,
+            device: dac, now: 101.2
+        ).reason == .disabled)
+        #expect(MIDISetupSwitcher.decide(
+            candidate: candidate, enabled: true, playing: true, routeConfirmed: false,
+            device: dac, now: 101.2
+        ).reason == .routeUnconfirmed)
+        let builtIn = OutputDevice(
+            objectID: 18, uid: "built-in", name: "Built-in", transport: kAudioDeviceTransportTypeBuiltIn,
+            nominalRate: 44_100, availableRates: [44_100...192_000], isRateSettable: true
+        )
+        #expect(MIDISetupSwitcher.decide(
+            candidate: MIDISetupSwitchCandidate(
+                epoch: epoch, trackID: "current", rate: 96_000, source: .decoder,
+                playbackBoundary: 100, observedAt: 101, endpoint: builtIn.endpoint
+            ),
+            enabled: true, playing: true, routeConfirmed: true, device: builtIn, now: 101.2
+        ).reason == .unsupportedDevice)
+
+        let alignedDevice = OutputDevice(
+            objectID: 17, uid: "dac", name: "DAC", transport: kAudioDeviceTransportTypeUSB,
+            nominalRate: 96_000, availableRates: [44_100...192_000], isRateSettable: true
+        )
+        let aligned = MIDISetupSwitcher.decide(
+            candidate: candidate, enabled: true, playing: true, routeConfirmed: true,
+            device: alignedDevice, now: 101.2
+        )
+        #expect(aligned.reason == .alreadyAligned)
+        #expect(!aligned.shouldWrite)
+
+        let late = MIDISetupSwitcher.decide(
+            candidate: candidate, enabled: true, playing: true, routeConfirmed: true,
+            device: dac, now: candidate.deadline + 0.01
+        )
+        #expect(late.reason == .tooLate)
+        #expect(!late.shouldWrite)
+
+        let request = try #require(ready.request)
+        let playback = Playback(
+            state: .playing, trackID: "current", position: 1, file: nil, reportedRate: 96_000
+        )
+        let sample = PlaybackSample(
+            outputs: [alignedDevice], playback: playback, format: nil, route: [17],
+            message: "catalog playback", at: 102
+        )
+        var writes = 0
+        var clock = 101.2
+        var settings = DamonSettings()
+        settings.preferredOutputUID = "dac"
+        settings.midiSetupSwitcher = true
+        let outcome = MIDISetupSwitcher.applyForTesting(
+            request, candidate: candidate, device: dac, musicPID: 1234,
+            settings: settings, observe: { sample },
+            write: { _, _, _, _ in writes += 1; return noErr },
+            read: { _ in 96_000 },
+            now: { clock },
+            sleep: { clock += $0 },
+            stillEnabled: { true }
+        )
+        #expect(writes == 1)
+        let submitted = if case .submitted = outcome.disposition { true } else { false }
+        #expect(submitted)
+        #expect(outcome.readback?.rate == 96_000)
+        #expect(outcome.warning == nil)
+
+        var cancelledWrites = 0
+        let changedPlayback = Playback(
+            state: .playing, trackID: "next", position: 0, file: nil, reportedRate: 96_000
+        )
+        let changedSample = PlaybackSample(
+            outputs: [alignedDevice], playback: changedPlayback, format: nil, route: [17],
+            message: "catalog playback changed", at: 102
+        )
+        let changed = MIDISetupSwitcher.applyForTesting(
+            request, candidate: candidate, device: dac, musicPID: 1234,
+            settings: settings, observe: { changedSample },
+            write: { _, _, _, _ in cancelledWrites += 1; return noErr },
+            read: { _ in 96_000 }, now: { clock }, sleep: { _ in },
+            stillEnabled: { true }
+        )
+        #expect(cancelledWrites == 0)
+        #expect(changed.disposition == .failed)
+
+        let disabled = MIDISetupSwitcher.applyForTesting(
+            request, candidate: candidate, device: dac, musicPID: 1234,
+            settings: settings, observe: { sample },
+            write: { _, _, _, _ in cancelledWrites += 1; return noErr },
+            read: { _ in 96_000 }, now: { clock }, sleep: { _ in },
+            stillEnabled: { false }
+        )
+        #expect(cancelledWrites == 0)
+        #expect(disabled.warning?.contains("settings changed") == true)
+
+        clock = candidate.deadline
+        let expired = MIDISetupSwitcher.applyForTesting(
+            request, candidate: candidate, device: dac, musicPID: 1234,
+            settings: settings, observe: { sample },
+            write: { _, _, _, _ in cancelledWrites += 1; return noErr },
+            read: { _ in 96_000 }, now: { clock }, sleep: { _ in },
+            stillEnabled: { true }
+        )
+        #expect(cancelledWrites == 0)
+        #expect(expired.warning?.contains("deadline expired") == true)
+
+        clock = 101.2
+        var observations = 0
+        var continuityWrites = 0
+        let continuityTooLate = PlaybackSample(
+            outputs: [alignedDevice], playback: playback, format: nil, route: [17],
+            message: "catalog playback", at: 104
+        )
+        let missedContinuity = MIDISetupSwitcher.applyForTesting(
+            request, candidate: candidate, device: dac, musicPID: 1234,
+            settings: settings,
+            observe: {
+                observations += 1
+                if observations == 1 { return sample }
+                clock = 104
+                return continuityTooLate
+            },
+            write: { _, _, _, _ in continuityWrites += 1; return noErr },
+            read: { _ in 96_000 }, now: { clock }, sleep: { _ in },
+            stillEnabled: { true }
+        )
+        #expect(continuityWrites == 1)
+        #expect(missedContinuity.warning?.contains("continuity") == true)
     }
 
     @Test func cliCheckRequiresPlayingSourceAndAnExactRouteNotJustMatchingOutputRate() {

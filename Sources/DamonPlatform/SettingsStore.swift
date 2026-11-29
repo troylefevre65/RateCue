@@ -12,6 +12,7 @@ public struct DamonSettings: Encodable, Equatable, Sendable {
     public var cameraVerification = false
     public var relayVerification = false
     public var developerMode = false
+    public var midiSetupSwitcher = false
 
     public var authorizedAudio: URL? { authorizedAudioPath.map { URL(fileURLWithPath: $0) } }
 
@@ -33,6 +34,7 @@ public enum SettingEdit: Sendable {
     case cameraVerification(Bool)
     case relayVerification(Bool)
     case developerMode(Bool)
+    case midiSetupSwitcher(Bool)
 }
 
 public struct SettingsStore: Sendable {
@@ -50,7 +52,7 @@ public struct SettingsStore: Sendable {
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
                     "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification",
-                    "developerMode"]
+                    "developerMode", "midiSetupSwitcher"]
         let values = CFPreferencesCopyMultiple(keys as CFArray, domain as CFString,
                                                kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
         var settings = DamonSettings()
@@ -68,6 +70,7 @@ public struct SettingsStore: Sendable {
         settings.cameraVerification = values["cameraVerification"] as? Bool ?? false
         settings.relayVerification = values["relayVerification"] as? Bool ?? false
         settings.developerMode = values["developerMode"] as? Bool ?? false
+        settings.midiSetupSwitcher = values["midiSetupSwitcher"] as? Bool ?? false
         return settings
     }
 
@@ -97,6 +100,7 @@ public struct SettingsStore: Sendable {
             case let .cameraVerification(on): set("cameraVerification", on)
             case let .relayVerification(on): set("relayVerification", on)
             case let .developerMode(on): set("developerMode", on)
+            case let .midiSetupSwitcher(on): set("midiSetupSwitcher", on)
             }
         }
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }

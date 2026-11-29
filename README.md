@@ -98,6 +98,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | --- | --- |
 | `devices`, `--diagnose` | List output capabilities; `devices` returns JSON. Neither changes audio settings. |
 | `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The experimental panel option is set in the menu. |
+| `config set --midi-setup-switcher on\|off` | Enable the separate experimental Core Audio rate switcher for current RateCue decoder/panel candidates. |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, and automatic-panel status from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
@@ -207,6 +208,25 @@ not expose the configured endpoint URL or local report/database paths in
 status JSON. The feature remains separate from playback detection and
 switching.
 
+### MIDI Setup Switcher
+
+The experimental **MIDI Setup Switcher** is separate from the existing
+qualified-local-file Auto Switch engine. When enabled, it accepts a current
+RateCue decoder rate or a fresh matching Music-panel rate for an unqualified
+catalog track and may change the selected Core Audio device's nominal sample
+rate before a short deadline. Bit depth alone never triggers a write.
+
+```sh
+"$ratecue" config set --midi-setup-switcher on
+```
+
+Decoder candidates have a two-second boundary deadline; panel candidates have
+four seconds. Late candidates are recorded but do not write. The selected
+device must be stable, route-confirmed, writable and exclusive to Music, and
+the track/rate/route must remain unchanged through readback. A write is skipped
+when an external switcher has already aligned the device to the requested rate.
+This module does not qualify catalog source format.
+
 ### Experimental MCP adapter
 
 The optional separately launched helper is
@@ -230,7 +250,7 @@ By default the helper offers five read-only tools:
 
 Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds five control
 tools: `ratecue_playback` (play, pause, next), `ratecue_set_preference`
-(Monitor Music, Auto Switch, Show Rate, Show Depth, Developer Mode),
+(Monitor Music, Auto Switch, MIDI Setup Switcher, Show Rate, Show Depth, Developer Mode),
 `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture`,
 and `ratecue_streamwatch_control` (start, stop or restart one existing
 StreamWatch LaunchAgent when Developer Mode is enabled).
