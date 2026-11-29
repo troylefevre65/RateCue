@@ -221,6 +221,35 @@ struct DecoderLifecycleTests {
         #expect(evidence(resumed)?.corroborated == true)
     }
 
+    @Test func queueingRecordCorroboratesWhenMusicLogsNoBufferingRecord() {
+        func corroborated(_ events: [MusicDecoderEvent]) -> Bool? {
+            var tracker = DecoderLifecycleTracker()
+            tracker.ingest(events)
+            return tracker.evidence(trackID: "t", estimatedStart: Self.at(495))?.corroborated
+        }
+        let tag = "<0x7bb73b2a00|I/LRF.01>"
+        // Observed live on 2026-11-29: an item queued eight minutes ahead, then only an "ordered rendering"
+        // line at buffering (which carries no variant), then the report.
+        #expect(corroborated([Self.queued(tag, 0, 44_100, 16), Self.reported(tag, 495, 44_100, 16)]) == true)
+        // The queued variant is the best on offer, not always the one played: a mismatch is not a confirmation.
+        #expect(corroborated([Self.queued(tag, 0, 192_000, 24), Self.reported(tag, 495, 48_000, 24)]) == false)
+        #expect(corroborated([Self.queued(tag, 0, 44_100, 16), Self.reported(tag, 495, 44_100, nil)]) == false)
+        // A buffering record, when there is one, decides, whatever was logged at queueing.
+        #expect(corroborated([
+            Self.queued(tag, 0, 192_000, 24), Self.prebuffered(tag, 480, 48_000, 24), Self.reported(tag, 495, 48_000, 24)
+        ]) == true)
+        #expect(corroborated([
+            Self.queued(tag, 0, 44_100, 16),
+            MusicDecoderEvent(kind: .prebufferedLossy, lifecycle: tag, at: Self.at(480)),
+            Self.reported(tag, 495, 44_100, 16)
+        ]) == false)
+        // A queueing record logged again after the track began neither confirms nor unsettles it.
+        #expect(corroborated([
+            Self.queued(tag, 0, 44_100, 16), Self.reported(tag, 495, 44_100, 16), Self.queued(tag, 520, 192_000, 24)
+        ]) == true)
+        #expect(corroborated([Self.reported(tag, 495, 44_100, 16), Self.queued(tag, 520, 44_100, 16)]) == false)
+    }
+
     @Test func pausingTheCurrentItemIsNotAnUpcomingChange() {
         // Observed live: on pause Music logs a buffering start for the item that is playing, with the
         // variant it is already rendering, and reports it again on resume.
