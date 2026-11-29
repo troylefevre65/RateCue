@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
 public struct Epoch: Equatable, Sendable {
@@ -19,10 +20,27 @@ public struct Format: Equatable, Sendable {
         self.depth = depth
     }
 
-    public func label(showRate: Bool, showDepth: Bool) -> String {
-        let rateText = rate.map { "\(Decimal($0) / 1000)k" } ?? "—"
-        let depthText = depth.map(String.init) ?? "—"
+    /// The format as shown to the listener, such as `44.1 kHz / 24-bit`. An unknown field is a dash.
+    public func label(showRate: Bool, showDepth: Bool, lossy: Bool = false) -> String {
+        let rateText = rate.map(FormatText.rate) ?? FormatText.unknown
+        let depthText = lossy ? FormatText.lossy : depth.map(FormatText.depth) ?? FormatText.unknown
         return [(showRate, rateText), (showDepth, depthText)].compactMap { $0 ? $1 : nil }.joined(separator: " / ")
+    }
+}
+
+/// One way of writing a sample rate and bit depth, used wherever RateCue shows a format to a person.
+public enum FormatText {
+    public static let unknown = "—"
+    public static let lossy = "lossy"
+
+    /// `44100` reads `44.1 kHz`; `96000` reads `96 kHz`.
+    public static func rate(_ hertz: Int) -> String { "\(Decimal(hertz) / 1000) kHz" }
+
+    public static func depth(_ bits: Int) -> String { "\(bits)-bit" }
+
+    /// A rate with its depth when known: `96 kHz / 24-bit`, or `96 kHz` alone.
+    public static func format(rate: Int, depth: Int?) -> String {
+        depth.map { "\(self.rate(rate)) / \(self.depth($0))" } ?? self.rate(rate)
     }
 }
 

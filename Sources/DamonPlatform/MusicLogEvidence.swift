@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
 public struct MusicLogEvidence: Equatable, Sendable, Encodable {
@@ -25,151 +26,6 @@ public struct MusicLogEvidence: Equatable, Sendable, Encodable {
         self.rate = rate
         self.depth = depth
         self.lifecycle = lifecycle
-    }
-
-    public func matches(
-        reportedRate: Int, estimatedStart: Date, maximumStartOffset: TimeInterval = 15
-    ) -> Bool {
-        source == .decoder
-            && [16, 24].contains(depth)
-            && rate == reportedRate
-            && playbackStartAt.map { abs($0.timeIntervalSince(estimatedStart)) <= maximumStartOffset } == true
-    }
-}
-
-public struct MusicLogPlaybackContext: Sendable {
-    private var trackID: String?
-    private var lastRate: Int?
-    public private(set) var previousRate: Int?
-    public private(set) var trackChanged = false
-
-    public init() {}
-
-    public mutating func observe(trackID: String?, rate: Int?) {
-        guard let trackID, !trackID.isEmpty else { return }
-        if self.trackID != trackID {
-            trackChanged = self.trackID != nil
-            previousRate = lastRate
-            self.trackID = trackID
-        } else if let rate, let lastRate, rate != lastRate {
-            previousRate = lastRate
-        }
-        if let rate {
-            lastRate = rate
-        }
-    }
-}
-
-/// Selects an unverified decoder lifecycle using playback timing and rate.
-public struct MusicLogLifecycleSelector: Sendable {
-    /// Bounds early lifecycles on same-rate track changes to reduce stale attribution.
-    public static let trackChangeEarlyStartLimit: TimeInterval = 5
-    /// A queued lifecycle may prebuffer earlier, provided its report is fresh at the boundary.
-    public static let trackChangePrebufferedStartLimit: TimeInterval = 30
-    /// The nearest lifecycle must beat every competitor by this margin.
-    public static let competingLifecycleMargin: TimeInterval = 3
-
-    public let reportedRate: Int
-    public let estimatedStart: Date
-    public let maximumStartOffset: TimeInterval
-    public let maximumEarlyStart: TimeInterval?
-    public let maximumPrebufferedStartOffset: TimeInterval?
-    /// Lifecycles already attributed to a different track; they cannot belong to this one.
-    public var excludedLifecycles: Set<String> = []
-
-    public init(
-        reportedRate: Int, estimatedStart: Date, maximumStartOffset: TimeInterval = 15,
-        maximumEarlyStart: TimeInterval? = nil,
-        maximumPrebufferedStartOffset: TimeInterval? = nil
-    ) {
-        self.reportedRate = reportedRate
-        self.estimatedStart = estimatedStart
-        self.maximumStartOffset = maximumStartOffset
-        self.maximumEarlyStart = maximumEarlyStart
-        self.maximumPrebufferedStartOffset = maximumPrebufferedStartOffset
-    }
-
-    /// Rate changes use a normal 30-second start window. Same-rate track changes use a
-    /// separate 30-second prebuffer window only when the decoder report is fresh at the boundary.
-    public static func forEpoch(
-        reportedRate: Int, estimatedStart: Date, previousKnownRate: Int?, trackChanged: Bool
-    ) -> MusicLogLifecycleSelector {
-        let rateChanged = previousKnownRate.map { $0 != reportedRate } ?? false
-        return MusicLogLifecycleSelector(
-            reportedRate: reportedRate, estimatedStart: estimatedStart,
-            maximumStartOffset: rateChanged ? 30 : 15,
-            maximumEarlyStart: trackChanged && !rateChanged ? trackChangeEarlyStartLimit : nil,
-            maximumPrebufferedStartOffset: trackChanged && !rateChanged
-                ? trackChangePrebufferedStartLimit : nil
-        )
-    }
-
-    public func eligible(_ events: [MusicLogEvidence]) -> [MusicLogEvidence] {
-        events.filter { event in
-            guard event.playbackStartAt != nil else { return false }
-            let normallyTimed = event.matches(
-                reportedRate: reportedRate, estimatedStart: estimatedStart,
-                maximumStartOffset: maximumStartOffset
-            )
-            let boundaryFreshPrebuffer = maximumPrebufferedStartOffset.flatMap { startLimit in
-                maximumEarlyStart.map { reportLimit in
-                    event.matches(
-                        reportedRate: reportedRate, estimatedStart: estimatedStart,
-                        maximumStartOffset: startLimit
-                    )
-                        && abs(event.at.timeIntervalSince(estimatedStart)) <= reportLimit
-                }
-            } ?? false
-            guard normallyTimed || boundaryFreshPrebuffer else { return false }
-            if let lifecycle = event.lifecycle, excludedLifecycles.contains(lifecycle) { return false }
-            // Music can start a queued item early but reports its format when it begins rendering,
-            // so the report time, not the start time, bounds how stale a lifecycle may be.
-            if boundaryFreshPrebuffer { return true }
-            return normallyTimed
-                && (maximumEarlyStart.map { event.at >= estimatedStart.addingTimeInterval(-$0) } ?? true)
-        }
-    }
-
-    private func nearestLifecycles(_ events: [MusicLogEvidence]) -> [[MusicLogEvidence]] {
-        let lifecycles = Dictionary(grouping: eligible(events)) { $0.playbackStartAt! }
-            .map { (offset: abs($0.key.timeIntervalSince(estimatedStart)), reports: $0.value) }
-            .sorted { $0.offset < $1.offset }
-        guard let nearest = lifecycles.first else { return [] }
-        return lifecycles.prefix { $0.offset - nearest.offset < Self.competingLifecycleMargin }.map(\.reports)
-    }
-
-    /// Lifecycles too close to tell apart are ambiguous only when they disagree about the depth.
-    public func select(from events: [MusicLogEvidence]) -> MusicLogEvidence? {
-        let competing = nearestLifecycles(events)
-        guard let nearest = competing.first,
-              Set(competing.joined().map(\.depth)).count == 1 else { return nil }
-        return nearest.max { $0.at < $1.at }
-    }
-
-    /// The lifecycle that can be recorded as this track's: only when no competitor was near it.
-    public func attributableLifecycle(from events: [MusicLogEvidence]) -> String? {
-        let competing = nearestLifecycles(events)
-        guard competing.count == 1, Set(competing[0].map(\.depth)).count == 1 else { return nil }
-        return competing[0].compactMap(\.lifecycle).first
-    }
-}
-
-/// Remembers which track each recently selected lifecycle belonged to, so that a restart of one
-/// track is not mistaken for the start of the next. An incorrect attribution may exclude valid evidence.
-public struct MusicLogLifecycleLedger: Sendable {
-    public static let capacity = 32
-    private var tracks: [(lifecycle: String, trackID: String)] = []
-
-    public init() {}
-
-    public mutating func attribute(_ lifecycle: String, to trackID: String) {
-        tracks.removeAll { $0.lifecycle == lifecycle }
-        tracks.append((lifecycle, trackID))
-        if tracks.count > Self.capacity { tracks.removeFirst(tracks.count - Self.capacity) }
-    }
-
-    public func lifecycles(notBelongingTo trackID: String) -> Set<String> {
-        Set(tracks.filter { $0.trackID != trackID }.map(\.lifecycle))
     }
 }
 
@@ -208,6 +64,7 @@ public struct MusicPlaybackLogAnchor: Sendable {
     private var startedAt: Date?
     private var interrupted = false
     private var lastPosition: Double?
+    private var lastPlayingAt: Date?
 
     public init() {}
 
@@ -219,10 +76,18 @@ public struct MusicPlaybackLogAnchor: Sendable {
                   let position = playback.position, position.isFinite, position >= 0 else { return }
             let resumedFromBeginning = interrupted && position < 1 && (lastPosition ?? position) >= 1
             if restarted || self.trackID != trackID || startedAt == nil || resumedFromBeginning {
+                var start = at.addingTimeInterval(-position)
+                // Music can show a new track before it resets the position. The new track cannot have
+                // started before the moment another track was last seen playing without interruption.
+                if !restarted, !interrupted, let previous = self.trackID, previous != trackID,
+                   let lastPlayingAt, lastPlayingAt <= at {
+                    start = max(start, lastPlayingAt)
+                }
                 self.trackID = trackID
-                startedAt = at.addingTimeInterval(-position)
+                startedAt = start
             }
             lastPosition = position
+            lastPlayingAt = at
             interrupted = false
         case .paused, .stopped:
             interrupted = true
@@ -306,25 +171,42 @@ public enum MusicLogEvidenceReader {
         try collect(arguments: ["--last", "\(max(1, min(900, seconds)))s"])
     }
 
-    public static func collect(around date: Date, radius: TimeInterval = 30) throws -> [MusicLogEvidence] {
-        let start = date.addingTimeInterval(-max(1, radius))
-        let end = date.addingTimeInterval(max(1, radius))
+    /// Recognized decoder records around a moment, for a tracker that was not following the live stream then.
+    public static func collectEvents(around date: Date, radius: TimeInterval = 30) throws -> [MusicDecoderEvent] {
+        try MusicDecoderEventParser.events(jsonArray: show(
+            arguments: window(around: date, radius: radius), predicate: MusicDecoderEventParser.predicate
+        ))
+    }
+
+    public static func collectEvents(last seconds: Int) throws -> [MusicDecoderEvent] {
+        try MusicDecoderEventParser.events(jsonArray: show(
+            arguments: ["--last", "\(max(1, min(3_600, seconds)))s"], predicate: MusicDecoderEventParser.predicate
+        ))
+    }
+
+    private static func window(around date: Date, radius: TimeInterval) -> [String] {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy-MM-dd HH:mm:ssxx"
         format.timeZone = TimeZone(secondsFromGMT: 0)
-        return try collect(arguments: ["--start", format.string(from: start), "--end", format.string(from: end)])
+        // Whole-second bounds: widen by one so the edges are not truncated away.
+        let start = date.addingTimeInterval(-max(1, radius) - 1)
+        let end = date.addingTimeInterval(max(1, radius) + 1)
+        return ["--start", format.string(from: start), "--end", format.string(from: end)]
     }
 
     private static func collect(arguments: [String]) throws -> [MusicLogEvidence] {
+        try parse(show(
+            arguments: arguments,
+            predicate: #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "AudioGroup audio-alac-stereo")"#
+        ))
+    }
+
+    private static func show(arguments: [String], predicate: String) throws -> Data {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-        process.arguments = ["show"] + arguments + [
-            "--style", "json",
-            "--predicate",
-            #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "AudioGroup audio-alac-stereo")"#
-        ]
+        process.arguments = ["show"] + arguments + ["--style", "json", "--predicate", predicate]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
@@ -337,6 +219,6 @@ public enum MusicLogEvidenceReader {
             throw NSError(domain: "MusicLogEvidenceReader", code: Int(process.terminationStatus),
                           userInfo: [NSLocalizedDescriptionKey: "The system log query failed or timed out."])
         }
-        return try parse(data)
+        return data
     }
 }

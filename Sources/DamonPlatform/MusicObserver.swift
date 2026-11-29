@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import AudioToolbox
 import CoreServices
 import DamonPolicy
@@ -11,6 +12,19 @@ public struct Playback: Sendable {
     public let position: Double?
     public let file: URL?
     public let reportedRate: Int?
+    /// The position at which Music stops playing this track, in seconds.
+    public let finish: Double?
+
+    public init(
+        state: State, trackID: String?, position: Double?, file: URL?, reportedRate: Int?, finish: Double? = nil
+    ) {
+        self.state = state
+        self.trackID = trackID
+        self.position = position
+        self.file = file
+        self.reportedRate = reportedRate
+        self.finish = finish
+    }
 }
 
 public enum MusicObservationError: LocalizedError {
@@ -91,11 +105,17 @@ public enum MusicObserver {
            let sampleRate = try? get(property("pSRt", in: track), pid: pid).int32Value, sampleRate > 0 {
             rate = Int(sampleRate)
         }
+        // The stop time places the next track boundary; it is only needed by the monitoring app.
+        var finish: Double?
+        if includeRateEstimate, let stop = try? get(property("pStp", in: track), pid: pid).doubleValue,
+           stop.isFinite, stop > 0 {
+            finish = stop
+        }
         guard let id, !id.isEmpty, try get(persistentID, pid: pid).stringValue == id,
               try playbackState(pid: pid) == .playing else {
             throw MusicObservationError.changedDuringRead
         }
-        return Playback(state: .playing, trackID: id, position: position, file: file, reportedRate: rate)
+        return Playback(state: .playing, trackID: id, position: position, file: file, reportedRate: rate, finish: finish)
     }
 
     struct FormatProbe: Encodable {

@@ -1,0 +1,47 @@
+# Changelog
+
+Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
+
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- **Confirmed formats, in green.** A streamed track's format is shown as confirmed when Music's decoder report for the track agrees with the variant Music chose when it buffered the item and with Music's own track rate. A lossy stream shows its rate and `lossy`.
+- **Up Next.** The format Music has buffered, or queued, for the next track, before it starts.
+- **Bit depth for the MIDI Setup Switcher.** With **Match Bit Depth** it writes one of the device's advertised physical formats, setting sample rate and bit depth together. A change of depth at the same rate now triggers a write.
+- **Switch Ahead of Track Change** (off by default). Writes the buffered format at, or up to half a second before, the predicted end of the current track, and restores the previous format if the change does not happen.
+- A live decoder feed: Music's decoder records are followed as they are written, instead of queried after each track change.
+- `decoder-status`, which reads what Music is rendering and what it has buffered or queued next.
+- `devices` and `--diagnose` report the output stream's bit depth and the depths it offers.
+- `config set --midi-match-bit-depth` and `--midi-switch-ahead`.
+- `menu-status` states the displayed format as numbers (`displayRateHz`, `displayBitDepth`, `displayLossy`, `certaintyLevel`) and adds the feed state, the upcoming format, the device format and the switcher's status.
+- `Packaging/package-release.sh` builds a versioned archive with a SHA-256 checksum.
+- SPDX license identifiers in every source file, and this changelog.
+
+### Changed
+
+- Formats read `44.1 kHz / 24-bit` everywhere, in place of `44.1k / 24`.
+- A decoder report is attributed to a track by when it was logged, which is the audible boundary, and no longer by when Music began buffering the item, which is seconds to minutes earlier.
+- The switcher's deadline for a decoder report runs from that report, so a change of rendition inside a track is followed.
+- The **Status** line describes how the device relates to a confirmed track format, in place of **Unknown Format** for every streamed track.
+- The automatic panel reader backs off between attempts.
+
+### Fixed
+
+- Bit depth disappearing mid-track. A lookup of the Music process that came back empty for a moment was treated as Music quitting.
+- Bit depth staying unknown for a whole track when Music had started buffering it more than 15 seconds early.
+- A lossy stream shown with a neighbouring track's 16-bit depth.
+- Bit depth lost after a pause, a seek, or a change of output route.
+- A new track's start estimated from the previous track's position.
+- The automatic panel reader operating Music's Lossless panel every few seconds for the rest of a track.
+
+### Removed
+
+- The start-window lifecycle selector and its ledger, replaced by the decoder lifecycle tracker.
+
+## [0.1.0] - 2026-11-27
+
+First development preview: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, the experimental MIDI Setup Switcher for sample rate, first-track diagnostics, StreamWatch Developer Mode, and the experimental MCP adapter.
+
+[0.2.0]: https://github.com/troylefevre65/RateCue/compare/270a9da...main
+[0.1.0]: https://github.com/troylefevre65/RateCue/commits/270a9da

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import AVFoundation
 import DamonPlatform
@@ -19,6 +20,34 @@ private struct QualificationSnapshot: Encodable {
     let sourceBitDepth: Int?
     let preferredDeviceRateHz: Int?
     let autoSwitchEnabled: Bool
+}
+
+/// One switch target per playback epoch: a different target in the same epoch may still be written.
+private struct MIDISetupAttempt: Equatable {
+    let epoch: Epoch
+    let rate: Int
+    let depth: Int?
+}
+
+private struct AppliedDecoderEvidence: Equatable {
+    let context: DepthContext
+    let lifecycle: String
+    let report: DecoderLifecycleTracker.Stamp
+}
+
+/// A format written ahead of a predicted track boundary, kept until Music confirms or contradicts it.
+private struct PredictiveSwitch {
+    let lifecycle: String
+    let endingTrackID: String
+    let boundary: TimeInterval
+    let firedAt: TimeInterval
+    let previousRate: Int
+    let previousDepth: Int?
+    let summary: String
+}
+
+private enum TrackChangeHold {
+    case none, holding, released
 }
 
 @MainActor
@@ -53,7 +82,6 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var logEvidenceAttempts = 0
     private var logEvidenceStatus = "Not attempted"
     private var logPlaybackAnchor = MusicPlaybackLogAnchor()
-    private var logLifecycleLedger = MusicLogLifecycleLedger()
     private var rateDetectionMilliseconds: Int?
     private var depthDetectionMilliseconds: Int?
     private var observationHold = TransientPlaybackObservationHold()
@@ -62,9 +90,27 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var developerStatusTask: Task<Void, Never>?
     private var lastDeveloperRefreshAt = 0.0
     private var midiSetupSwitchTask: Task<Void, Never>?
-    private var midiSetupAttemptedEpoch: Epoch?
+    private var midiSetupSwitchToken = 0
+    private var midiSetupSwitchIsPredictive = false
+    private var midiSetupAttempt: MIDISetupAttempt?
     private var midiSetupStatus: String?
-    private var logEvidenceContext = MusicLogPlaybackContext()
+    /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
+    private var midiSetupWritten: (trackID: String, summary: String)?
+    private var musicProcess = MusicProcessFollower()
+    private var decoderProcessID: pid_t?
+    private var decoderTracker = DecoderLifecycleTracker()
+    private var decoderFeed: MusicDecoderFeed?
+    private var decoderFeedState: MusicDecoderFeed.State = .stopped
+    private var decoderFeedNote: String?
+    private var appliedDecoderEvidence: AppliedDecoderEvidence?
+    private var lastPlayingTrackID: String?
+    private var resumedAt: Date?
+    private var trackChangeHoldSince: TimeInterval?
+    private var predictiveSwitch: PredictiveSwitch?
+    /// The item whose format was written ahead and whose decoder report has since arrived.
+    private var preparedLifecycle: String?
+    private var predictiveAttemptLifecycle: String?
+    private var predictiveWakeAt: TimeInterval?
     private let menuDiagnostics = MenuDiagnosticsStore()
     private var lastMenuDiagnosticsAt = 0.0
     private var lastMenuDiagnosticsSignature: String?
@@ -78,6 +124,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panelPrompt: String?
     private var automaticPanelTask: Task<Void, Never>?
     private var automaticPanelAttemptEpoch: Epoch?
+    private var automaticPanelAttempts = 0
     private var automaticPanelRetryAt: TimeInterval?
     private var automaticPanelStatus: String?
     private var lastMessage = ""
@@ -140,7 +187,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         logProbeWake = max(20, Int((delay * 1_000).rounded(.up)))
                     }
                 }
-                let interval = if self.model.state == .aligning {
+                var interval = if self.model.state == .aligning {
                     50
                 } else if let logProbeWake {
                     logProbeWake
@@ -148,6 +195,19 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     300
                 } else {
                     self.automation && self.previous?.playback != nil ? 500 : 1_000
+                }
+                // Around a track boundary Music's scripting interface lags its decoder: look again quickly
+                // while a new item has begun that no track has claimed, or a predicted write is due or pending.
+                if self.automation, self.previous?.playback?.state == .playing {
+                    if self.trackChangeHoldSince != nil
+                        || self.decoderTracker.hasUnclaimedStart(since: Date().addingTimeInterval(-2)) {
+                        interval = min(interval, 40)
+                    }
+                    if self.predictiveSwitch != nil { interval = min(interval, 100) }
+                    if let wake = self.predictiveWakeAt {
+                        let delay = wake - ProcessInfo.processInfo.systemUptime
+                        interval = min(interval, max(15, Int((delay * 1_000).rounded(.up))))
+                    }
                 }
                 await self.audioRefresh.wait(since: version, milliseconds: interval)
             }
@@ -161,6 +221,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         logEvidenceTask?.cancel()
         developerStatusTask?.cancel()
         midiSetupSwitchTask?.cancel()
+        decoderFeed?.stopAndWait()
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
@@ -169,6 +230,129 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         verifier.stop()
     }
 
+    /// Follows Music's decoder records as they are written while monitoring is on.
+    private func updateDecoderFeed() {
+        if automation, decoderFeed == nil {
+            let feed = MusicDecoderFeed(
+                onEvents: { [weak self] events in
+                    Task { @MainActor [weak self] in self?.receiveDecoderEvents(events) }
+                },
+                onState: { [weak self] state in
+                    Task { @MainActor [weak self] in self?.decoderFeedChanged(state) }
+                }
+            )
+            decoderFeed = feed
+            feed.start()
+        } else if !automation, let feed = decoderFeed {
+            feed.stop()
+            decoderFeed = nil
+            decoderFeedState = .stopped
+            decoderFeedNote = nil
+            resetDecoderTracking()
+        }
+    }
+
+    private func resetDecoderTracking() {
+        decoderTracker = DecoderLifecycleTracker()
+        appliedDecoderEvidence = nil
+        predictiveSwitch = nil
+        preparedLifecycle = nil
+        predictiveAttemptLifecycle = nil
+        predictiveWakeAt = nil
+        trackChangeHoldSince = nil
+    }
+
+    private func decoderFeedChanged(_ state: MusicDecoderFeed.State) {
+        guard decoderFeed != nil else { return }
+        decoderFeedState = state
+        if case let .retrying(reason) = state, decoderFeedNote != reason {
+            decoderFeedNote = reason
+            appendLog("Decoder feed: \(reason) Retrying; log backfill continues.")
+        }
+        audioRefresh.signal()
+    }
+
+    private func receiveDecoderEvents(_ events: [MusicDecoderEvent]) {
+        guard automation, decoderFeed != nil else { return }
+        decoderTracker.ingest(events)
+        // A report is the audible boundary and a prebuffer arms the next one: look at Music now.
+        if events.contains(where: { $0.kind != .queued }) { audioRefresh.signal() }
+    }
+
+    private var decoderFeedDescription: String {
+        switch decoderFeedState {
+        case .stopped: "off"
+        case let .running(since): "live since \(since.formatted(date: .omitted, time: .standard))"
+        case let .retrying(reason): "unavailable (\(reason))"
+        }
+    }
+
+    private func estimatedStart(of playback: Playback, trackID: String) -> Date {
+        let elapsed = max(0, playback.position ?? ProcessInfo.processInfo.systemUptime - playbackBoundary)
+        return logPlaybackAnchor.startedAt(for: trackID) ?? Date().addingTimeInterval(-elapsed)
+    }
+
+    /// The decoder evidence for the track now showing, if the tracker holds any.
+    private func currentDecoderEvidence() -> (trackID: String, reportedRate: Int, evidence: DecoderLifecycleTracker.Evidence)? {
+        guard automation, let sample = previous, let playback = sample.playback, playback.state == .playing,
+              let trackID = playback.trackID, let reportedRate = playback.reportedRate else { return nil }
+        // Music can show a track while it is still buffering it: the position stays at zero and the report
+        // comes when the audio starts. The current position then places the start better than the anchor.
+        let observedAt = Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - sample.at))
+        let starts = [estimatedStart(of: playback, trackID: trackID)]
+            + (playback.position.map { [observedAt.addingTimeInterval(-max(0, $0))] } ?? [])
+        guard let evidence = starts.lazy.compactMap({
+            self.decoderTracker.evidence(trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt)
+        }).first else { return nil }
+        return (trackID, reportedRate, evidence)
+    }
+
+    /// The report shown as confirmed: it agrees with the variant Music buffered and with Music's track rate.
+    private func decoderConfirmation() -> DecoderConfirmation? {
+        guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
+              evidence.corroborated, evidence.report.rate == reportedRate else { return nil }
+        return DecoderConfirmation(trackID: trackID, rate: evidence.report.rate, depth: evidence.report.depth)
+    }
+
+    /// Publishes Music's decoder report for the track now showing as soon as the tracker holds it.
+    private func applyDecoderEvidence() {
+        guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
+              let context = depthContext(for: previous) else { return }
+        if evidence.attributable { decoderTracker.attribute(evidence.lifecycle, to: trackID) }
+        let applied = AppliedDecoderEvidence(context: context, lifecycle: evidence.lifecycle, report: evidence.report)
+        guard applied != appliedDecoderEvidence else { return }
+        guard evidence.report.rate == reportedRate else {
+            // Music can show the rate of a rendition it is still buffering; its report follows.
+            logEvidenceStatus = "Decoder reports \(evidence.report.rate) Hz; Music's track rate is \(reportedRate) Hz."
+            return
+        }
+        appliedDecoderEvidence = applied
+        logEvidenceBackfilledEpoch = epoch
+        let now = ProcessInfo.processInfo.systemUptime
+        let time = evidence.report.at.formatted(date: .omitted, time: .standard)
+        if let depth = evidence.report.depth, let candidate = DepthCandidate(rawValue: depth) {
+            depthCorrelation.observe(
+                DepthObservation(
+                    context: context, at: now, source: .decoderLog, candidate: candidate,
+                    strength: .direct, persistsForContext: true
+                )
+            )
+            logEvidenceStatus = "decoder \(evidence.report.rate) Hz / \(depth)-bit at \(time)"
+        } else if let depth = evidence.report.depth {
+            logEvidenceStatus = "decoder \(evidence.report.rate) Hz / \(depth)-bit at \(time) (depth not displayed)"
+        } else {
+            logEvidenceStatus = "decoder \(evidence.report.rate) Hz, not lossless, at \(time)"
+        }
+        // The report time, not the moment Music's scripting interface caught up, bounds a switch.
+        considerMIDISetupSwitch(
+            rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
+            boundary: now - max(0, Date().timeIntervalSince(evidence.since)),
+            trackID: trackID, observedSample: previous
+        )
+    }
+
+    /// Reads the log around the track start for records the live stream did not deliver: the app or the
+    /// stream started after them, or the stream is unavailable.
     private func scheduleLogEvidenceRead() {
         let now = ProcessInfo.processInfo.systemUptime
         guard logEvidenceTask == nil,
@@ -177,71 +361,64 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
               logEvidenceAttempts < MusicLogProbeTiming.maximumAttempts,
               automation, let pid = previousMusicPID,
               let playback = previous?.playback, playback.state == .playing,
-              let trackID = playback.trackID, let reportedRate = playback.reportedRate else { return }
-        guard let context = depthContext(for: previous) else { return }
+              let trackID = playback.trackID, playback.reportedRate != nil else { return }
+        let estimatedStart = estimatedStart(of: playback, trackID: trackID)
+        if case let .running(since) = decoderFeedState,
+           since < estimatedStart.addingTimeInterval(-DecoderLifecycleTracker.startTolerance),
+           resumedAt.map({ since < $0.addingTimeInterval(-DecoderLifecycleTracker.startTolerance) }) ?? true {
+            // The stream covered this track from before it began. One late read guards against a dropped record.
+            guard now >= playbackBoundary + 3 else {
+                nextLogEvidenceProbeAt = playbackBoundary + 3
+                return
+            }
+            guard logEvidenceAttempts == 0 else {
+                logEvidenceBackfilledEpoch = epoch
+                if appliedDecoderEvidence?.context != depthContext(for: previous) {
+                    logEvidenceStatus = "No rate-consistent decoder report for the current track."
+                }
+                return
+            }
+        }
         let selectedEpoch = epoch
-        let elapsed = max(0, playback.position ?? now - playbackBoundary)
-        let estimatedStart = logPlaybackAnchor.startedAt(for: trackID)
-            ?? Date().addingTimeInterval(-elapsed)
-        var epochSelector = MusicLogLifecycleSelector.forEpoch(
-            reportedRate: reportedRate, estimatedStart: estimatedStart,
-            previousKnownRate: logEvidenceContext.previousRate, trackChanged: logEvidenceContext.trackChanged
-        )
-        epochSelector.excludedLifecycles = logLifecycleLedger.lifecycles(notBelongingTo: trackID)
-        let selector = epochSelector
         logEvidenceAttempts += 1
         let attempt = logEvidenceAttempts
         trace(.probeStarted, epoch: selectedEpoch, attempt: attempt)
         logEvidenceTask = Task { [weak self] in
             let outcome = await Task.detached {
-                Result { try MusicLogEvidenceReader.collect(around: estimatedStart, radius: 30) }
+                Result { try MusicLogEvidenceReader.collectEvents(around: estimatedStart, radius: 30) }
             }.value
             guard let self else { return }
             self.logEvidenceTask = nil
             defer { self.audioRefresh.signal() }
-            guard !Task.isCancelled, self.epoch == selectedEpoch, self.previousMusicPID == pid,
-                  self.previous?.playback?.trackID == trackID,
-                  self.previous?.playback?.state == .playing else {
+            guard !Task.isCancelled, self.automation, self.previousMusicPID == pid else {
                 self.trace(.probeCompleted, epoch: selectedEpoch, attempt: attempt, probeOutcome: .discarded)
                 return
             }
             switch outcome {
             case let .success(events):
                 self.logEvidenceFailures = 0
-                let event = selector.select(from: events)
-                if let lifecycle = selector.attributableLifecycle(from: events) {
-                    self.logLifecycleLedger.attribute(lifecycle, to: trackID)
+                // Records stay useful to the tracker even when playback has moved on since the read began.
+                self.decoderTracker.ingest(events)
+                guard self.epoch == selectedEpoch, self.previous?.playback?.trackID == trackID,
+                      self.previous?.playback?.state == .playing else {
+                    self.trace(.probeCompleted, epoch: selectedEpoch, attempt: attempt, probeOutcome: .discarded)
+                    return
                 }
+                self.applyDecoderEvidence()
+                let selected = self.logEvidenceBackfilledEpoch == selectedEpoch ? self.appliedDecoderEvidence : nil
                 if self.firstTrackTrace != nil {
                     self.trace(
                         .probeCompleted, epoch: selectedEpoch, attempt: attempt,
-                        probeOutcome: event == nil ? .noSelection : .selected,
-                        parsedEventCount: events.count, eligibleEventCount: selector.eligible(events).count,
-                        selectedLogWallOffsetMilliseconds: event.flatMap { self.firstTrackTrace?.logWallOffset($0.at) },
-                        depth: event?.depth
+                        probeOutcome: selected == nil ? .noSelection : .selected,
+                        parsedEventCount: events.count,
+                        eligibleEventCount: events.filter { $0.kind == .reported }.count,
+                        selectedLogWallOffsetMilliseconds: selected.flatMap {
+                            self.firstTrackTrace?.logWallOffset($0.report.at)
+                        },
+                        depth: selected?.report.depth
                     )
                 }
-                if let event, let candidate = DepthCandidate(rawValue: event.depth) {
-                    self.logEvidenceBackfilledEpoch = selectedEpoch
-                    let source: DepthEvidenceSource = event.source == .decoder ? .decoderLog : .musicLog
-                    let strength: DepthEvidenceStrength = event.source == .decoder ? .direct : .moderate
-                    self.depthCorrelation.observe(
-                        DepthObservation(
-                            context: context, at: ProcessInfo.processInfo.systemUptime,
-                            source: source, candidate: candidate, strength: strength,
-                            persistsForContext: true
-                        )
-                    )
-                    self.logEvidenceStatus =
-                        "\(event.source.rawValue) \(event.rate) Hz / \(event.depth)-bit at "
-                        + event.at.formatted(date: .omitted, time: .standard)
-                    if event.source == .decoder {
-                        self.considerMIDISetupSwitch(
-                            rate: event.rate, source: .decoder,
-                            trackID: trackID, observedSample: self.previous
-                        )
-                    }
-                } else {
+                if selected == nil {
                     self.logEvidenceStatus = "No current rate-consistent decoder format event in backfill."
                     if self.logEvidenceAttempts >= MusicLogProbeTiming.maximumAttempts {
                         self.logEvidenceBackfilledEpoch = selectedEpoch
@@ -267,9 +444,40 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Music can restart the position before its scripting interface shows the next track. While a decoder
+    /// report says another item just began, wait briefly for the track to change instead of treating the
+    /// sample as a replay of the old one. A track that really did replay is accepted once the wait ends.
+    private func trackChangeHold(_ observed: PlaybackSample, pid: pid_t?, at now: TimeInterval) -> TrackChangeHold {
+        guard pid != nil, pid == previousMusicPID,
+              let old = previous?.playback, old.state == .playing,
+              let new = observed.playback, new.state == .playing,
+              let trackID = new.trackID, old.trackID == trackID,
+              let oldPosition = old.position, let newPosition = new.position,
+              oldPosition - newPosition > 0.5, newPosition >= 0 else {
+            trackChangeHoldSince = nil
+            return .none
+        }
+        if let since = trackChangeHoldSince {
+            guard now - since >= 1.5 else { return .holding }
+            trackChangeHoldSince = nil
+            return .released
+        }
+        guard newPosition < 1.5, decoderTracker.hasUnclaimedStart(since: Date().addingTimeInterval(-3)) else {
+            return .none
+        }
+        trackChangeHoldSince = now
+        return .holding
+    }
+
     private func tick() async {
         guard reloadSettings() else { return }
-        let pid = NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID).first?.processIdentifier
+        updateDecoderFeed()
+        let pid = musicProcess.resolve(
+            lookup: NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID).first?.processIdentifier
+        )
+        if musicProcess.consecutiveFallbacks == 1 {
+            appendLog("Music process lookup came back empty; still following the running Music process")
+        }
         let enabled = automation
         let folder = approvedFolder
         let generation = preferenceGeneration
@@ -290,30 +498,51 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sameProcess: pid != nil && pid == previousMusicPID,
             previousWasPlaying: previous?.playback?.state == .playing
         )
+        let changeHold: TrackChangeHold = holdPlayback
+            ? .none : trackChangeHold(observedSample, pid: pid, at: sampleAvailableAt)
         let sample: PlaybackSample
         if holdPlayback, let previous {
             appendLog("Holding current playback through transient Music observation failure")
             sample = previous
+        } else if changeHold == .holding, let previous {
+            sample = previous
         } else {
             sample = observedSample
         }
-        if previousMusicPID != pid {
-            logEvidenceContext = MusicLogPlaybackContext()
-            logLifecycleLedger = MusicLogLifecycleLedger()
+        if let pid, pid != decoderProcessID {
+            // Lifecycle tags are local to one Music process. A lookup that merely failed is not a new process.
+            if decoderProcessID != nil {
+                resetDecoderTracking()
+                lastPlayingTrackID = nil
+                resumedAt = nil
+            }
+            decoderProcessID = pid
         }
-        logEvidenceContext.observe(trackID: sample.playback?.trackID, rate: sample.playback?.reportedRate)
+        if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {
+            if previous?.playback?.state != .playing {
+                // Music logs the format again when a track resumes; a different track is matched by its start.
+                resumedAt = lastPlayingTrackID == nil || lastPlayingTrackID == trackID ? Date() : nil
+            } else if lastPlayingTrackID != trackID {
+                resumedAt = nil
+            }
+            lastPlayingTrackID = trackID
+        }
         let formatChanged = previous?.format != sample.format
-        let repeatOrSeek = if let old = previous?.playback?.position, let new = sample.playback?.position {
+        let repeatOrSeek = if changeHold == .released {
+            true
+        } else if let old = previous?.playback?.position, let new = sample.playback?.position {
             old - new > 0.5 && new >= 0 && new < 1
         } else { false }
         let playbackChanged = previous?.playback?.trackID != sample.playback?.trackID
             || previous?.playback?.state != sample.playback?.state
             || previous?.playback?.reportedRate != sample.playback?.reportedRate
             || previousMusicPID != pid || formatChanged || repeatOrSeek
-        logPlaybackAnchor.observe(
-            sample.playback, at: Date(),
-            restarted: repeatOrSeek || previousMusicPID != pid
-        )
+        if changeHold != .holding {
+            logPlaybackAnchor.observe(
+                sample.playback, at: Date(),
+                restarted: repeatOrSeek || previousMusicPID != pid
+            )
+        }
         if previous?.playback?.reportedRate != sample.playback?.reportedRate {
             automaticPanelTask?.cancel()
             automaticPanelAttemptEpoch = nil
@@ -326,10 +555,13 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let routeChanged = previous?.route != sample.route || previousDevice?.objectID != preferred?.objectID
             || previousDevice?.uid != preferred?.uid || appliedPreferenceGeneration != generation
         if playbackChanged || routeChanged || previous == nil {
-            midiSetupSwitchTask?.cancel()
-            midiSetupSwitchTask = nil
-            midiSetupAttemptedEpoch = nil
-            midiSetupStatus = nil
+            // A predicted write is meant to span the track change; everything else is tied to its epoch.
+            if !midiSetupSwitchIsPredictive {
+                midiSetupSwitchTask?.cancel()
+                midiSetupSwitchTask = nil
+                midiSetupStatus = nil
+            }
+            midiSetupAttempt = nil
             automaticPanelTask?.cancel()
             automaticPanelStatus = nil
             panelSnapshot = nil
@@ -349,8 +581,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             depthDetectionMilliseconds = nil
         }
         traceSample(
-            observedSample, availableAt: sampleAvailableAt, disposition: holdPlayback ? .retainedPrevious : .used,
-            trackChanged: !holdPlayback && previous?.playback?.trackID != nil
+            observedSample, availableAt: sampleAvailableAt, disposition: holdPlayback || changeHold == .holding ? .retainedPrevious : .used,
+            trackChanged: !holdPlayback && changeHold != .holding && previous?.playback?.trackID != nil
                 && sample.playback?.trackID != nil && previous?.playback?.trackID != sample.playback?.trackID,
             processChanged: pid != previousMusicPID
         )
@@ -363,6 +595,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
            sample.playback?.reportedRate != nil {
             rateDetectionMilliseconds = max(0, Int(((now - playbackBoundary) * 1_000).rounded()))
         }
+        // Decoder evidence first: a report that already arrived should reach the display and the switcher
+        // in the same pass that first sees its track.
+        applyDecoderEvidence()
+        resolvePredictiveSwitch()
+        considerPredictiveSwitch()
         let evidence = sample.format.map { [Evidence(epoch: epoch, source: .musicMetadata, at: sample.at, format: $0)] } ?? []
         let resolution = Confidence.resolve(evidence, epoch: epoch, since: playbackBoundary, now: now)
         let routeConfirmed = preferred.map { sample.route == [$0.objectID] } ?? false
@@ -473,11 +710,20 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 automaticPanelStatus = nil
                 if next.monitorMusic != automation { panelSnapshot = nil }
             }
-            if next.midiSetupSwitcher != settings.midiSetupSwitcher {
+            if next.midiSetupSwitcher != settings.midiSetupSwitcher
+                || next.midiSetupMatchBitDepth != settings.midiSetupMatchBitDepth
+                || next.midiSetupPredictiveLeadMilliseconds != settings.midiSetupPredictiveLeadMilliseconds {
                 midiSetupSwitchTask?.cancel()
                 midiSetupSwitchTask = nil
-                midiSetupAttemptedEpoch = nil
+                midiSetupSwitchIsPredictive = false
+                midiSetupAttempt = nil
                 midiSetupStatus = nil
+                midiSetupWritten = nil
+                predictiveSwitch = nil
+                predictiveAttemptLifecycle = nil
+                predictiveWakeAt = nil
+                // Let the current evidence be weighed again under the new options.
+                appliedDecoderEvidence = nil
             }
             if next.developerMode != settings.developerMode {
                 developerStatusTask?.cancel()
@@ -517,13 +763,30 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if preferredUID == nil && sample?.playback?.state == .playing { return "Select a preferred output device" }
         if let sample, sample.playback?.state != .playing { return sample.message }
         if let writeWarning { return writeWarning }
+        // The alignment states describe authorized local files. Catalog playback is described by its evidence.
+        if model.state == .unknown, sample?.format == nil {
+            let display = formatDisplay()
+            guard let rate = display.format.rate else { return model.state.rawValue }
+            guard display.certainty == .decoderConfirmed, let device = previousDevice,
+                  let deviceRate = device.nominalRate, sample?.route == [device.objectID] else {
+                return display.certainty.isEstimate ? "Track format estimated" : display.certainty.rawValue
+            }
+            let depthMatches = display.format.depth.map { depth in
+                !settings.midiSetupMatchBitDepth
+                    || device.physicalFormatPlan(rate: rate, sourceDepth: depth)
+                        .map { $0.bitDepth == device.physicalFormat?.bitDepth } ?? true
+            } ?? true
+            return deviceRate == rate && depthMatches
+                ? "Device matches the track format"
+                : "Device is at \(deviceFormatText(device)); track is \(display.text())"
+        }
         return model.state.rawValue
     }
 
     private func formatDisplay() -> FormatDisplay {
         return FormatDisplay(
             verified: currentFormat, playback: previous?.playback, panel: panelSnapshot, epoch: epoch,
-            depthEstimate: depthResolution(for: previous)
+            depthEstimate: depthResolution(for: previous), decoder: decoderConfirmation()
         )
     }
 
@@ -562,17 +825,22 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             display.statusBarTitle(showRate: showRate, showDepth: showDepth, warning: warning)
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
-        let correlation = depthResolution(for: previous).map {
-            " • Bit-depth: 16-bit \($0.posterior16)% / 24-bit \($0.posterior24)%"
+        // The model's scores explain an estimate; a confirmed format does not need them.
+        let correlation = display.certainty.isConfirmed ? "" : depthResolution(for: previous).map {
+            " • Bit depth: 16-bit \($0.posterior16)% / 24-bit \($0.posterior24)%"
         } ?? ""
-        button.toolTip = "\(display.certainty.rawValue) • \(status(sample: previous))\(correlation)"
+        let statusText = status(sample: previous)
+        button.toolTip = display.certainty.rawValue
+            + (statusText == display.certainty.rawValue ? "" : " • \(statusText)") + correlation
         button.setAccessibilityLabel("RateCue: \(title.string). \(display.certainty.rawValue).")
         publishMenuDiagnostics(display: display, title: title.string)
         if firstTrackTrace != nil {
             let source: FirstTrackTrace.DepthSource? = switch display.certainty {
             case .verified where display.format.depth != nil: .qualifiedLocal
             case .panelSnapshot where display.format.depth != nil: .panel
-            case .correlated where display.format.depth != nil: .correlation
+            // A confirmed depth comes from the same decoder record as a correlated one, corroborated.
+            case .correlated where display.format.depth != nil,
+                 .decoderConfirmed where display.format.depth != nil: .correlation
             default: nil
             }
             let depth = source == nil ? nil : display.format.depth
@@ -690,7 +958,27 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 )
             } ?? [],
             rateDetectionMilliseconds: rateDetectionMilliseconds,
-            depthDetectionMilliseconds: depthDetectionMilliseconds
+            depthDetectionMilliseconds: depthDetectionMilliseconds,
+            decoderFeed: {
+                switch decoderFeedState {
+                case .stopped: "off"
+                case .running: "live"
+                case .retrying: "retrying"
+                }
+            }(),
+            upcoming: decoderTracker.upcoming(now: Date()).map {
+                MenuDiagnosticsSnapshot.Upcoming(
+                    stage: $0.stage.rawValue, rateHz: $0.rate, bitDepth: $0.depth,
+                    changesCurrentItem: $0.changesCurrentItem
+                )
+            },
+            deviceRateHz: previousDevice?.nominalRate,
+            deviceBitDepth: previousDevice?.physicalFormat?.bitDepth,
+            midiSetupStatus: midiSetupStatus,
+            displayRateHz: display.format.rate,
+            displayBitDepth: display.format.depth,
+            displayLossy: display.lossy,
+            certaintyLevel: display.certainty.level
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(snapshot.evidenceAvailable)|\(snapshot.correlationConflict)|\(snapshot.publicationStatus)|"
@@ -698,6 +986,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + "\(snapshot.automaticPanelStatus ?? "")|\(snapshot.logEvidenceStatus)|"
             + "\(snapshot.playbackState ?? "")|"
             + "\(snapshot.rateDetectionMilliseconds ?? -1)|\(snapshot.depthDetectionMilliseconds ?? -1)|"
+            + "\(snapshot.decoderFeed ?? "")|\(snapshot.upcoming?.stage ?? "")|\(snapshot.upcoming?.rateHz ?? 0)|"
+            + "\(snapshot.upcoming?.bitDepth ?? 0)|\(snapshot.deviceRateHz ?? 0)|\(snapshot.deviceBitDepth ?? 0)|"
+            + "\(snapshot.midiSetupStatus ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }
         do {
@@ -722,18 +1013,17 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         append(version.map { "RateCue \($0)" } ?? "RateCue")
-        let trackRate = display.format.rate.map {
-            ([.estimated, .panelSnapshot, .correlated].contains(display.certainty) ? "≈" : "") + "\($0) Hz"
-        } ?? "—"
-        let trackDepth = display.format.depth.map { "\($0)-bit" } ?? "—"
-        append("Track Format: \(trackRate) / \(trackDepth)")
-        append("Evidence status: \(display.certainty.rawValue)")
+        append("Track Format: \(display.text())")
+        append("Evidence: \(display.certainty.rawValue)")
         append(
             "Detection: rate "
                 + (rateDetectionMilliseconds.map { "\($0) ms" } ?? "—")
                 + "; depth "
                 + (depthDetectionMilliseconds.map { "\($0) ms" } ?? "—")
         )
+        if automation, sample?.playback?.state == .playing, let upcoming = decoderTracker.upcoming(now: Date()) {
+            append("Up Next: \(upcomingText(upcoming))")
+        }
         append("Status: \(status(sample: sample))")
         append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
         let active = sample?.activeOutputs ?? []
@@ -763,6 +1053,26 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "MIDI Setup Switcher (Experimental)",
             action: #selector(toggleMIDISetupSwitcher)
         ).state = settings.midiSetupSwitcher ? .on : .off
+        if settings.midiSetupSwitcher {
+            let matchDepth = append("Match Bit Depth", action: #selector(toggleMIDIMatchBitDepth))
+            matchDepth.indentationLevel = 1
+            matchDepth.state = settings.midiSetupMatchBitDepth ? .on : .off
+            let predictive = NSMenu(title: "Switch Ahead of Track Change")
+            let lead = settings.midiSetupPredictiveLeadMilliseconds
+            for choice in [nil] + DamonSettings.predictiveLeadChoices.map(Optional.some) {
+                let title = switch choice {
+                case nil: "Off"
+                case 0?: "At the Predicted Track End"
+                case let value?: "\(value) ms Before the Predicted Track End"
+                }
+                let entry = append(title, action: #selector(selectPredictiveLead(_:)), to: predictive)
+                entry.tag = choice ?? -1
+                entry.state = choice == lead ? .on : .off
+            }
+            let parent = append("Switch Ahead of Track Change (Experimental)")
+            parent.indentationLevel = 1
+            parent.submenu = predictive
+        }
 
         let displayOptions = NSMenu(title: "Display Options")
         append("Show Sample Rate", action: #selector(toggleRate), to: displayOptions).state = showRate ? .on : .off
@@ -856,7 +1166,19 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 + (midiSetupStatus.map { "; \($0)" } ?? ""),
             to: diagnostics
         )
-        append("Preferred Device Rate: " + (preferred?.nominalRate.map { "\($0) Hz" } ?? "—"), to: diagnostics)
+        append("Preferred Device Format: \(deviceFormatText(preferred))", to: diagnostics)
+        if let preferred, let rate = sample?.playback?.reportedRate {
+            let depths = preferred.bitDepths(at: rate)
+            append(
+                "Device bit depths at \(FormatText.rate(rate)): "
+                    + (depths.isEmpty ? "not switchable" : depths.map(FormatText.depth).joined(separator: ", ")),
+                to: diagnostics
+            )
+        }
+        append("Decoder feed: \(decoderFeedDescription)", to: diagnostics)
+        if let upcoming = decoderTracker.upcoming(now: Date()) {
+            append("Up Next: \(upcomingText(upcoming))", to: diagnostics)
+        }
         if let sample, sample.message != status(sample: sample) {
             append("Music: \(sample.message)", to: diagnostics)
         }
@@ -1073,6 +1395,41 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updatePreference(.autoSwitch(!automatic))
     }
 
+    private func upcomingText(_ upcoming: DecoderLifecycleTracker.Upcoming) -> String {
+        let format = FormatText.format(rate: upcoming.rate, depth: upcoming.depth)
+        return switch (upcoming.stage, upcoming.changesCurrentItem) {
+        case (.prebuffered, true): "\(format) (this track, buffering)"
+        case (.prebuffered, false): "\(format) (buffered)"
+        // What Music queued is the best variant on offer, not necessarily the one it will play.
+        case (.queued, _): "≈\(format) (queued)"
+        }
+    }
+
+    @objc private func toggleMIDIMatchBitDepth() {
+        updatePreference(.midiSetupMatchBitDepth(!settings.midiSetupMatchBitDepth))
+    }
+
+    @objc private func selectPredictiveLead(_ sender: NSMenuItem) {
+        guard sender.tag >= 0 else {
+            updatePreference(.midiSetupPredictiveLead(nil))
+            return
+        }
+        if settings.midiSetupPredictiveLeadMilliseconds == nil {
+            let prompt = NSAlert()
+            prompt.messageText = "Switch ahead of the track change?"
+            prompt.informativeText = """
+                Music buffers the next track several seconds early and logs the format it chose. With this option RateCue writes that format to the selected device at, or slightly before, the moment the current track is predicted to end, so the device is ready when the next track starts.
+
+                The write happens before Music shows the next track. An early write cuts into the end of the current track. If the track change does not happen, RateCue restores the previous format. This option has not been qualified on any hardware.
+                """
+            prompt.addButton(withTitle: "Enable")
+            prompt.addButton(withTitle: "Cancel")
+            NSApp.activate()
+            guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        }
+        updatePreference(.midiSetupPredictiveLead(sender.tag))
+    }
+
     @objc private func toggleMIDISetupSwitcher() {
         if settings.midiSetupSwitcher {
             updatePreference(.midiSetupSwitcher(false))
@@ -1081,7 +1438,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let prompt = NSAlert()
         prompt.messageText = "Enable MIDI Setup Switcher?"
         prompt.informativeText = """
-            This experimental module consumes only current RateCue decoder or freshly observed panel evidence for the active track. It may change the selected Core Audio device's nominal sample rate before the short switch deadline. Late evidence and bit depth alone never trigger a write.
+            This experimental module consumes only current RateCue decoder or freshly observed panel evidence for the active track. It may change the selected Core Audio device's sample rate and, with Match Bit Depth on, its output bit depth before the short switch deadline. Late evidence never triggers a write.
 
             A missed deadline leaves the current track unchanged. The current device, route, and playback context must remain stable for a write.
             """
@@ -1161,52 +1518,107 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func considerMIDISetupSwitch(
-        rate: Int, source: MIDISetupEvidenceSource, trackID: String, observedSample: PlaybackSample?
+        rate: Int, depth: Int?, source: MIDISetupEvidenceSource, boundary: TimeInterval,
+        trackID: String, observedSample: PlaybackSample?
     ) {
-        guard settings.midiSetupSwitcher, midiSetupAttemptedEpoch != epoch,
-              midiSetupSwitchTask == nil,
+        let attempt = MIDISetupAttempt(epoch: epoch, rate: rate, depth: depth)
+        // While a predicted write stands, the device is deliberately ahead of the track that is ending.
+        guard predictiveSwitch?.endingTrackID != trackID else { return }
+        guard settings.midiSetupSwitcher, midiSetupAttempt != attempt,
               let sample = observedSample, sample.format == nil,
               let pid = previousMusicPID,
               let preferred = sample.preferredOutput(uid: preferredUID) else { return }
+        guard midiSetupSwitchTask == nil else {
+            // A write is in flight. Weigh this evidence again once it settles.
+            appliedDecoderEvidence = nil
+            return
+        }
         let candidate = MIDISetupSwitchCandidate(
-            epoch: epoch, trackID: trackID, rate: rate, source: source,
-            playbackBoundary: playbackBoundary,
+            epoch: epoch, trackID: trackID, rate: rate, depth: depth, source: source,
+            playbackBoundary: boundary,
             observedAt: ProcessInfo.processInfo.systemUptime,
             endpoint: preferred.endpoint
         )
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate,
             enabled: settings.midiSetupSwitcher,
+            matchBitDepth: settings.midiSetupMatchBitDepth,
             playing: sample.playback?.state == .playing,
             routeConfirmed: sample.route == [preferred.objectID],
             device: preferred,
             now: candidate.observedAt
         )
+        func report(_ status: String) {
+            guard midiSetupStatus != status else { return }
+            midiSetupStatus = status
+            appendLog("MIDI Setup Switcher: \(status)")
+            updateButton()
+        }
+        let target = FormatText.format(rate: rate, depth: depth)
         switch decision.reason {
         case .ready:
             break
         case .alreadyAligned:
-            midiSetupAttemptedEpoch = epoch
-            midiSetupStatus = "Already aligned to \(rate) Hz; external change may be from another switcher."
-            appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
-            updateButton()
+            midiSetupAttempt = attempt
+            let device = deviceFormatText(preferred)
+            if predictiveSwitch != nil || preparedLifecycle.map({ $0 == appliedDecoderEvidence?.lifecycle }) == true {
+                report("Device set to \(device) ahead of the track change.")
+            } else if midiSetupWritten?.trackID == trackID {
+                report("Device set to \(device).")
+            } else {
+                report("Device already at \(device); no change needed.")
+            }
             return
         case .tooLate:
-            midiSetupStatus = "Switch deadline passed at \(rate) Hz; late evidence was not applied."
-            appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
-            updateButton()
+            report("Switch deadline passed for \(target); late evidence was not applied.")
+            return
+        case .unsupportedRate:
+            report("The selected device cannot be set to \(FormatText.rate(rate)).")
             return
         default:
             return
         }
         guard let request = decision.request else { return }
-        midiSetupAttemptedEpoch = epoch
-        midiSetupStatus = "Switching to \(rate) Hz from \(source.rawValue)…"
-        appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
+        midiSetupAttempt = attempt
+        startMIDISetupSwitch(
+            request, candidate: candidate, device: preferred, pid: pid,
+            status: "Switching to \(request.summary) from \(source.rawValue) evidence…"
+        ) { [weak self] outcome in
+            guard let self, self.epoch == candidate.epoch,
+                  self.previous?.playback?.trackID == candidate.trackID else { return }
+            if outcome.disposition == .submitted, outcome.warning == nil {
+                self.midiSetupWritten = (candidate.trackID, request.summary)
+                self.midiSetupStatus = "Device set to \(request.summary)."
+            } else {
+                self.midiSetupStatus = outcome.warning ?? "Switch did not complete."
+            }
+            self.appendLog("MIDI Setup Switcher: \(self.midiSetupStatus!)")
+            if let sample = outcome.verifiedSample {
+                self.previous = sample
+                self.previousDevice = sample.preferredOutput(uid: preferred.uid)
+            }
+        }
+    }
+
+    private func deviceFormatText(_ device: OutputDevice?) -> String {
+        guard let device, let rate = device.nominalRate else { return FormatText.unknown }
+        return FormatText.format(rate: rate, depth: device.physicalFormat?.bitDepth)
+    }
+
+    /// Runs one guarded write off the main actor. `completion` runs only if the switcher is still enabled.
+    private func startMIDISetupSwitch(
+        _ request: MIDISetupSwitchRequest, candidate: MIDISetupSwitchCandidate, device preferred: OutputDevice,
+        pid: pid_t, status: String, completion: @escaping @MainActor (MIDISetupSwitcher.Outcome) -> Void
+    ) {
+        midiSetupSwitchToken += 1
+        let token = midiSetupSwitchToken
+        midiSetupSwitchIsPredictive = candidate.source.precedesPlayback
+        midiSetupStatus = status
+        appendLog("MIDI Setup Switcher: \(status)")
         updateButton()
         let activeSettings = settings
         midiSetupSwitchTask = Task {
-            let worker = Task.detached {
+            let worker = Task.detached(priority: .userInitiated) {
                 MIDISetupSwitcher.apply(
                     request,
                     candidate: candidate,
@@ -1230,23 +1642,138 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } onCancel: {
                 worker.cancel()
             }
-            midiSetupSwitchTask = nil
-            guard !Task.isCancelled,
-                  settings.midiSetupSwitcher,
-                  epoch == candidate.epoch,
-                  previous?.playback?.trackID == candidate.trackID else { return }
-            if outcome.disposition == .submitted, outcome.warning == nil,
-               outcome.readback?.rate == candidate.rate {
-                midiSetupStatus = "Aligned externally/through MIDI path to \(candidate.rate) Hz."
-            } else {
-                midiSetupStatus = outcome.warning ?? "Switch did not complete."
+            // A cancelled task may finish after a newer one started; only the current one clears the slot.
+            if midiSetupSwitchToken == token {
+                midiSetupSwitchTask = nil
+                midiSetupSwitchIsPredictive = false
             }
-            appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
-            if let sample = outcome.verifiedSample {
-                previous = sample
-                previousDevice = sample.preferredOutput(uid: preferred.uid)
-            }
+            guard !Task.isCancelled, settings.midiSetupSwitcher else { return }
+            completion(outcome)
+            // Evidence that arrived during the write is weighed against the device as it is now.
+            appliedDecoderEvidence = nil
             updateButton()
+            audioRefresh.signal()
+        }
+    }
+
+    /// Writes the format Music has buffered for the next track shortly before the dead-reckoned boundary,
+    /// so the device is already reconfigured when that track begins.
+    private func considerPredictiveSwitch() {
+        predictiveWakeAt = nil
+        guard settings.midiSetupSwitcher, let leadMilliseconds = settings.midiSetupPredictiveLeadMilliseconds,
+              automation, decoderFeedState.isRunning, midiSetupSwitchTask == nil, predictiveSwitch == nil,
+              let sample = previous, sample.format == nil,
+              let playback = sample.playback, playback.state == .playing,
+              let trackID = playback.trackID, let position = playback.position, let finish = playback.finish,
+              let pid = previousMusicPID, let preferred = sample.preferredOutput(uid: preferredUID),
+              let upcoming = decoderTracker.upcoming(now: Date()),
+              upcoming.stage == .prebuffered, !upcoming.changesCurrentItem,
+              predictiveAttemptLifecycle != upcoming.lifecycle else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let timing = PredictiveSwitchTiming.evaluate(
+            sampleAt: sample.at, position: position, finish: finish,
+            prebufferAge: Date().timeIntervalSince(upcoming.since),
+            lead: Double(leadMilliseconds) / 1_000, now: now
+        )
+        switch timing {
+        case .implausible:
+            return
+        case let .wait(until):
+            predictiveWakeAt = until
+            return
+        case .missed:
+            predictiveAttemptLifecycle = upcoming.lifecycle
+            return
+        case let .fire(boundary):
+            predictiveAttemptLifecycle = upcoming.lifecycle
+            let candidate = MIDISetupSwitchCandidate(
+                epoch: epoch, trackID: trackID, rate: upcoming.rate, depth: upcoming.depth, source: .prebuffer,
+                playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
+            )
+            let decision = MIDISetupSwitcher.decide(
+                candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
+                playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now
+            )
+            // Nothing to do when the next track plays in the format the device already has.
+            guard decision.reason == .ready, let request = decision.request,
+                  let previousRate = preferred.nominalRate else { return }
+            let lifecycle = upcoming.lifecycle
+            let early = Int(((boundary - now) * 1_000).rounded())
+            startMIDISetupSwitch(
+                request, candidate: candidate, device: preferred, pid: pid,
+                status: "Preparing \(request.summary) for the next track, \(early) ms before its predicted start…"
+            ) { [weak self] outcome in
+                guard let self else { return }
+                if outcome.disposition == .submitted, outcome.warning == nil {
+                    self.predictiveSwitch = PredictiveSwitch(
+                        lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
+                        previousRate: previousRate, previousDepth: preferred.physicalFormat?.bitDepth,
+                        summary: request.summary
+                    )
+                    self.midiSetupStatus = "Prepared \(request.summary) ahead of the next track; awaiting its decoder report."
+                } else {
+                    self.midiSetupStatus = "Predicted switch did not complete: "
+                        + (outcome.warning ?? "the write was not accepted.")
+                }
+                self.appendLog("MIDI Setup Switcher: \(self.midiSetupStatus!)")
+            }
+        }
+    }
+
+    /// Settles a predicted write: the predicted item began, another track took over, or the current
+    /// track kept playing and the device goes back to what it was.
+    private func resolvePredictiveSwitch() {
+        guard let pending = predictiveSwitch, midiSetupSwitchTask == nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard settings.midiSetupSwitcher, automation else {
+            predictiveSwitch = nil
+            return
+        }
+        if let report = decoderTracker.firstReport(of: pending.lifecycle) {
+            predictiveSwitch = nil
+            preparedLifecycle = pending.lifecycle
+            let offset = Int(((now - max(0, Date().timeIntervalSince(report.at)) - pending.firedAt) * 1_000).rounded())
+            let reported = FormatText.format(rate: report.rate, depth: report.depth)
+            appendLog(
+                "MIDI Setup Switcher: predicted track began \(offset) ms after the write; "
+                    + "decoder reports \(reported), prepared \(pending.summary)"
+            )
+            return
+        }
+        guard let sample = previous, let playback = sample.playback, playback.state == .playing,
+              let trackID = playback.trackID else { return }
+        guard trackID == pending.endingTrackID else {
+            // Another track is showing; its own decoder report decides what the device needs.
+            predictiveSwitch = nil
+            return
+        }
+        let farFromEnd = now > pending.firedAt + 1
+            && (playback.finish.flatMap { finish in playback.position.map { finish - $0 > 1.5 } } ?? false)
+        guard farFromEnd || now > pending.boundary + 4 else { return }
+        predictiveSwitch = nil
+        guard let pid = previousMusicPID, let preferred = sample.preferredOutput(uid: preferredUID) else { return }
+        let candidate = MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: trackID, rate: pending.previousRate, depth: pending.previousDepth,
+            source: .prebuffer, playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
+        )
+        let decision = MIDISetupSwitcher.decide(
+            candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
+            playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now
+        )
+        guard decision.reason == .ready, let request = decision.request else {
+            midiSetupStatus = "The predicted track change did not happen."
+            appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
+            return
+        }
+        startMIDISetupSwitch(
+            request, candidate: candidate, device: preferred, pid: pid,
+            status: "The predicted track change did not happen; restoring \(request.summary)…"
+        ) { [weak self] outcome in
+            guard let self else { return }
+            self.midiSetupStatus = outcome.disposition == .submitted && outcome.warning == nil
+                ? "Restored \(request.summary) after a predicted track change did not happen."
+                : "Could not restore \(request.summary): " + (outcome.warning ?? "the write was not accepted.")
+            self.appendLog("MIDI Setup Switcher: \(self.midiSetupStatus!)")
         }
     }
 
@@ -1374,8 +1901,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func diagnosticsText() -> String {
         let display = formatDisplay()
         return """
-            Track format: \(display.statusBarTitle(showRate: true, showDepth: true, warning: false).string)
-            Evidence status: \(display.certainty.rawValue)
+            Track format: \(display.text())
+            Evidence: \(display.certainty.rawValue)
             Rate detection: \(rateDetectionMilliseconds.map { "\($0) ms" } ?? "—")
             Depth detection: \(depthDetectionMilliseconds.map { "\($0) ms" } ?? "—")
             Bit-depth posterior: \(depthDiagnosticText())
@@ -1384,6 +1911,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Automatic panel reading: \(settings.autoReadMusicPanel ? "on" : "off")
             Automatic depth: \(automaticPanelStatus ?? "No automatic check result")
             MIDI Setup Switcher: \(settings.midiSetupSwitcher ? "on" : "off")\(midiSetupStatus.map { "; \($0)" } ?? "")
+            Match bit depth: \(settings.midiSetupMatchBitDepth ? "on" : "off")
+            Switch ahead of track change: \(settings.midiSetupPredictiveLeadMilliseconds.map { "\($0) ms early" } ?? "off")
+            Preferred device format: \(deviceFormatText(previousDevice))
+            Decoder feed: \(decoderFeedDescription)
+            Up next: \(decoderTracker.upcoming(now: Date()).map(upcomingText) ?? "unknown")
+            Decoder evidence: \(logEvidenceStatus)
             Status: \(status(sample: previous))
             """
     }
@@ -1413,9 +1946,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showQualificationSnapshot() {
         let snapshot = qualificationSnapshot()
         let route = snapshot.activeOutputs.isEmpty ? "Unconfirmed" : snapshot.activeOutputs.joined(separator: ", ")
-        let rate = snapshot.sourceRateHz.map { "\($0) Hz" } ?? "Unknown"
-        let depth = snapshot.sourceBitDepth.map { "\($0)-bit" } ?? "Unknown"
-        let deviceRate = snapshot.preferredDeviceRateHz.map { "\($0) Hz" } ?? "Unknown"
+        let rate = snapshot.sourceRateHz.map(FormatText.rate) ?? "Unknown"
+        let depth = snapshot.sourceBitDepth.map(FormatText.depth) ?? "Unknown"
+        let deviceRate = snapshot.preferredDeviceRateHz.map(FormatText.rate) ?? "Unknown"
         let text = """
             Status: \(snapshot.status)
             Music: \(snapshot.music)
@@ -1483,6 +2016,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let selectedEpoch = epoch
+        automaticPanelAttempts = automaticPanelAttemptEpoch == selectedEpoch ? automaticPanelAttempts + 1 : 1
+        let attempts = automaticPanelAttempts
         automaticPanelAttemptEpoch = selectedEpoch
         automaticPanelRetryAt = nil
         automaticPanelStatus = "Reading Music's panel…"
@@ -1502,12 +2037,15 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     reading, epoch: selectedEpoch, trackID: trackID, pid: pid,
                     automatic: true, allowMIDISwitch: true
                 ) {
-                    self.automaticPanelRetryAt = ProcessInfo.processInfo.systemUptime + 2
+                    self.automaticPanelRetryAt = ProcessInfo.processInfo.systemUptime
+                        + MusicFormatPanel.automaticRetryDelay(attempts: attempts, depthNotShown: false)
                 }
             case let .failure(error):
-                let message = "\(error.localizedDescription) Music's panel may remain open."
+                let depthNotShown = (error as? MusicFormatPanel.AutomaticError) == .depthNotShown
+                let delay = MusicFormatPanel.automaticRetryDelay(attempts: attempts, depthNotShown: depthNotShown)
+                let message = "\(error.localizedDescription) Next check in \(Int(delay)) s."
                 self.automaticPanelStatus = message
-                self.automaticPanelRetryAt = ProcessInfo.processInfo.systemUptime + 2
+                self.automaticPanelRetryAt = ProcessInfo.processInfo.systemUptime + delay
                 self.appendLog("Automatic panel read: \(message)")
                 self.updateButton()
             }
@@ -1550,13 +2088,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .unrecognizedFormat:
                 text = "The open panel did not expose exactly one recognizable ALAC format."
             case let .reading(format):
-                let depth = format.bitDepth.map { "\($0)-bit" } ?? "bit depth not shown"
                 guard format.bitDepth != nil else {
-                    alert("Music Lossless panel diagnostic", detail: "\(format.rate) Hz ALAC, \(depth). RateCue will not infer a bit depth.")
+                    alert("Music Lossless panel diagnostic", detail: "\(FormatText.rate(format.rate)) ALAC, bit depth not shown. RateCue will not infer a bit depth.")
                     return
                 }
                 let prompt = NSAlert()
-                prompt.messageText = "Music reports \(format.rate) Hz / \(depth)"
+                prompt.messageText = "Music reports \(FormatText.format(rate: format.rate, depth: format.bitDepth))"
                 prompt.informativeText = """
                     Music's panel can retain a previous track's format. Only display this snapshot if you just opened the panel on the current track.
 
@@ -1690,7 +2227,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             if allowMIDISwitch {
                 considerMIDISetupSwitch(
-                    rate: reading.rate, source: .panel,
+                    rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: playbackBoundary,
                     trackID: trackID, observedSample: previous
                 )
             }
@@ -1737,19 +2274,22 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showHelp() {
         alert("RateCue Help", detail: """
             Getting started
-            Open Music, enable Monitor Apple Music, and select your preferred output device in the RateCue menu. Grant Music Automation access when asked; if access was denied, review System Settings > Privacy & Security > Automation.
+            Open Music, turn on Monitor Apple Music, and pick your output under Select Output Device. Allow Music Automation when macOS asks; if you declined, enable it in System Settings > Privacy & Security > Automation.
 
             Reading the display
-            Green indicates a qualified local source format. Amber with ≈ is an unverified Music-reported rate or panel snapshot; — means unknown. Status can still say Unknown Format when an amber estimate is displayed. A matching rate alone does not prove bit-perfect playback.
+            Green, such as 96 kHz / 24-bit, means the format is confirmed: by Music's own decoder for a streamed track, or by the file header for an authorized local file. Amber with ≈ is an estimate, and — means unknown. A lossy stream shows its rate and the word lossy. Green describes what Music is decoding. It does not prove what reaches your DAC.
 
-            Music panel and permissions
-            Use Music Evidence → Accessibility Access to check or request permission. Open Music's Lossless panel and choose Music Evidence → Read Open Music Lossless Panel to display a user-confirmed amber snapshot. Automatically Read Music Panel is opt-in and experimental: after playback, route, or reported-rate changes it briefly opens and closes the panel, even while Music is active. Those changes invalidate the old snapshot. Use Advanced Diagnostics → Copy Diagnostics to copy a status summary.
+            Up Next
+            Music buffers the next track early. Up Next shows the format it has chosen (buffered) or the best one on offer (queued) before the track starts.
 
-            Local files and verification
-            Advanced Diagnostics contains logs, copied diagnostics, qualification snapshots, and authorized local-audio tools. Catalog source depth and automatic catalog switching remain unqualified. Verification controls appear only for a calibrated device profile and still require separate permission.
+            Matching your DAC
+            MIDI Setup Switcher (Experimental) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track.
 
-            Build and test
-            On macOS 15 or later with Xcode 16 and Swift 6, run sh Scripts/check.sh from the project folder. Use the bundled executable with --help for CLI commands.
+            Diagnostics
+            Advanced Diagnostics holds the evidence behind the display, the device's formats, session logs, and tools for local test files. Copy Diagnostics puts a summary on the clipboard.
+
+            Command line
+            The app's executable is also a CLI. Run it with --help for the commands.
             """)
     }
 
@@ -1821,9 +2361,17 @@ if arguments.first == "--diagnose" {
         exit(1)
     }
     for output in outputs {
-        let rate = output.nominalRate.map { "\($0) Hz" } ?? "rate unknown"
-        let ranges = output.availableRates.map { "\($0.lowerBound)...\($0.upperBound)" }.joined(separator: ", ")
-        print("\(output.name): \(rate); \(output.isRateSettable ? "writable" : "read-only"); \(ranges)")
+        let format = output.nominalRate.map { FormatText.format(rate: $0, depth: output.physicalFormat?.bitDepth) }
+            ?? "rate unknown"
+        let rates = output.availableRates.map {
+            $0.lowerBound == $0.upperBound
+                ? FormatText.rate(Int($0.lowerBound))
+                : "\(FormatText.rate(Int($0.lowerBound)))–\(FormatText.rate(Int($0.upperBound)))"
+        }.joined(separator: ", ")
+        let depths = output.nominalRate.map(output.bitDepths(at:)) ?? []
+        let depthChoices = depths.isEmpty
+            ? "bit depth not switchable" : "bit depths " + depths.map(FormatText.depth).joined(separator: ", ")
+        print("\(output.name): \(format); \(output.isRateSettable ? "rate writable" : "rate read-only"); \(rates); \(depthChoices)")
     }
     exit(0)
 }

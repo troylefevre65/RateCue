@@ -20,7 +20,7 @@ If hosted on GitHub, the [macOS workflow](.github/workflows/check.yml) runs the 
 
 ## Evidence and reporting
 
-- Keep estimates out of the write path. Review the [confidence model](SPECIFICATION.md#4-confidence-model) before adding a new evidence source. Use public, documented interfaces and permitted UI observations; do not depend on private frameworks or undocumented log messages.
+- Keep estimates out of the write path. Review the [confidence model](SPECIFICATION.md#4-confidence-model) before adding a new evidence source. Use public, documented interfaces and permitted UI observations; do not depend on private frameworks. Music's system-log records are used only through the versioned, bounded parser the [specification](SPECIFICATION.md#5-privacy-and-clean-room-boundaries) allows: add a record there, with a captured example in a test, before relying on it.
 - A panel snapshot is not independent proof of the active rendition, even when newly opened or when its rate agrees with Music's track rate. Exercise same-rate 16/24-bit transitions, stale panels, missing values, interruptions, and focus changes; count unknown and stale outcomes separately from successful reads.
 - For a live test report, include the macOS version, build revision, output model and connection type, playback source, expected format, observed format, and the minimal reproduction steps. Distinguish a simulated result, a live device readback, and a digital sample comparison.
 - Redact track identifiers, personal file paths, device UIDs, credentials, and sensitive system error text. Do not commit Music downloads, live recordings, generated app bundles, or signing material. Generate the synthetic fixtures locally as described in the [test plan](PLAN.md#repeatable-live-trial).

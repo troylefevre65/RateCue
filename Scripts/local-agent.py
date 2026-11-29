@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
 """Experimental model host for RateCue diagnostics.
 
 By default it talks to an Ollama service on this machine. --server selects another machine the

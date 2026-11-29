@@ -4,58 +4,109 @@
   <img src="Branding/RateCue-Icon-1024.png" alt="RateCue icon" width="160">
 </p>
 
-[![macOS checks](https://github.com/troylefevre65/RateCue/actions/workflows/check.yml/badge.svg)](https://github.com/troylefevre65/RateCue/actions/workflows/check.yml)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+<p align="center"><strong>See what Apple Music is really playing, and keep your DAC in step with it.</strong></p>
 
-**Track what Apple Music reports—and see which parts RateCue can verify.** RateCue is a macOS menu bar app and command-line toolkit for monitoring sample rate and bit depth without confusing source format with the selected DAC setting.
+<p align="center">
+  <a href="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml"><img src="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml/badge.svg" alt="macOS checks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue.svg" alt="License: GPL-3.0-only"></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B-lightgrey.svg" alt="macOS 15 or later">
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.2.0-informational.svg" alt="Version 0.2.0"></a>
+</p>
+
+RateCue is a macOS menu bar app and command-line toolkit for Apple Music listeners with an external DAC. It shows the sample rate and bit depth of the track that is playing, says how it knows, shows the format of the track that comes next, and can set the DAC to match.
 
 ### At a glance
 
-- Observe Apple Music rate changes quickly from the menu bar.
-- Correlate Music's Lossless panel and playback evidence with explicit provenance.
-- Keep the track format, selected output setting, active route, and bit-perfect status separate.
-- Reveal engineering and statistical detail only when opening **Advanced Diagnostics**.
-- Reproduce behavior through a CLI designed for repeatable automated checks.
+- **The format in plain words.** `96 kHz / 24-bit` in the menu bar: green when Music's own decoder confirms it, amber with `≈` when it is an estimate.
+- **What comes next.** Music buffers the next track early; RateCue shows the format it chose before the track starts.
+- **A DAC that follows the music.** The experimental MIDI Setup Switcher sets the device's sample rate and bit depth when the track's format changes, optionally just ahead of the track change.
+- **Evidence you can inspect.** Every reading names its source. Track format, device setting, output route and bit-perfect status are never mixed up.
+- **Scriptable.** The same executable is a CLI with JSON output, built for repeatable checks.
 
-RateCue is for listeners who want trustworthy visibility into lossless playback and for developers or hardware reviewers who need inspectable evidence rather than a single opaque indicator.
+RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch.
 
-**Status: development preview.** The packaged build has no qualified output configurations or calibrated sensor profiles. It cannot automatically switch catalog playback. A controlled Eitr 2 lab trial demonstrated rate changes with known local ALAC fixtures; it did not establish general catalog switching or bit-perfect playback.
+**Status: development preview (0.2.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. Switching for streamed tracks is experimental and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
 
 ## What the display means
 
 | Display | Meaning |
 | --- | --- |
-| Green `96k / 24` | RateCue accepted qualified source-format evidence, currently the authorized local file header when it agrees with Music's reported track rate. This does not verify output samples. |
-| Amber `≈96k / —` | Music reports a sample rate, but RateCue has not established that it describes the active rendition. The bit depth is unknown. Estimates never trigger device writes. |
-| Amber `≈96k / 24` | A Music Lossless-panel snapshot explicitly showed 24-bit depth. It remains unverified and clears on playback, route, or reported-rate changes. |
+| Green `96 kHz / 24-bit` | **Confirmed.** For a streamed track, Music's decoder reported this format for the track, it matches the variant Music chose when it buffered the track, and its rate matches the one Music's scripting interface gives. For an authorized local file, the file header agrees with Music's track rate. |
+| Green `44.1 kHz / lossy` | Confirmed in the same way, for a lossy stream. There is a rate and no source bit depth. |
+| Amber `≈96 kHz / 24-bit` | **Estimate.** A decoder report RateCue could not corroborate, usually because the track was already playing when RateCue started, or a snapshot of Music's Lossless panel. |
+| Amber `≈96 kHz / —` | Only Music's reported sample rate is available. The bit depth is unknown and is not guessed. |
 | Neutral `— / —` | No current source format is available. |
 
-Correlated bit depth is a separate amber estimate. It starts from provisional, uncalibrated rate-conditioned priors (44.1 kHz: 70% 16-bit / 30% 24-bit; 88.2/96/176.4 kHz: 30% / 70%; 192 kHz: 5% / 95%; otherwise 50% / 50%), then updates the candidate probabilities with bounded evidence likelihood weights. Music panel and Music log/decoder observations share one independence family, so only the strongest non-conflicting weight from that family is multiplied; duplicate influences remain visible with zero log-odds effect. Accepted observations persist only within the unchanged playback context. Prior-only formats retain their probabilities but always withhold an estimate. A candidate is published only when accepted evidence exists, its posterior is at least 90%, and no conflict exists. These provisional model outputs are not calibrated confidence claims, never qualify source format, and never trigger a device write.
+Green describes the format Music is decoding. It is Music's own account, cross-checked between separate parts of Music. It is not an independent measurement, and no color says anything about the samples that reach the DAC.
 
-The menu's **Status** describes alignment using qualified evidence. It can say **Unknown Format** while an amber estimate is visible. Neither a device's configured rate nor a DAC LED establishes source bit depth. No display color proves bit-perfect playback.
+The cross-check is what earns the green. Stream selection and rendering are separate parts of Music, and each logs the format on its own. In two days of collected records (macOS 27.2), the variant chosen at buffering matched the format the decoder then reported for all 346 items that had both. The ALAC codec's own description of the stream was logged alongside 173 of them and included the same format each time. A lossy report was never preceded by a lossless variant. Those are observations on one Mac and one listener's catalog. A track RateCue did not see being buffered stays amber.
+
+Under the green there is still the correlated bit-depth model, which you see when a reading is amber. It starts from provisional, uncalibrated rate-conditioned priors (44.1 kHz: 70% 16-bit / 30% 24-bit; 88.2/96/176.4 kHz: 30% / 70%; 192 kHz: 5% / 95%; otherwise 50% / 50%), then updates the candidate probabilities with bounded evidence likelihood weights. Music panel and Music log/decoder observations share one independence family, so only the strongest non-conflicting weight from that family is multiplied; duplicate influences remain visible with zero log-odds effect. Accepted observations persist only within the unchanged playback context. A candidate is published only when accepted evidence exists, its posterior is at least 90%, and no conflict exists. These model outputs are not calibrated confidence claims.
+
+The menu's **Status** line says how the selected device relates to a confirmed track format: **Device matches the track format**, or the two formats when they differ. For an estimate it says **Track format estimated**. Neither a device's configured rate nor a DAC LED establishes source bit depth.
 
 ### Current detection baseline
 
-The development preview reads Music's reported rate and correlates decoder-log
-observations for an estimated depth; the optional Music panel can supply
-additional unverified evidence. The experimental LLM and MCP helper are not
-on the detection or switching path.
+While **Monitor Apple Music** is on, RateCue follows three records that Music
+writes to the unified log for each queue item, through one long-running
+`log stream` child process:
 
-In a small follow-up listening session, depth appeared 1.4–1.7 seconds after
-the first accepted playback sample for six of seven observed track changes;
-one remained unknown for 106 seconds. These timings do not establish the
-actual playback start or the source format. The Back-twice improvement passed
-regression tests and log replay but has not yet been confirmed live. See the
-[listening results and remaining hazards](MCP-PLAN.md#monitored-listening-session).
+| Record | When Music writes it | What RateCue takes from it |
+| --- | --- | --- |
+| Highest eligible variant | About a second after the previous track starts | The best lossless format the next item could play (**Up Next**, "queued") |
+| Buffering start | Typically 11–24 seconds before a natural track change; at the boundary for a skip | The variant Music actually chose (**Up Next**, "buffered") |
+| Decoder report | At the audible boundary, and again on resume, restart or a change of rendition | The rendered rate and bit depth: the amber depth estimate |
 
-For a same-rate track change, a prebuffered decoder lifecycle may now start up
-to 30 seconds early only when its decoder report is within five seconds of the
-observed boundary, is rate-consistent, is not excluded by lifecycle attribution,
-and agrees with nearby competing lifecycles. Other same-rate candidates retain
-the 15-second lifecycle-start bound. This remains unverified correlation evidence,
-not source-format proof.
+A decoder report belongs to the track Music's scripting interface shows when
+the item's first report coincides with that track's estimated start, or when
+the item was already recorded as that track's. An item recorded for one track
+is never evidence for another. Two unclaimed items too close to tell apart are
+withheld when they disagree. A report whose rate differs from Music's track
+rate is not published; Music can show the rate of a rendition it is still
+buffering. A zero-depth report marks a lossy rendition and leaves depth
+unknown. All of this is unverified correlation evidence, not source-format
+proof.
+
+Replaying two days of this build's own collected records (398 track starts,
+macOS 27.2) through the tracker: it gave the same depth as the previous build
+on all 326 tracks where both had one, supplied evidence for 65 tracks that
+build left unknown for their whole length, and withheld 5 tracks that Music
+had actually played as lossy but were shown as 16-bit. For 2 tracks the
+capture did not contain the decoder report. The buffered variant matched the
+first decoder report for all 314 items that had one and went on to play. In a 15-minute live
+capture the stream delivered each record within 12 ms of its log timestamp;
+the previous build published depth a median 0.94 s after the boundary. Those
+are measurements on one Mac, one DAC and one listener's catalog, not a
+qualification.
+
+In the first minutes of the running menu app, depth was published 131–169 ms
+after RateCue first saw each new track, across natural changes, skips and a
+resume. That is not the delay from the audible boundary: RateCue still waits
+for Music's scripting interface to show the new track, which lags the decoder
+report. On the one natural change timed against the log, the result was on
+screen at most 1.2 s after the report. For the observed format change, the
+device write began in the second after the report.
+
+The stream child used 3.4 s of CPU and about 2 MB of memory over that
+15-minute capture; the cost it adds to the system log daemon was not measured.
+When the stream is unavailable, or for a track that began before the stream
+did, RateCue falls back to bounded `log show` reads around the estimated
+start, as before. With the stream live it no longer runs a log query for each
+track.
+
+Two faults behind most lost depths in the collected data are fixed. The
+lookup of the Music process can come back empty for one pass while Music is
+playing; RateCue treated that as Music quitting, discarded the playback
+context, and often could not rebuild it (143 of 399 tracks showed that
+interruption). It now keeps following a process the kernel still reports as
+Music. And the experimental panel reader, once depth was lost, operated
+Music's Lossless panel about every 4.5 seconds for the rest of the track; it
+now backs off. The experimental LLM and MCP helper are not on the detection
+or switching path.
 
 ## Build and run
+
+There is no downloadable installer yet: RateCue is built from source. `sh Packaging/package-release.sh` produces a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/` for moving a build to another Mac.
 
 Requires macOS 15 or later, Xcode 16 or later with its command-line tools selected, and Swift 6 or later. Music is needed for live playback tests, not the automated test suite. A DAC is optional for monitoring and required only for relevant hardware trials.
 
@@ -74,7 +125,7 @@ Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the
 
 For a manual estimate, open Music's Lossless panel on the current track and choose **Music Evidence → Read Open Music Lossless Panel…**. Alternatively, choose **Music Evidence → Read Fresh Music Lossless Panel…**, then manually open the badge when RateCue prompts you. The timed fresh-panel workflow has timed out in a live trial. Both manual checks only read the interface. An open panel can retain the previous track's format, and even a newly opened panel is not proven to describe the delivered rendition.
 
-For experimental automatic estimates, enable **Music Evidence → Automatically Read Music Panel (Experimental)**. Leave Music's Now Playing view available. After a two-second grace period following playback, route, or reported-rate changes, RateCue opens and reads a closed Lossless panel, or closes and reopens an existing panel to establish freshness, including while Music is active. Decoder lookup continues independently; a later attributable decoder result supersedes the panel estimate. RateCue restores the open state when a panel was already open. While depth remains unknown, it retries periodically. Existing snapshots remain visible until those changes invalidate them. Turning off monitoring or automatic panel reading cancels an in-flight automatic read, which can leave the panel closed or open during an interrupted interaction. Failed checks appear under **Advanced Diagnostics**.
+For experimental automatic estimates, enable **Music Evidence → Automatically Read Music Panel (Experimental)**. Leave Music's Now Playing view available. After a two-second grace period following playback, route, or reported-rate changes, RateCue opens and reads a closed Lossless panel, or closes and reopens an existing panel to establish freshness, including while Music is active. Decoder lookup continues independently; a later attributable decoder result supersedes the panel estimate. RateCue restores the open state when a panel was already open. While depth remains unknown, it tries again after 2 seconds, then 4, 8 and so on up to a minute; when the panel could be read and shows no bit depth, it waits two minutes, because that will not change within the track. Existing snapshots remain visible until those changes invalidate them. Turning off monitoring or automatic panel reading cancels an in-flight automatic read, which can leave the panel closed or open during an interrupted interaction. Failed checks appear under **Advanced Diagnostics**.
 
 Panel reading requires Accessibility access and a recognizable Music Now Playing layout and ALAC format text. It may fail with other layouts or localizations. If depth is omitted, ambiguous, or conflicts with Music's track rate, RateCue leaves it unknown. Panel estimates stay amber and never authorize device changes. Live automatic snapshots have been displayed, but same-rate 16/24-bit attribution has not been independently qualified.
 
@@ -96,14 +147,17 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 
 | Command | Purpose and effects |
 | --- | --- |
-| `devices`, `--diagnose` | List output capabilities; `devices` returns JSON. Neither changes audio settings. |
+| `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON. Neither changes audio settings. |
 | `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The experimental panel option is set in the menu. |
-| `config set --midi-setup-switcher on\|off` | Enable the separate experimental Core Audio rate switcher for current RateCue decoder/panel candidates. |
+| `config set --midi-setup-switcher on\|off` | Enable the separate experimental Core Audio format switcher for current RateCue decoder/panel candidates. |
+| `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
+| `config set --midi-switch-ahead off\|<0...1000>` | Experimental: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, and automatic-panel status from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
 | `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
 | `developer control <collector|agent> <start|stop|restart>` | Start, stop or restart an already-installed user StreamWatch LaunchAgent. Requires Developer Mode. |
+| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report and the buffered or queued next format. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
 | `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
@@ -111,7 +165,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 ### Experimental first-track diagnostic pilot
 
@@ -212,19 +266,60 @@ switching.
 
 The experimental **MIDI Setup Switcher** is separate from the existing
 qualified-local-file Auto Switch engine. When enabled, it accepts a current
-RateCue decoder rate or a fresh matching Music-panel rate for an unqualified
-catalog track and may change the selected Core Audio device's nominal sample
-rate before a short deadline. Bit depth alone never triggers a write.
+RateCue decoder report or a fresh matching Music-panel reading for an
+unqualified catalog track and may change the selected Core Audio device's
+format before a short deadline.
 
 ```sh
 "$ratecue" config set --midi-setup-switcher on
 ```
 
-Decoder candidates have a two-second boundary deadline; panel candidates have
-four seconds. Late candidates are recorded but do not write. The selected
-device must be stable, route-confirmed, writable and exclusive to Music, and
-the track/rate/route must remain unchanged through readback. A write is skipped
-when an external switcher has already aligned the device to the requested rate.
+**Bit depth.** With **Match Bit Depth** on (the default), the switcher writes
+one of the physical formats the device advertises for its output stream, which
+sets the sample rate and the bit depth together, as Audio MIDI Setup's Format
+menu does. A change of depth at the same rate (44.1 kHz 16-bit to 24-bit, for
+example) now triggers a write. The source depth is used when the device offers
+it at that rate; otherwise the narrowest wider depth, which carries the samples
+unchanged; otherwise the widest available. The stream keeps its channel count
+and mixing mode. A device with no or several output streams, or a stream that
+cannot be written, stays rate-only, as does evidence without a depth.
+**Advanced Diagnostics** shows the device's current format and the depths it
+offers. One such write has been observed on hardware: on November 29, 2026 a
+Schiit Eitr 2 went from 44.1 kHz / 16-bit to 96 kHz / 24-bit at a natural
+track change, confirmed by RateCue's readback and continuity check and by a
+separate read of the device afterwards. A change of depth at an unchanged rate
+has not been observed on hardware yet.
+
+**Deadlines.** A decoder candidate must be written within two seconds of the
+decoder report that began the format, and half a second of RateCue seeing it;
+a panel candidate within four seconds of the playback boundary. Late candidates
+are recorded but do not write. Because a change of rendition inside a track has
+its own decoder report, a hi-res track that starts at 48 kHz and steps up to
+192 kHz a few seconds later is now followed. The selected device must be
+stable, route-confirmed, writable and exclusive to Music, and the track, rate
+and route must remain unchanged through readback. A write is skipped when the
+device already has the requested format.
+
+**Switching ahead of the track change.** Off by default. Music buffers the
+next track early and logs the variant it chose, and a track that plays to its
+end finishes when its position reaches its stop time. With this option the
+switcher writes the buffered format at the predicted boundary, or 150, 300 or
+500 ms before it, so the device has reconfigured when the next track begins:
+
+```sh
+"$ratecue" config set --midi-switch-ahead 300
+```
+
+A write before the boundary cuts into the end of the current track by the
+lead plus the device's own switching time. The write happens before Music
+shows the next track, so it is confirmed afterwards by that track's decoder
+report; a different report leads to a normal corrective write. If the track
+change does not happen, because the listener seeks back for example, RateCue
+restores the previous format. A skip is never predicted: its buffering record
+arrives with its decoder report. In the recorded data the boundary fell within
+0.25 s of the prediction for 251 of 259 uninterrupted natural transitions.
+This option has not been run against hardware.
+
 This module does not qualify catalog source format.
 
 ### Experimental MCP adapter
@@ -411,4 +506,10 @@ The menu's **About RateCue**, **Help**, and **Credits** entries show the install
 
 ## License and credits
 
-RateCue is licensed under [GNU GPL v3 only](LICENSE) (`GPL-3.0-only`). It is a separate clean-room project inspired by [LosslessSwitcher 3.0-beta1](https://github.com/vincentneo/LosslessSwitcher/releases/tag/3.0-beta1), by **Vincent Neo and the LosslessSwitcher contributors**. See [NOTICE](NOTICE) for the exact upstream revision and license. RateCue is not affiliated with Apple or the LosslessSwitcher project.
+Copyright © 2026 the RateCue contributors. RateCue is free software, licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`), and comes with no warranty. Every source file carries an SPDX identifier.
+
+RateCue is a separate clean-room project inspired by [LosslessSwitcher 3.0-beta1](https://github.com/vincentneo/LosslessSwitcher/releases/tag/3.0-beta1), by **Vincent Neo and the LosslessSwitcher contributors**, who showed that Apple Music's sample rate could be followed from the system log and a DAC switched to match. See [NOTICE](NOTICE) for the exact upstream revision, its license, and the full attribution. RateCue bundles no third-party code.
+
+[StreamWatch](https://github.com/troylefevre65/StreamWatch) is the companion research collector whose records shaped the detection in this release.
+
+RateCue is not affiliated with or endorsed by Apple or the LosslessSwitcher project. Apple Music is a trademark of Apple Inc.

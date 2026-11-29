@@ -1,0 +1,516 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+
+/// One recognized Music decoder log record. It is unverified correlation evidence: Music's own statement
+/// about a queue item, never proof of the delivered source format.
+public struct MusicDecoderEvent: Equatable, Sendable {
+    public enum Kind: String, Sendable {
+        /// The highest eligible lossless variant for an item Music has just queued.
+        case queued
+        /// Music began buffering the item with this lossless variant. Until the next report, it is what plays next.
+        case prebuffered
+        /// Music began buffering the item with a variant that is not lossless.
+        case prebufferedLossy
+        /// The item began rendering in this format. Logged at the audible boundary.
+        case reported
+    }
+
+    public let kind: Kind
+    /// Music's tag for one play instance of one queue item; process-local.
+    public let lifecycle: String
+    public let at: Date
+    public let rate: Int?
+    public let depth: Int?
+
+    public init(kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil) {
+        self.kind = kind
+        self.lifecycle = lifecycle
+        self.at = at
+        self.rate = rate
+        self.depth = depth
+    }
+}
+
+/// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
+public enum MusicDecoderEventParser {
+    public static let version = 1
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfsi_logHighestEligibleAlternate")"#
+    static let maximumMessageLength = 8_192
+    static let losslessDepths: Set<Int> = [16, 20, 24, 32]
+
+    private static func timestampFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSSSSxx"
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter
+    }
+
+    public static func event(message: String, at: Date) -> MusicDecoderEvent? {
+        guard message.utf8.count <= maximumMessageLength else { return nil }
+        let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
+        let isQueued = message.contains("fpfsi_logHighestEligibleAlternate")
+        let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
+        guard isReport || isQueued || isStart,
+              let lifecycle = message.firstMatch(of: #/(<[^<>]*\|I\/[A-Z0-9.]+>)/#).map({ String($0.1) }) else {
+            return nil
+        }
+        if isReport {
+            guard let match = message.firstMatch(of: #/\[SampleRate ([0-9]{4,6})\] \[BitDepth ([0-9]{1,2})\]/#),
+                  let rate = Int(match.1), (8_000...768_000).contains(rate), let depth = Int(match.2) else {
+                return nil
+            }
+            // Music reports a zero depth for a lossy rendition: the rate stands, the depth is unknown.
+            return MusicDecoderEvent(
+                kind: .reported, lifecycle: lifecycle, at: at, rate: rate,
+                depth: losslessDepths.contains(depth) ? depth : nil
+            )
+        }
+        let variant = message.firstMatch(of: #/AudioGroup audio-alac-stereo-([0-9]{5,6})-(16|20|24|32)\]/#)
+        if let variant, let rate = Int(variant.1), (8_000...768_000).contains(rate), let depth = Int(variant.2) {
+            return MusicDecoderEvent(
+                kind: isQueued ? .queued : .prebuffered, lifecycle: lifecycle, at: at, rate: rate, depth: depth
+            )
+        }
+        // Video items and unrecognized audio groups carry no usable audio format.
+        return isStart && message.contains("AudioGroup audio-")
+            ? MusicDecoderEvent(kind: .prebufferedLossy, lifecycle: lifecycle, at: at)
+            : nil
+    }
+
+    private struct Record: Decodable {
+        let timestamp: String
+        let eventMessage: String
+    }
+
+    /// `log show --style json`: one array of records.
+    public static func events(jsonArray data: Data) throws -> [MusicDecoderEvent] {
+        let formatter = timestampFormatter()
+        return try JSONDecoder().decode([Record].self, from: data).compactMap { record in
+            formatter.date(from: record.timestamp).flatMap { event(message: record.eventMessage, at: $0) }
+        }.sorted { $0.at < $1.at }
+    }
+
+    /// `log stream --style ndjson`: one record per line, after a plain-text header line.
+    public struct LineParser {
+        private let formatter = MusicDecoderEventParser.timestampFormatter()
+        private let decoder = JSONDecoder()
+
+        public init() {}
+
+        public func event(line: Data) -> MusicDecoderEvent? {
+            guard line.first == UInt8(ascii: "{"), let record = try? decoder.decode(Record.self, from: line),
+                  let at = formatter.date(from: record.timestamp) else { return nil }
+            return MusicDecoderEventParser.event(message: record.eventMessage, at: at)
+        }
+    }
+}
+
+/// Follows Music's decoder lifecycles: which queue item is rendering, in what format, and what is buffered next.
+///
+/// Three records matter for each item. Music logs the best lossless variant when it queues the item, the
+/// variant it actually chose when it starts buffering (several seconds before a natural track change), and
+/// the rendered rate and depth at the audible boundary. The tracker relates those to the track Music's
+/// scripting interface shows by the time of the first report, so a lifecycle that started buffering early
+/// is not mistaken for an older or newer track.
+public struct DecoderLifecycleTracker: Sendable {
+    public struct Stamp: Equatable, Sendable {
+        public let at: Date
+        public let rate: Int
+        /// Nil when the rendition is not lossless.
+        public let depth: Int?
+
+        func sameFormat(as other: Stamp) -> Bool { rate == other.rate && depth == other.depth }
+    }
+
+    /// One buffering start: the variant Music chose, or a lossy one when `format` is nil.
+    struct Buffering: Equatable, Sendable {
+        let at: Date
+        let format: Stamp?
+    }
+
+    public struct Lifecycle: Equatable, Sendable {
+        public let tag: String
+        public fileprivate(set) var queued: Stamp?
+        /// Buffering starts in time order, most recent last.
+        fileprivate var bufferings: [Buffering] = []
+        /// Reports in time order; the first and the most recent ones are always kept.
+        fileprivate var reports: [Stamp] = []
+        public fileprivate(set) var trackID: String?
+        fileprivate var lastEventAt: Date
+
+        public var firstReport: Stamp? { reports.first }
+        public var lastReport: Stamp? { reports.last }
+
+        /// The lossless variant most recently chosen for buffering.
+        public var prebuffer: Stamp? { bufferings.last { $0.format != nil }?.format }
+        fileprivate var lossyPrebufferAt: Date? { bufferings.last { $0.format == nil }?.at }
+
+        /// Whether the variant Music chose for buffering agrees with the format it then reported.
+        ///
+        /// Stream selection and rendering are separate parts of Music, so their agreement is the
+        /// corroboration that lets a report be shown as confirmed. Nil when no buffering start was seen.
+        public var variantAgreesWithReport: Bool? {
+            guard let last = reports.last, let since = formatSince,
+                  let chosen = bufferings.last(where: { $0.at <= since.addingTimeInterval(0.25) }) else { return nil }
+            guard let variant = chosen.format else { return last.depth == nil }
+            return variant.rate == last.rate && variant.depth == last.depth
+        }
+
+        /// When the format now rendering began: the first report of the latest run of identical reports.
+        public var formatSince: Date? {
+            guard let last = reports.last else { return nil }
+            return reports.reversed().prefix { $0.sameFormat(as: last) }.last?.at
+        }
+
+        /// The buffered lossless variant that has not started rendering yet.
+        fileprivate var armed: Stamp? {
+            guard let prebuffer, lossyPrebufferAt.map({ $0 < prebuffer.at }) ?? true,
+                  lastReport.map({ prebuffer.at > $0.at }) ?? true else { return nil }
+            return prebuffer
+        }
+    }
+
+    public struct Evidence: Equatable, Sendable {
+        public let lifecycle: String
+        /// The most recent report: the format rendering now.
+        public let report: Stamp
+        /// When that format began rendering. A later change of rendition within one track moves it.
+        public let since: Date
+        /// False when lifecycles too close to tell apart agree on the format; none can be recorded as the track's.
+        public let attributable: Bool
+        /// True when the variant Music chose for buffering the item agrees with this report.
+        public let corroborated: Bool
+    }
+
+    public struct Upcoming: Equatable, Sendable {
+        public enum Stage: String, Sendable {
+            /// Music is buffering this variant; it plays at the next boundary.
+            case prebuffered
+            /// Music queued the item; this is its best eligible variant and may not be the one chosen.
+            case queued
+        }
+
+        public let stage: Stage
+        public let lifecycle: String
+        public let rate: Int
+        public let depth: Int
+        public let since: Date
+        /// The item is already rendering another format: a change of rendition inside the current track.
+        public let changesCurrentItem: Bool
+    }
+
+    public static let capacity = 48
+    static let reportCapacity = 12
+    static let bufferingCapacity = 8
+    /// How far a lifecycle's first report may sit from the estimated track start.
+    public static let startTolerance: TimeInterval = 3
+    /// The nearest lifecycle must beat a differing competitor by this much.
+    public static let competingMargin: TimeInterval = 0.75
+
+    public private(set) var lifecycles: [Lifecycle] = []
+
+    public init() {}
+
+    public mutating func ingest(_ events: [MusicDecoderEvent]) {
+        for event in events { ingest(event) }
+    }
+
+    public mutating func ingest(_ event: MusicDecoderEvent) {
+        guard !event.lifecycle.isEmpty else { return }
+        let index: Int
+        if let existing = lifecycles.firstIndex(where: { $0.tag == event.lifecycle }) {
+            index = existing
+        } else {
+            lifecycles.append(Lifecycle(tag: event.lifecycle, lastEventAt: event.at))
+            index = lifecycles.count - 1
+        }
+        lifecycles[index].lastEventAt = max(lifecycles[index].lastEventAt, event.at)
+        switch event.kind {
+        case .queued:
+            guard let rate = event.rate, let depth = event.depth,
+                  lifecycles[index].queued.map({ event.at >= $0.at }) ?? true else { break }
+            lifecycles[index].queued = Stamp(at: event.at, rate: rate, depth: depth)
+        case .prebuffered, .prebufferedLossy:
+            let format = event.kind == .prebuffered
+                ? event.rate.flatMap { rate in event.depth.map { Stamp(at: event.at, rate: rate, depth: $0) } }
+                : nil
+            guard event.kind == .prebufferedLossy || format != nil else { break }
+            let buffering = Buffering(at: event.at, format: format)
+            var bufferings = lifecycles[index].bufferings
+            guard !bufferings.contains(buffering) else { break }
+            bufferings.insert(buffering, at: bufferings.firstIndex { $0.at > buffering.at } ?? bufferings.count)
+            if bufferings.count > Self.bufferingCapacity {
+                bufferings.removeFirst(bufferings.count - Self.bufferingCapacity)
+            }
+            lifecycles[index].bufferings = bufferings
+        case .reported:
+            guard let rate = event.rate else { break }
+            let stamp = Stamp(at: event.at, rate: rate, depth: event.depth)
+            var reports = lifecycles[index].reports
+            // The live stream and a backfill can both deliver one record.
+            guard !reports.contains(where: { abs($0.at.timeIntervalSince(stamp.at)) < 0.0005 && $0.sameFormat(as: stamp) })
+            else { break }
+            reports.insert(stamp, at: reports.firstIndex { $0.at > stamp.at } ?? reports.count)
+            if reports.count > Self.reportCapacity {
+                reports.removeSubrange(1...(reports.count - Self.reportCapacity))
+            }
+            lifecycles[index].reports = reports
+        }
+        if lifecycles.count > Self.capacity {
+            let oldest = lifecycles.indices.min { lifecycles[$0].lastEventAt < lifecycles[$1].lastEventAt }
+            if let oldest { lifecycles.remove(at: oldest) }
+        }
+    }
+
+    /// Records that a lifecycle belongs to a track, so it cannot be claimed by another.
+    public mutating func attribute(_ lifecycle: String, to trackID: String) {
+        guard !trackID.isEmpty, let index = lifecycles.firstIndex(where: { $0.tag == lifecycle }) else { return }
+        lifecycles[index].trackID = trackID
+    }
+
+    /// The decoder evidence for the track Music shows as current.
+    ///
+    /// A lifecycle already recorded as this track's stays its evidence across pauses, seeks and route changes.
+    /// Otherwise a lifecycle qualifies when its first report coincides with the estimated start of the track,
+    /// or when it reported just as this track resumed. One recorded for a different track never qualifies.
+    /// When the track has a recorded lifecycle and an unclaimed one also qualifies, the report nearer the
+    /// estimated start decides: a replay brings a new lifecycle, a restart reports the recorded one again.
+    public func evidence(
+        trackID: String, estimatedStart: Date, resumedAt: Date? = nil,
+        tolerance: TimeInterval = startTolerance
+    ) -> Evidence? {
+        func distance(_ lifecycle: Lifecycle) -> TimeInterval? {
+            guard lifecycle.trackID == nil, let first = lifecycle.firstReport, let last = lifecycle.lastReport else {
+                return nil
+            }
+            let fromStart = abs(first.at.timeIntervalSince(estimatedStart))
+            let fromResume = resumedAt.map { abs(last.at.timeIntervalSince($0)) } ?? .infinity
+            let nearest = min(fromStart, fromResume)
+            return nearest <= tolerance ? nearest : nil
+        }
+        let fresh = lifecycles.compactMap { lifecycle in distance(lifecycle).map { (lifecycle, $0) } }
+            .sorted { $0.1 < $1.1 }
+        var selected: (lifecycle: Lifecycle, attributable: Bool)?
+        var selectedDistance = TimeInterval.infinity
+        if let nearest = fresh.first {
+            let competing = fresh.prefix { $0.1 - nearest.1 < Self.competingMargin }.map(\.0)
+            let formats = competing.compactMap(\.lastReport)
+            if formats.allSatisfy({ $0.sameFormat(as: formats[0]) }) {
+                selected = (nearest.0, competing.count == 1)
+                selectedDistance = nearest.1
+            }
+        }
+        let own = lifecycles.filter { $0.trackID == trackID && $0.lastReport != nil }
+            .max { $0.lastReport!.at < $1.lastReport!.at }
+        if let own, abs(own.lastReport!.at.timeIntervalSince(estimatedStart)) <= selectedDistance {
+            selected = (own, true)
+        }
+        guard let selected, let report = selected.lifecycle.lastReport, let since = selected.lifecycle.formatSince else {
+            return nil
+        }
+        return Evidence(
+            lifecycle: selected.lifecycle.tag, report: report, since: since, attributable: selected.attributable,
+            corroborated: selected.lifecycle.variantAgreesWithReport == true
+        )
+    }
+
+    /// True when an item no track has claimed began rendering after `date`: Music moved on, even if its
+    /// scripting interface still shows the previous track.
+    public func hasUnclaimedStart(since date: Date) -> Bool {
+        lifecycles.contains { $0.trackID == nil && ($0.firstReport.map { $0.at >= date } ?? false) }
+    }
+
+    /// The first report of a lifecycle, for confirming a prediction once its item starts.
+    public func firstReport(of lifecycle: String) -> Stamp? {
+        lifecycles.first { $0.tag == lifecycle }?.firstReport
+    }
+
+    /// What Music is expected to render next.
+    ///
+    /// A buffered variant counts while nothing has overtaken it: for an item that has not played, no other
+    /// item began after it started buffering; for the item playing now, it is still the latest to report.
+    public func upcoming(
+        now: Date, maximumPrebufferAge: TimeInterval = 900, maximumQueuedAge: TimeInterval = 3_600
+    ) -> Upcoming? {
+        let latestReport = lifecycles.compactMap { $0.lastReport?.at }.max()
+        func newestOtherStart(_ lifecycle: Lifecycle) -> Date {
+            lifecycles.filter { $0.tag != lifecycle.tag }.compactMap { $0.firstReport?.at }.max() ?? .distantPast
+        }
+        let armed = lifecycles.compactMap { lifecycle -> (Lifecycle, Stamp)? in
+            guard let variant = lifecycle.armed, variant.at <= now,
+                  now.timeIntervalSince(variant.at) <= maximumPrebufferAge else { return nil }
+            if let last = lifecycle.lastReport {
+                // Music logs a buffering start again when the item is paused or restarted. Only a variant
+                // that differs from what is rendering announces a change.
+                return last.at == latestReport && !variant.sameFormat(as: last) ? (lifecycle, variant) : nil
+            }
+            return variant.at > newestOtherStart(lifecycle) ? (lifecycle, variant) : nil
+        }.max { $0.1.at < $1.1.at }
+        if let (lifecycle, variant) = armed, let depth = variant.depth {
+            return Upcoming(
+                stage: .prebuffered, lifecycle: lifecycle.tag, rate: variant.rate, depth: depth, since: variant.at,
+                changesCurrentItem: lifecycle.lastReport != nil
+            )
+        }
+        let queued = lifecycles.compactMap { lifecycle -> (Lifecycle, Stamp)? in
+            guard lifecycle.firstReport == nil, lifecycle.bufferings.isEmpty,
+                  let variant = lifecycle.queued, variant.at <= now,
+                  now.timeIntervalSince(variant.at) <= maximumQueuedAge,
+                  variant.at > newestOtherStart(lifecycle) else { return nil }
+            return (lifecycle, variant)
+        }.max { $0.1.at < $1.1.at }
+        if let (lifecycle, variant) = queued, let depth = variant.depth {
+            return Upcoming(
+                stage: .queued, lifecycle: lifecycle.tag, rate: variant.rate, depth: depth, since: variant.at,
+                changesCurrentItem: false
+            )
+        }
+        return nil
+    }
+}
+
+/// A long-running `log stream` child that delivers recognized decoder records as Music writes them.
+/// Polling `log show` after each track change costs about a second; the stream delivers within milliseconds.
+public final class MusicDecoderFeed: @unchecked Sendable {
+    public enum State: Equatable, Sendable {
+        case stopped
+        case running(since: Date)
+        case retrying(String)
+
+        public var isRunning: Bool {
+            if case .running = self { return true }
+            return false
+        }
+    }
+
+    static let maximumLineLength = 256 * 1024
+    private let queue = DispatchQueue(label: "org.damon.RateCue.decoder-feed", qos: .userInitiated)
+    private let executable: URL
+    private let arguments: [String]
+    private let onEvents: @Sendable ([MusicDecoderEvent]) -> Void
+    private let onState: @Sendable (State) -> Void
+    private var wanted = false
+    private var process: Process?
+    private var generation = 0
+    private var failures = 0
+    private var startedAt: Date?
+    private var buffer = Data()
+    private let parser = MusicDecoderEventParser.LineParser()
+
+    public init(
+        executable: URL = URL(fileURLWithPath: "/usr/bin/log"),
+        arguments: [String] = ["stream", "--style", "ndjson", "--predicate", MusicDecoderEventParser.predicate],
+        onEvents: @escaping @Sendable ([MusicDecoderEvent]) -> Void,
+        onState: @escaping @Sendable (State) -> Void
+    ) {
+        self.executable = executable
+        self.arguments = arguments
+        self.onEvents = onEvents
+        self.onState = onState
+    }
+
+    deinit {
+        if let process, process.isRunning { process.terminate() }
+    }
+
+    public func start() {
+        queue.async {
+            guard !self.wanted else { return }
+            self.wanted = true
+            self.failures = 0
+            self.launch()
+        }
+    }
+
+    public func stop() {
+        queue.async {
+            guard self.wanted else { return }
+            self.wanted = false
+            self.generation += 1
+            self.terminate()
+            self.onState(.stopped)
+        }
+    }
+
+    /// Stops the child synchronously. For application termination only.
+    public func stopAndWait() {
+        queue.sync {
+            self.wanted = false
+            self.generation += 1
+            self.terminate()
+        }
+    }
+
+    private func terminate() {
+        if let process {
+            (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+            if process.isRunning { process.terminate() }
+        }
+        process = nil
+        buffer.removeAll()
+    }
+
+    private func launch() {
+        guard wanted, process == nil else { return }
+        generation += 1
+        let current = generation
+        let child = Process()
+        let output = Pipe()
+        child.executableURL = executable
+        child.arguments = arguments
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = output
+        child.standardError = FileHandle.nullDevice
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard let self else { return }
+            self.queue.async { self.receive(data, generation: current) }
+        }
+        do {
+            try child.run()
+        } catch {
+            output.fileHandleForReading.readabilityHandler = nil
+            retry("The log stream could not start: \(error.localizedDescription)", generation: current)
+            return
+        }
+        process = child
+        startedAt = Date()
+        onState(.running(since: startedAt!))
+    }
+
+    private func receive(_ data: Data, generation current: Int) {
+        guard current == generation, wanted else { return }
+        guard !data.isEmpty else {
+            // End of file can be delivered more than once; only the first ends this run.
+            guard process != nil else { return }
+            terminate()
+            retry("The log stream ended.", generation: current)
+            return
+        }
+        buffer.append(data)
+        var events: [MusicDecoderEvent] = []
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            let line = buffer[buffer.startIndex..<newline]
+            if let event = parser.event(line: Data(line)) { events.append(event) }
+            buffer.removeSubrange(buffer.startIndex...newline)
+        }
+        // A record without a line end inside the limit is not one this parser recognizes.
+        if buffer.count > Self.maximumLineLength { buffer.removeAll() }
+        if !events.isEmpty { onEvents(events) }
+    }
+
+    private func retry(_ reason: String, generation current: Int) {
+        guard current == generation, wanted else { return }
+        // A stream that ran for a while failed for a new reason; one that dies at once backs off.
+        if let startedAt, Date().timeIntervalSince(startedAt) > 30 { failures = 0 }
+        startedAt = nil
+        failures += 1
+        let delay = min(60, 2 * pow(2, Double(min(failures, 5) - 1)))
+        onState(.retrying(reason))
+        queue.asyncAfter(deadline: .now() + delay) {
+            guard current == self.generation, self.wanted else { return }
+            self.launch()
+        }
+    }
+}

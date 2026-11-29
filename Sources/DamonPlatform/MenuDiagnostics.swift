@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 import AppKit
 import Darwin
@@ -19,6 +20,21 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
             self.strength = strength
             self.likelihoodRatio = likelihoodRatio
             self.logOddsContribution = logOddsContribution
+        }
+    }
+
+    /// What Music's decoder records say it will render next. Unverified, like every decoder record.
+    public struct Upcoming: Codable, Equatable, Sendable {
+        public let stage: String
+        public let rateHz: Int
+        public let bitDepth: Int
+        public let changesCurrentItem: Bool
+
+        public init(stage: String, rateHz: Int, bitDepth: Int, changesCurrentItem: Bool) {
+            self.stage = stage
+            self.rateHz = rateHz
+            self.bitDepth = bitDepth
+            self.changesCurrentItem = changesCurrentItem
         }
     }
 
@@ -47,6 +63,18 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let logEvidenceStatus: String
     public let rateDetectionMilliseconds: Int?
     public let depthDetectionMilliseconds: Int?
+    // Additive fields; absent in snapshots written by earlier builds.
+    public let decoderFeed: String?
+    public let upcoming: Upcoming?
+    public let deviceRateHz: Int?
+    public let deviceBitDepth: Int?
+    public let midiSetupStatus: String?
+    /// The displayed format as numbers, so no reader has to parse `menuTitle`.
+    public let displayRateHz: Int?
+    public let displayBitDepth: Int?
+    public let displayLossy: Bool?
+    /// `verified`, `decoderConfirmed`, `panelSnapshot`, `correlated`, `estimated` or `unknown`.
+    public let certaintyLevel: String?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -57,7 +85,10 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         evidenceAvailable: Bool = false, correlationModelVersion: Int = 1,
         prior16: Int = 50, prior24: Int = 50, unroundedProbability24: Double = 0.5,
         contributions: [Contribution] = [], rateDetectionMilliseconds: Int? = nil,
-        depthDetectionMilliseconds: Int? = nil
+        depthDetectionMilliseconds: Int? = nil, decoderFeed: String? = nil, upcoming: Upcoming? = nil,
+        deviceRateHz: Int? = nil, deviceBitDepth: Int? = nil, midiSetupStatus: String? = nil,
+        displayRateHz: Int? = nil, displayBitDepth: Int? = nil, displayLossy: Bool? = nil,
+        certaintyLevel: String? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -84,6 +115,15 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.logEvidenceStatus = logEvidenceStatus
         self.rateDetectionMilliseconds = rateDetectionMilliseconds
         self.depthDetectionMilliseconds = depthDetectionMilliseconds
+        self.decoderFeed = decoderFeed
+        self.upcoming = upcoming
+        self.deviceRateHz = deviceRateHz
+        self.deviceBitDepth = deviceBitDepth
+        self.midiSetupStatus = midiSetupStatus
+        self.displayRateHz = displayRateHz
+        self.displayBitDepth = displayBitDepth
+        self.displayLossy = displayLossy
+        self.certaintyLevel = certaintyLevel
     }
 }
 

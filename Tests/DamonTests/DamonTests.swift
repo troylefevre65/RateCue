@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 @testable import DamonPlatform
 import AppKit
 import CoreAudio
@@ -361,10 +362,75 @@ struct DamonTests {
 
     @Test func menuNeverSubstitutesAnUnknownField() {
         let format = Format(rate: 44_100)
-        #expect(format.label(showRate: true, showDepth: true) == "44.1k / —")
+        #expect(format.label(showRate: true, showDepth: true) == "44.1 kHz / —")
         #expect(format.label(showRate: false, showDepth: true) == "—")
-        #expect(format.label(showRate: true, showDepth: false) == "44.1k")
+        #expect(format.label(showRate: true, showDepth: false) == "44.1 kHz")
         #expect(format.label(showRate: false, showDepth: false).isEmpty)
+    }
+
+    @Test func formatsAreWrittenOneWayEverywhere() {
+        #expect(FormatText.rate(44_100) == "44.1 kHz")
+        #expect(FormatText.rate(48_000) == "48 kHz")
+        #expect(FormatText.rate(88_200) == "88.2 kHz")
+        #expect(FormatText.rate(176_400) == "176.4 kHz")
+        #expect(FormatText.rate(192_000) == "192 kHz")
+        #expect(FormatText.depth(24) == "24-bit")
+        #expect(FormatText.format(rate: 96_000, depth: 24) == "96 kHz / 24-bit")
+        #expect(FormatText.format(rate: 96_000, depth: nil) == "96 kHz")
+        #expect(Format(rate: 192_000, depth: 24).label(showRate: true, showDepth: true) == "192 kHz / 24-bit")
+        #expect(Format(rate: 44_100).label(showRate: true, showDepth: true, lossy: true) == "44.1 kHz / lossy")
+    }
+
+    @MainActor
+    @Test func decoderConfirmedFormatIsGreenWithoutTheEstimateMark() {
+        let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 96_000)
+        let confirmation = DecoderConfirmation(trackID: "catalog", rate: 96_000, depth: 24)
+        let display = FormatDisplay(verified: Format(), playback: playback, decoder: confirmation)
+        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        #expect(display.certainty == .decoderConfirmed)
+        #expect(display.certainty.level == "decoderConfirmed")
+        #expect(display.certainty.isConfirmed)
+        #expect(title.string == "96 kHz / 24-bit")
+        #expect(display.text() == "96 kHz / 24-bit")
+        #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemGreen)
+        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "24-bit")
+
+        // It outranks an estimate, and yields to an authorized local file's header.
+        let estimate = DepthResolution(candidate: .bit16, score: 95, conflict: false, usedHighRatePrior: false, provenance: [])
+        let panel = PanelFormatSnapshot(format: Format(rate: 96_000, depth: 16), epoch: epoch, trackID: "catalog")
+        let ranked = FormatDisplay(
+            verified: Format(), playback: playback, panel: panel, epoch: epoch, depthEstimate: estimate,
+            decoder: confirmation
+        )
+        #expect(ranked.format == Format(rate: 96_000, depth: 24))
+        let local = FormatDisplay(verified: Format(rate: 96_000, depth: 16), playback: playback, decoder: confirmation)
+        #expect(local.certainty == .verified)
+
+        // A confirmation for another track, or one that disagrees with Music's track rate, is not shown.
+        let other = FormatDisplay(
+            verified: Format(), playback: playback, decoder: DecoderConfirmation(trackID: "previous", rate: 96_000, depth: 24)
+        )
+        #expect(other.certainty == .estimated)
+        #expect(other.text() == "≈96 kHz / —")
+        let buffering = FormatDisplay(
+            verified: Format(), playback: playback, decoder: DecoderConfirmation(trackID: "catalog", rate: 48_000, depth: 24)
+        )
+        #expect(buffering.certainty == .estimated)
+        let paused = Playback(state: .paused, trackID: nil, position: nil, file: nil, reportedRate: nil)
+        #expect(FormatDisplay(verified: Format(), playback: paused, decoder: confirmation).certainty == .unknown)
+
+        // A lossy stream has a confirmed rate and no source depth.
+        let lossy = FormatDisplay(
+            verified: Format(),
+            playback: Playback(state: .playing, trackID: "aac", position: nil, file: nil, reportedRate: 44_100),
+            decoder: DecoderConfirmation(trackID: "aac", rate: 44_100, depth: nil)
+        )
+        #expect(lossy.lossy)
+        #expect(lossy.format.depth == nil)
+        let lossyTitle = lossy.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        #expect(lossyTitle.string == "44.1 kHz / lossy")
+        #expect(lossyTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemGreen)
+        #expect(lossy.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "lossy")
     }
 
     @MainActor
@@ -373,7 +439,7 @@ struct DamonTests {
         let display = FormatDisplay(verified: Format(), playback: playback)
         let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
         #expect(display.certainty == .estimated)
-        #expect(title.string == "≈96k / —")
+        #expect(title.string == "≈96 kHz / —")
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
         let depthOnly = display.statusBarTitle(showRate: false, showDepth: true, warning: false)
         #expect(depthOnly.string == "—")
@@ -388,7 +454,7 @@ struct DamonTests {
         )
         let display = FormatDisplay(verified: Format(), playback: playback, depthEstimate: estimate)
         #expect(display.certainty == .correlated)
-        #expect(display.statusBarTitle(showRate: true, showDepth: true, warning: false).string == "≈96k / 24")
+        #expect(display.statusBarTitle(showRate: true, showDepth: true, warning: false).string == "≈96 kHz / 24-bit")
     }
 
     @MainActor
@@ -397,7 +463,7 @@ struct DamonTests {
         let playback = Playback(state: .playing, trackID: "local", position: nil, file: nil, reportedRate: 96_000)
         let display = FormatDisplay(verified: verified, playback: playback)
         let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
-        #expect(title.string == "44.1k / 16")
+        #expect(title.string == "44.1 kHz / 16-bit")
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemGreen)
         let stopped = Playback(state: .stopped, trackID: nil, position: nil, file: nil, reportedRate: nil)
         let idle = FormatDisplay(verified: verified, playback: stopped)
@@ -412,10 +478,10 @@ struct DamonTests {
         let snapshot = PanelFormatSnapshot(format: Format(rate: 96_000, depth: 24), epoch: epoch, trackID: "catalog")
         let display = FormatDisplay(verified: Format(), playback: playback, panel: snapshot, epoch: epoch)
         let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
-        #expect(title.string == "≈96k / 24")
+        #expect(title.string == "≈96 kHz / 24-bit")
         #expect(display.certainty == .panelSnapshot)
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
-        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "≈24")
+        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "≈24-bit")
         let confirmed = FormatDisplay(verified: Format(rate: 96_000, depth: 16), playback: playback, panel: snapshot, epoch: epoch)
         #expect(confirmed.certainty == .verified)
         #expect(confirmed.format == Format(rate: 96_000, depth: 16))
@@ -441,7 +507,7 @@ struct DamonTests {
         let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 44_100)
         let snapshot = PanelFormatSnapshot(format: Format(rate: 44_100, depth: 16), epoch: epoch, trackID: "catalog")
         let display = FormatDisplay(verified: Format(), playback: playback, panel: snapshot, epoch: epoch)
-        #expect(display.statusBarTitle(showRate: true, showDepth: true, warning: false).string == "≈44.1k / 16")
+        #expect(display.statusBarTitle(showRate: true, showDepth: true, warning: false).string == "≈44.1 kHz / 16-bit")
         let qualified = FormatDisplay(verified: Format(rate: 44_100, depth: 24), playback: playback, panel: snapshot,
                                       epoch: epoch)
         #expect(qualified.certainty == .verified)
@@ -471,7 +537,7 @@ struct DamonTests {
         let snapshot = MenuDiagnosticsSnapshot(
             snapshotAt: Date(timeIntervalSince1970: 1_800_000_000),
             processIdentifier: 123,
-            menuTitle: "≈44.1k / 16",
+            menuTitle: "≈44.1 kHz / 16-bit",
             certainty: "Music panel snapshot, unverified",
             correlationScore: 95,
             correlatedDepth: 16,
@@ -517,7 +583,7 @@ struct DamonTests {
             MenuDiagnosticsSnapshot(
                 snapshotAt: Date(timeIntervalSince1970: at),
                 processIdentifier: pid,
-                menuTitle: "≈44.1k / 16",
+                menuTitle: "≈44.1 kHz / 16-bit",
                 certainty: "Music panel snapshot, unverified",
                 correlationScore: 100,
                 correlatedDepth: 16,
@@ -1032,8 +1098,8 @@ struct DamonTests {
         let outcome = MIDISetupSwitcher.applyForTesting(
             request, candidate: candidate, device: dac, musicPID: 1234,
             settings: settings, observe: { sample },
-            write: { _, _, _, _ in writes += 1; return noErr },
-            read: { _ in 96_000 },
+            write: { _, _, _ in writes += 1; return noErr },
+            read: { _ in RateReadback(rate: 96_000, at: clock) },
             now: { clock },
             sleep: { clock += $0 },
             stillEnabled: { true }
@@ -1055,8 +1121,8 @@ struct DamonTests {
         let changed = MIDISetupSwitcher.applyForTesting(
             request, candidate: candidate, device: dac, musicPID: 1234,
             settings: settings, observe: { changedSample },
-            write: { _, _, _, _ in cancelledWrites += 1; return noErr },
-            read: { _ in 96_000 }, now: { clock }, sleep: { _ in },
+            write: { _, _, _ in cancelledWrites += 1; return noErr },
+            read: { _ in RateReadback(rate: 96_000, at: clock) }, now: { clock }, sleep: { _ in },
             stillEnabled: { true }
         )
         #expect(cancelledWrites == 0)
@@ -1065,8 +1131,8 @@ struct DamonTests {
         let disabled = MIDISetupSwitcher.applyForTesting(
             request, candidate: candidate, device: dac, musicPID: 1234,
             settings: settings, observe: { sample },
-            write: { _, _, _, _ in cancelledWrites += 1; return noErr },
-            read: { _ in 96_000 }, now: { clock }, sleep: { _ in },
+            write: { _, _, _ in cancelledWrites += 1; return noErr },
+            read: { _ in RateReadback(rate: 96_000, at: clock) }, now: { clock }, sleep: { _ in },
             stillEnabled: { false }
         )
         #expect(cancelledWrites == 0)
@@ -1076,8 +1142,8 @@ struct DamonTests {
         let expired = MIDISetupSwitcher.applyForTesting(
             request, candidate: candidate, device: dac, musicPID: 1234,
             settings: settings, observe: { sample },
-            write: { _, _, _, _ in cancelledWrites += 1; return noErr },
-            read: { _ in 96_000 }, now: { clock }, sleep: { _ in },
+            write: { _, _, _ in cancelledWrites += 1; return noErr },
+            read: { _ in RateReadback(rate: 96_000, at: clock) }, now: { clock }, sleep: { _ in },
             stillEnabled: { true }
         )
         #expect(cancelledWrites == 0)
@@ -1099,12 +1165,234 @@ struct DamonTests {
                 clock = 104
                 return continuityTooLate
             },
-            write: { _, _, _, _ in continuityWrites += 1; return noErr },
-            read: { _ in 96_000 }, now: { clock }, sleep: { _ in },
+            write: { _, _, _ in continuityWrites += 1; return noErr },
+            read: { _ in RateReadback(rate: 96_000, at: clock) }, now: { clock }, sleep: { _ in },
             stillEnabled: { true }
         )
         #expect(continuityWrites == 1)
         #expect(missedContinuity.warning?.contains("continuity") == true)
+    }
+
+    private static func dac(
+        rate: Int = 44_100, depth: Int? = 16, depths: [Int] = [16, 24, 32], mixable: Bool = true,
+        settable: Bool = true
+    ) -> OutputDevice {
+        let rates = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000]
+        return OutputDevice(
+            objectID: 17, uid: "dac", name: "DAC", transport: kAudioDeviceTransportTypeUSB,
+            nominalRate: rate, availableRates: rates.map { Double($0)...Double($0) }, isRateSettable: true,
+            outputStream: 18,
+            physicalFormat: depth.map { PhysicalFormat(rate: rate, bitDepth: $0, isMixable: mixable) },
+            // A USB DAC lists every depth twice: once for shared use and once for exclusive use.
+            physicalFormats: rates.flatMap { rate in
+                [true, false].flatMap { mixable in
+                    depths.map { PhysicalFormatOption(rate: rate, bitDepth: $0, isMixable: mixable) }
+                }
+            },
+            isPhysicalFormatSettable: settable
+        )
+    }
+
+    @Test func physicalFormatPlanKeepsSamplesIntactAndTheStreamsMixingMode() throws {
+        let device = Self.dac()
+        #expect(device.bitDepths(at: 96_000) == [16, 24, 32])
+        let exact = try #require(device.physicalFormatPlan(rate: 96_000, sourceDepth: 24))
+        #expect(exact.bitDepth == 24)
+        #expect(exact.matchesSourceDepth)
+        #expect(exact.option.isMixable)
+        #expect(exact.option.supports(96_000))
+
+        // A 16-bit track on a DAC without a 16-bit mode is carried unchanged in the narrowest wider one.
+        let padded = try #require(Self.dac(depth: 24, depths: [24, 32]).physicalFormatPlan(rate: 44_100, sourceDepth: 16))
+        #expect(padded.bitDepth == 24)
+        #expect(!padded.matchesSourceDepth)
+
+        // A 24-bit track on a 16-bit-only DAC cannot be carried intact; the widest mode is the best offered.
+        let narrow = try #require(Self.dac(depths: [16]).physicalFormatPlan(rate: 44_100, sourceDepth: 24))
+        #expect(narrow.bitDepth == 16)
+        #expect(!narrow.matchesSourceDepth)
+
+        // The exclusive-use entries are chosen only for a stream that is already in that mode.
+        let exclusive = try #require(Self.dac(mixable: false).physicalFormatPlan(rate: 48_000, sourceDepth: 24))
+        #expect(!exclusive.option.isMixable)
+
+        #expect(Self.dac(settable: false).physicalFormatPlan(rate: 96_000, sourceDepth: 24) == nil)
+        #expect(Self.dac(depth: nil).physicalFormatPlan(rate: 96_000, sourceDepth: 24) == nil)
+        #expect(device.physicalFormatPlan(rate: 32_000, sourceDepth: 24) == nil)
+        #expect(device.physicalFormatPlan(rate: 96_000, sourceDepth: 0) == nil)
+        let legacy = OutputDevice(
+            objectID: 17, uid: "dac", name: "DAC", transport: kAudioDeviceTransportTypeUSB,
+            nominalRate: 44_100, availableRates: [44_100...192_000], isRateSettable: true
+        )
+        #expect(legacy.physicalFormatPlan(rate: 96_000, sourceDepth: 24) == nil)
+        #expect(legacy.bitDepths(at: 96_000).isEmpty)
+    }
+
+    @Test func midiSetupSwitcherMatchesBitDepthThroughThePhysicalFormat() throws {
+        func candidate(rate: Int, depth: Int?) -> MIDISetupSwitchCandidate {
+            MIDISetupSwitchCandidate(
+                epoch: epoch, trackID: "current", rate: rate, depth: depth, source: .decoder,
+                playbackBoundary: 100, observedAt: 100.1, endpoint: Self.dac().endpoint
+            )
+        }
+        func decide(
+            _ candidate: MIDISetupSwitchCandidate, device: OutputDevice, matchBitDepth: Bool = true
+        ) -> MIDISetupSwitchDecision {
+            MIDISetupSwitcher.decide(
+                candidate: candidate, enabled: true, matchBitDepth: matchBitDepth, playing: true,
+                routeConfirmed: true, device: device, now: 100.2
+            )
+        }
+        // A new rate and depth are one write of one advertised format.
+        let both = decide(candidate(rate: 96_000, depth: 24), device: Self.dac())
+        #expect(both.reason == .ready)
+        #expect(both.request?.rate == 96_000)
+        #expect(both.request?.depth == 24)
+        #expect(both.request?.summary == "96 kHz / 24-bit")
+
+        // The same rate at another depth is no longer "already aligned".
+        let depthOnly = decide(candidate(rate: 44_100, depth: 24), device: Self.dac())
+        #expect(depthOnly.reason == .ready)
+        #expect(depthOnly.request?.depth == 24)
+        #expect(decide(candidate(rate: 44_100, depth: 16), device: Self.dac()).reason == .alreadyAligned)
+        #expect(decide(candidate(rate: 44_100, depth: 24), device: Self.dac(depth: 24)).reason == .alreadyAligned)
+
+        // With depth matching off, without a source depth, or on a stream that cannot take one, only the rate is managed.
+        #expect(decide(candidate(rate: 44_100, depth: 24), device: Self.dac(), matchBitDepth: false).reason == .alreadyAligned)
+        let rateOnly = decide(candidate(rate: 96_000, depth: 24), device: Self.dac(), matchBitDepth: false)
+        #expect(rateOnly.reason == .ready)
+        #expect(rateOnly.request?.format == nil)
+        #expect(rateOnly.request?.summary == "96 kHz")
+        #expect(decide(candidate(rate: 44_100, depth: nil), device: Self.dac()).reason == .alreadyAligned)
+        #expect(decide(candidate(rate: 96_000, depth: nil), device: Self.dac()).request?.format == nil)
+        #expect(decide(candidate(rate: 44_100, depth: 24), device: Self.dac(settable: false)).reason == .alreadyAligned)
+
+        // A 16-bit track on a 24/32-bit DAC already sitting at 24 bits needs no write.
+        #expect(decide(candidate(rate: 44_100, depth: 16), device: Self.dac(depth: 24, depths: [24, 32])).reason == .alreadyAligned)
+
+        // Readback must show the requested depth as well as the rate.
+        let request = try #require(depthOnly.request)
+        let playback = Playback(state: .playing, trackID: "current", position: 1, file: nil, reportedRate: 44_100)
+        func sample(_ device: OutputDevice, at: TimeInterval) -> PlaybackSample {
+            PlaybackSample(outputs: [device], playback: playback, format: nil, route: [17], message: "catalog", at: at)
+        }
+        var settings = DamonSettings()
+        settings.preferredOutputUID = "dac"
+        settings.midiSetupSwitcher = true
+        var clock = 100.2
+        var written: [MIDISetupSwitchRequest] = []
+        let confirmed = MIDISetupSwitcher.applyForTesting(
+            request, candidate: candidate(rate: 44_100, depth: 24), device: Self.dac(), musicPID: 1,
+            settings: settings, observe: { sample(Self.dac(depth: 24), at: clock) },
+            write: { request, _, _ in written.append(request); return noErr },
+            read: { _ in RateReadback(rate: 44_100, at: clock, depth: 24) },
+            now: { clock }, sleep: { clock += $0 }, stillEnabled: { true }
+        )
+        #expect(written == [request])
+        #expect(confirmed.warning == nil)
+        #expect(confirmed.readback?.depth == 24)
+        #expect(confirmed.verifiedSample != nil)
+
+        clock = 100.2
+        let unconfirmed = MIDISetupSwitcher.applyForTesting(
+            request, candidate: candidate(rate: 44_100, depth: 24), device: Self.dac(), musicPID: 1,
+            settings: settings, observe: { sample(Self.dac(), at: clock) },
+            write: { _, _, _ in noErr },
+            read: { _ in RateReadback(rate: 44_100, at: clock, depth: 16) },
+            now: { clock }, sleep: { clock += $0 }, stillEnabled: { true }
+        )
+        #expect(unconfirmed.warning?.contains("not confirmed") == true)
+        #expect(unconfirmed.verifiedSample == nil)
+
+        // The device reaching the rate but falling back to another depth afterwards is not continuity.
+        clock = 100.2
+        let drifted = MIDISetupSwitcher.applyForTesting(
+            request, candidate: candidate(rate: 44_100, depth: 24), device: Self.dac(), musicPID: 1,
+            settings: settings, observe: { sample(Self.dac(depth: 16), at: clock) },
+            write: { _, _, _ in noErr },
+            read: { _ in RateReadback(rate: 44_100, at: clock, depth: 24) },
+            now: { clock }, sleep: { clock += $0 }, stillEnabled: { true }
+        )
+        #expect(drifted.warning?.contains("changed after readback") == true)
+    }
+
+    @Test func predictedSwitchIsTimedFromTheRemainingTrackAndWrittenBeforeTheNextTrackShows() throws {
+        // 12 s remain at the sample; with a 300 ms lead the write is due 11.7 s later.
+        func timing(now: TimeInterval, lead: TimeInterval = 0.3, prebufferAge: TimeInterval = 15) -> PredictiveSwitchTiming {
+            PredictiveSwitchTiming.evaluate(
+                sampleAt: now - 0.05, position: 188 + (now - 0.05 - 1_000), finish: 200,
+                prebufferAge: prebufferAge, lead: lead, now: now
+            )
+        }
+        guard case let .wait(until) = timing(now: 1_000.05) else {
+            Issue.record("A boundary 12 s away is not due yet")
+            return
+        }
+        #expect(abs(until - 1_011.68) < 0.001)
+        func isWait(_ timing: PredictiveSwitchTiming, until expected: TimeInterval) -> Bool {
+            if case let .wait(until) = timing { return abs(until - expected) < 0.001 }
+            return false
+        }
+        func isFire(_ timing: PredictiveSwitchTiming, boundary expected: TimeInterval) -> Bool {
+            if case let .fire(boundary) = timing { return abs(boundary - expected) < 0.001 }
+            return false
+        }
+        #expect(isWait(timing(now: 1_011.5), until: 1_011.68))
+        #expect(isFire(timing(now: 1_011.67), boundary: 1_012))
+        #expect(isFire(timing(now: 1_012.2), boundary: 1_012))
+        #expect(timing(now: 1_012.3) == .missed)
+        // Without a lead the write lands on the predicted boundary.
+        #expect(isWait(timing(now: 1_011.9, lead: 0), until: 1_011.98))
+        #expect(isFire(timing(now: 1_011.97, lead: 0), boundary: 1_012))
+        // A prebuffer that young belongs to a skip: its decoder report arrives with it.
+        #expect(timing(now: 1_011.9, prebufferAge: 0.4) == .implausible)
+        #expect(timing(now: 1_011.9, lead: 1.5) == .implausible)
+        #expect(PredictiveSwitchTiming.evaluate(
+            sampleAt: 990, position: 199, finish: 200, prebufferAge: 15, lead: 0.3, now: 1_000
+        ) == .implausible)
+        #expect(PredictiveSwitchTiming.evaluate(
+            sampleAt: 1_000, position: 10, finish: 0, prebufferAge: 15, lead: 0.3, now: 1_000
+        ) == .implausible)
+
+        // The write happens while the ending track still shows, and stands when Music has already moved
+        // to a track at the predicted rate. It does not wait for playback continuity: the decoder report does.
+        let device = Self.dac()
+        let prediction = MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: "ending", rate: 96_000, depth: 24, source: .prebuffer,
+            playbackBoundary: 1_011.7, observedAt: 1_011.7, endpoint: device.endpoint
+        )
+        #expect(prediction.deadline == 1_012.2)
+        let decision = MIDISetupSwitcher.decide(
+            candidate: prediction, enabled: true, playing: true, routeConfirmed: true, device: device, now: 1_011.7
+        )
+        let request = try #require(decision.request)
+        var settings = DamonSettings()
+        settings.preferredOutputUID = "dac"
+        func outcome(trackID: String, reportedRate: Int) -> (MIDISetupSwitcher.Outcome, Int) {
+            var writes = 0
+            var clock = 1_011.7
+            let playback = Playback(state: .playing, trackID: trackID, position: 199.7, file: nil, reportedRate: reportedRate)
+            let result = MIDISetupSwitcher.applyForTesting(
+                request, candidate: prediction, device: device, musicPID: 1, settings: settings,
+                observe: {
+                    PlaybackSample(outputs: [device], playback: playback, format: nil, route: [17], message: "catalog", at: clock)
+                },
+                write: { _, _, _ in writes += 1; return noErr },
+                read: { _ in RateReadback(rate: 96_000, at: clock, depth: 24) },
+                now: { clock }, sleep: { clock += $0 }, stillEnabled: { true }
+            )
+            return (result, writes)
+        }
+        let ending = outcome(trackID: "ending", reportedRate: 44_100)
+        #expect(ending.1 == 1)
+        #expect(ending.0.warning == nil)
+        #expect(ending.0.readback?.rate == 96_000)
+        #expect(ending.0.verifiedSample == nil)
+        #expect(outcome(trackID: "next", reportedRate: 96_000).1 == 1)
+        // A different track at a different rate is not what was predicted.
+        let other = outcome(trackID: "other", reportedRate: 44_100)
+        #expect(other.1 == 0)
+        #expect(other.0.disposition == .failed)
     }
 
     @Test func cliCheckRequiresPlayingSourceAndAnExactRouteNotJustMatchingOutputRate() {

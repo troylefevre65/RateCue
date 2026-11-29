@@ -1,9 +1,18 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import DamonPolicy
 import Foundation
 
 public struct RateReadback: Sendable {
     public let rate: Int?
     public let at: TimeInterval
+    /// The output stream's physical bit depth, when the caller read it.
+    public let depth: Int?
+
+    public init(rate: Int?, at: TimeInterval, depth: Int? = nil) {
+        self.rate = rate
+        self.at = at
+        self.depth = depth
+    }
 }
 
 public enum RateConfirmation {

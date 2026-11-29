@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
 """Calls the bundled RateCue MCP helper from the command line, for scripts and test harnesses.
 
   mcp-call.py list                         List the tools the helper offers.
