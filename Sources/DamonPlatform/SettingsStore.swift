@@ -11,6 +11,7 @@ public struct DamonSettings: Encodable, Equatable, Sendable {
     public var showBitDepth = true
     public var cameraVerification = false
     public var relayVerification = false
+    public var developerMode = false
 
     public var authorizedAudio: URL? { authorizedAudioPath.map { URL(fileURLWithPath: $0) } }
 
@@ -31,6 +32,7 @@ public enum SettingEdit: Sendable {
     case showBitDepth(Bool)
     case cameraVerification(Bool)
     case relayVerification(Bool)
+    case developerMode(Bool)
 }
 
 public struct SettingsStore: Sendable {
@@ -47,7 +49,8 @@ public struct SettingsStore: Sendable {
     public func read() throws -> DamonSettings {
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
-                    "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification"]
+                    "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification",
+                    "developerMode"]
         let values = CFPreferencesCopyMultiple(keys as CFArray, domain as CFString,
                                                kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
         var settings = DamonSettings()
@@ -64,6 +67,7 @@ public struct SettingsStore: Sendable {
         settings.showBitDepth = values["showDepth"] as? Bool ?? true
         settings.cameraVerification = values["cameraVerification"] as? Bool ?? false
         settings.relayVerification = values["relayVerification"] as? Bool ?? false
+        settings.developerMode = values["developerMode"] as? Bool ?? false
         return settings
     }
 
@@ -92,6 +96,7 @@ public struct SettingsStore: Sendable {
             case let .showBitDepth(on): set("showDepth", on)
             case let .cameraVerification(on): set("cameraVerification", on)
             case let .relayVerification(on): set("relayVerification", on)
+            case let .developerMode(on): set("developerMode", on)
             }
         }
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }

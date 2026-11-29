@@ -295,6 +295,9 @@ not an access control.
 | Qualification snapshot | `app qualification-snapshot` | `ratecue_get_qualification_snapshot` (typed subset) |
 | Preferences: read | `config show` | `ratecue_get_settings` (on/off values only) |
 | Monitor Music, Auto Switch, Show Rate, Show Depth | `config set` | `ratecue_set_preference` (opt-in) |
+| Developer Mode | `config set --developer-mode` | `ratecue_set_preference` (opt-in) |
+| StreamWatch services/model status | `developer status` | `ratecue_get_streamwatch_status` (Developer Mode required) |
+| Start, stop or restart collector/agent | `developer control` | `ratecue_streamwatch_control` (Developer Mode and control opt-in required) |
 | Preferred device, authorized local audio | `config set --device`, `--local-audio` | CLI only: identifiers and paths |
 | Automatic panel reading, camera and relay verification | `config set --auto-read-panel`, `--camera-verification`, `--relay-verification` | CLI only: they operate Music's interface or capture hardware |
 | Music panel and log evidence | `probe-format`, `log-format` | CLI only |
@@ -310,7 +313,7 @@ not an access control.
 | MCP helper itself | `Scripts/mcp-call.py [--control] list \| <tool> [json]` | — |
 | Local model host and evaluation | `Scripts/local-agent.py`, `Scripts/evaluate-agent.py` | — |
 
-**MCP tools.** By default the helper offers four read-only tools. Control
+**MCP tools.** By default the helper offers five read-only tools. Control
 tools appear only when the host launches the helper with
 `RATECUE_MCP_ALLOW_CONTROL=1`; that setting is the user's consent, per helper
 process. Every tool returns typed values only: no device names, paths, titles

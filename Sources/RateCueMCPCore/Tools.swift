@@ -7,7 +7,7 @@ public enum MCPToolset {
 
     private static let null = NSNull()
     private static let states = ["playing", "paused", "stopped"]
-    private static let preferences = ["monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth"]
+    private static let preferences = ["monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "developerMode"]
     private static let commands = AppExchange.Action.playback.arguments!
 
     private static func object(_ properties: [String: Any]) -> [String: Any] {
@@ -32,6 +32,7 @@ public enum MCPToolset {
             "showSampleRate": value.showSampleRate, "showBitDepth": value.showBitDepth,
             "autoReadMusicPanel": value.autoReadMusicPanel, "cameraVerification": value.cameraVerification,
             "relayVerification": value.relayVerification,
+            "developerMode": value.developerMode,
             "preferredDeviceSelected": value.preferredOutputUID != nil,
             "localAudioAuthorized": value.authorizedAudioPath != nil
         ]
@@ -45,12 +46,49 @@ public enum MCPToolset {
         ) { _, cancelled in try SnapshotOutput.make(reader(cancelled)) }
     }
 
+    private static func developerObject(_ developer: StreamWatchDeveloper, checkLLM: Bool) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(developer.snapshot(checkLLM: checkLLM))
+        guard let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AppExchange.Failure.invalidResponse
+        }
+        return value
+    }
+
+    private static var developerOutput: [String: Any] {
+        let boolean: [String: Any] = ["type": "boolean"]
+        let integer: [String: Any] = ["type": ["integer", "null"], "minimum": 0]
+        let optionalPID: [String: Any] = ["type": ["integer", "null"], "minimum": 1]
+        let service = object([
+            "service": ["enum": StreamWatchDeveloper.Service.allCases.map(\.rawValue)],
+            "installed": boolean,
+            "loaded": boolean,
+            "running": boolean,
+            "pid": optionalPID
+        ])
+        return object([
+            "collector": service,
+            "agent": service,
+            "llm": object([
+                "configured": boolean, "reachable": boolean,
+                "model": ["type": ["string", "null"]], "modelAvailable": boolean
+            ]),
+            "reportAvailable": boolean,
+            "reportAgeSeconds": integer,
+            "collectorDatabaseAvailable": boolean,
+            "observationCount": integer,
+            "agentDatabaseAvailable": boolean,
+            "cycleCount": integer,
+            "findingCount": integer
+        ])
+    }
+
     /// Read-only tools, plus control tools when the user has explicitly allowed them for this helper.
     /// Nothing here writes audio hardware; rate switching stays with RateCue's deterministic engine.
     public static func standard(
         allowControl: Bool,
         reader: @escaping MCPServer.Reader = { try MenuDiagnosticsStore.readValidated(isCancelled: $0) },
         settings: SettingsStore = SettingsStore(),
+        developer: StreamWatchDeveloper = StreamWatchDeveloper(),
         exchange: @escaping Exchange = { try AppExchange.send($0, argument: $1, timeout: $2) }
     ) -> [MCPTool] {
         let boolean: [String: Any] = ["type": "boolean"]
@@ -66,6 +104,15 @@ public enum MCPToolset {
                 description: "Read RateCue's on/off preferences. Device identity and local paths are reported only as present or absent.",
                 outputSchema: settingsOutput
             ) { _, _ in try settingsObject(settings) },
+            MCPTool(
+                name: "ratecue_get_streamwatch_status",
+                description: "Read StreamWatch collector, agent, model and local research status. Requires Developer Mode.",
+                outputSchema: developerOutput,
+                timeout: 6
+            ) { _, _ in
+                guard try settings.read().developerMode else { throw AppExchange.Failure.failed }
+                return try developerObject(developer, checkLLM: true)
+            },
             MCPTool(
                 name: "ratecue_get_qualification_snapshot",
                 description: "Read the menu app's current observation: playback state, source rate and depth as displayed, preferred device rate and whether automatic switching is on. Unverified.",
@@ -127,6 +174,33 @@ public enum MCPToolset {
         let capture = object(["capturing": boolean])
         tools += [
             MCPTool(
+                name: "ratecue_streamwatch_control",
+                description: "Start, stop or restart one StreamWatch user LaunchAgent. Requires Developer Mode and MCP control opt-in.",
+                inputSchema: [
+                    "type": "object", "additionalProperties": false, "required": ["service", "command"],
+                    "properties": [
+                        "service": ["enum": StreamWatchDeveloper.Service.allCases.map(\.rawValue)],
+                        "command": ["enum": StreamWatchDeveloper.Control.allCases.map(\.rawValue)]
+                    ]
+                ],
+                outputSchema: developerOutput, readOnly: false, timeout: 8,
+                accepts: {
+                    $0.count == 2
+                        && ($0["service"] as? String).flatMap(StreamWatchDeveloper.Service.init(rawValue:)) != nil
+                        && ($0["command"] as? String).flatMap(StreamWatchDeveloper.Control.init(rawValue:)) != nil
+                }
+            ) { arguments, _ in
+                guard try settings.read().developerMode,
+                      let service = (arguments["service"] as? String)
+                        .flatMap(StreamWatchDeveloper.Service.init(rawValue:)),
+                      let command = (arguments["command"] as? String)
+                        .flatMap(StreamWatchDeveloper.Control.init(rawValue:)) else {
+                    throw AppExchange.Failure.failed
+                }
+                _ = try developer.control(service: service, command: command)
+                return try developerObject(developer, checkLLM: false)
+            },
+            MCPTool(
                 name: "ratecue_restart_first_track_capture",
                 description: "Drop the buffered first-track trace and wait for the next playback start. Affects only the diagnostic buffer.",
                 outputSchema: capture, readOnly: false
@@ -182,7 +256,9 @@ public enum MCPToolset {
                 case "monitorMusic": .monitorMusic(on)
                 case "autoSwitch": .autoSwitch(on)
                 case "showSampleRate": .showSampleRate(on)
-                default: .showBitDepth(on)
+                case "showBitDepth": .showBitDepth(on)
+                case "developerMode": .developerMode(on)
+                default: throw AppExchange.Failure.failed
                 }
                 try settings.apply([edit])
                 return try settingsObject(settings)

@@ -298,7 +298,7 @@ struct MCPAdapterTests {
         let readMessages = Messages()
         let readOnly = server(control: false, readMessages)
         let listed = names(readMessages, readOnly)
-        #expect(listed.count == 4)
+        #expect(listed.count == 5)
         #expect(listed.values.allSatisfy { $0 })
         let unavailablePlayback = try await call(readOnly, readMessages, "ratecue_playback", ["command": "play"])
         #expect(String(describing: unavailablePlayback).contains("Invalid arguments"))
@@ -308,6 +308,9 @@ struct MCPAdapterTests {
         let settings = try #require(settingsReply["structuredContent"] as? [String: Any])
         #expect(settings["preferredDeviceSelected"] as? Bool == true)
         #expect(settings["localAudioAuthorized"] as? Bool == true)
+        #expect(settings["developerMode"] as? Bool == false)
+        let disabledDeveloper = try await call(readOnly, readMessages, "ratecue_get_streamwatch_status")
+        #expect(disabledDeveloper["isError"] as? Bool == true)
         let qualification = try await call(readOnly, readMessages, "ratecue_get_qualification_snapshot")
         let qualificationContent = try #require(qualification["structuredContent"] as? [String: Any])
         #expect(qualificationContent["activeOutputCount"] as? Int == 1)
@@ -322,10 +325,11 @@ struct MCPAdapterTests {
         let controlMessages = Messages()
         let controlled = server(control: true, controlMessages)
         let all = names(controlMessages, controlled)
-        #expect(all.count == 8)
+        #expect(all.count == 10)
         #expect(all.filter { !$0.value }.keys.sorted() == [
             "ratecue_playback", "ratecue_restart_first_track_capture",
-            "ratecue_set_preference", "ratecue_stop_first_track_capture"
+            "ratecue_set_preference", "ratecue_stop_first_track_capture",
+            "ratecue_streamwatch_control"
         ])
         let playReply = try await call(controlled, controlMessages, "ratecue_playback", ["command": "play"])
         let played = try #require(playReply["structuredContent"] as? [String: Any])

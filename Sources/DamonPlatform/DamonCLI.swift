@@ -20,6 +20,7 @@ public enum DamonCLI {
     --auto-read-panel <on|off>                 Experimental: lets the menu app operate Music's Lossless panel.
     --camera-verification <on|off>             Does not request camera access; grant it in the menu first.
     --relay-verification <on|off>              Does not request microphone access; grant it in the menu first.
+    --developer-mode <on|off>                  Enable the StreamWatch developer status/control surface.
       authorize-music                              Request Music Automation access explicitly.
       status                                       Read a fresh Music and device snapshot as JSON.
       menu-status                                  Read the running menu app's latest diagnostics.
@@ -35,6 +36,9 @@ public enum DamonCLI {
       app qualification-snapshot                   Read its qualification snapshot.
       app login-item [status|on|off]               Read or change Launch at Login.
       app quit                                     Quit the running menu app.
+      developer status                             Read StreamWatch collector, agent and model status.
+      developer control <collector|agent> <start|stop|restart>
+                                                    Control one user LaunchAgent after Developer Mode is on.
       log-format                                   Read current Music format events from unified logs.
       probe-format [--panel|--fresh-panel]         Read unqualified Music format evidence without switching.
       playback <play|pause|next>                   Send one playback command to the running Music app.
@@ -270,6 +274,28 @@ public enum DamonCLI {
                 var data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
                 data.append(10)
                 FileHandle.standardOutput.write(data)
+            case "developer":
+                let usage = "Use developer status | control <collector|agent> <start|stop|restart>."
+                let settings = try store.read()
+                guard settings.developerMode else {
+                    throw CommandError(
+                        "Developer Mode is off. Run 'RateCue config set --developer-mode on' first.",
+                        exitCode: 1
+                    )
+                }
+                let developer = StreamWatchDeveloper()
+                switch (args.dropFirst().first, args.count) {
+                case ("status", 2):
+                    try printJSON(developer.snapshot(checkLLM: true))
+                case ("control", 4):
+                    guard let service = StreamWatchDeveloper.Service(rawValue: args[2]),
+                          let control = StreamWatchDeveloper.Control(rawValue: args[3]) else {
+                        throw CommandError(usage)
+                    }
+                    try printJSON(developer.control(service: service, command: control))
+                default:
+                    throw CommandError(usage)
+                }
             case "log-format":
                 try requireArgumentCount(args, 1)
                 try printJSON(MusicLogEvidenceReader.collect(last: 900), dateEncodingStrategy: .iso8601)
@@ -468,7 +494,8 @@ public enum DamonCLI {
     static func configurationEdits(_ args: [String], devices: () throws -> [OutputDevice]) throws -> [SettingEdit] {
         let options = try parseOptions(
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
-                            "--auto-read-panel", "--camera-verification", "--relay-verification"],
+                            "--auto-read-panel", "--camera-verification", "--relay-verification",
+                            "--developer-mode"],
             flags: ["--clear-local-audio"]
         )
         guard !options.isEmpty else { throw CommandError("Provide at least one option to 'config set'.") }
@@ -483,7 +510,8 @@ public enum DamonCLI {
             ("--show-depth", SettingEdit.showBitDepth),
             ("--auto-read-panel", SettingEdit.autoReadMusicPanel),
             ("--camera-verification", SettingEdit.cameraVerification),
-            ("--relay-verification", SettingEdit.relayVerification)
+            ("--relay-verification", SettingEdit.relayVerification),
+            ("--developer-mode", SettingEdit.developerMode)
         ] {
             if let value = options[key] {
                 guard value == "on" || value == "off" else { throw CommandError("\(key) expects 'on' or 'off'.") }
