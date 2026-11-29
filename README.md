@@ -327,6 +327,15 @@ and offline behavior have not been qualified.
 
 While Music is monitored, RateCue performs bounded unified-log backfill attempts per playback epoch. It starts with two fast queries, then uses widening 250 ms, 750 ms, 1.5 s, 3 s, 6 s, and 12 s retry gaps so late decoder records are not mistaken for missing evidence. It requires current Music/Core Media decoder reports to match playback timing and reported rate; process failures use longer backoff. Lifecycles too close in time to tell apart prevent attribution only when they report different depths, and a lifecycle RateCue already attributed to a different track is not reused for the next one, so pressing Back twice no longer leaves the depth blank. A queued item that Music starts early is accepted once its decoder report arrives at the playback boundary. These timing heuristics do not prove track identity: in particular, a stale playback position immediately after a skip can misplace the lifecycle anchor. A pause or idle interval retains the current track's original decoder-lifecycle anchor so resuming does not shift the log query by paused wall-clock time; a replay from the beginning resets it. The parser is versioned and replay-tested, and accepted log evidence appears as `decoderLog` with its actual contribution.
 
+After two transient Music observation misses, RateCue temporarily shows no
+playback context while retaining a recovery candidate. It restores the prior
+evidence epoch only when the same Music process returns with the same track
+and reported rate and the position advanced plausibly through an outage of at
+most five minutes. A different track, process, rate, route, position reset or
+stale recovery forces a normal context reset. This prevents a brief
+Automation/observation failure from discarding valid same-track evidence
+without continuing to display evidence while the track is unobserved.
+
 For reproducible local input, generate the kit in a **new** directory:
 
 ```sh
