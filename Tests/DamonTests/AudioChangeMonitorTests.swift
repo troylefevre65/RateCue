@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 @testable import DamonPlatform
 import CoreAudio
 import AppKit

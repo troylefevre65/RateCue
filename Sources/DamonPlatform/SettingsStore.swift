@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import CoreFoundation
 import Foundation
 
@@ -13,6 +14,12 @@ public struct DamonSettings: Encodable, Equatable, Sendable {
     public var relayVerification = false
     public var developerMode = false
     public var midiSetupSwitcher = false
+    /// Lets the MIDI Setup Switcher also set the output stream's bit depth.
+    public var midiSetupMatchBitDepth = true
+    /// How long before the predicted track boundary the switcher writes the next track's format. Nil is off.
+    public var midiSetupPredictiveLeadMilliseconds: Int?
+
+    public static let predictiveLeadChoices = [0, 150, 300, 500]
 
     public var authorizedAudio: URL? { authorizedAudioPath.map { URL(fileURLWithPath: $0) } }
 
@@ -35,6 +42,8 @@ public enum SettingEdit: Sendable {
     case relayVerification(Bool)
     case developerMode(Bool)
     case midiSetupSwitcher(Bool)
+    case midiSetupMatchBitDepth(Bool)
+    case midiSetupPredictiveLead(Int?)
 }
 
 public struct SettingsStore: Sendable {
@@ -52,7 +61,7 @@ public struct SettingsStore: Sendable {
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
                     "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification",
-                    "developerMode", "midiSetupSwitcher"]
+                    "developerMode", "midiSetupSwitcher", "midiSetupMatchBitDepth", "midiSetupPredictiveLeadMs"]
         let values = CFPreferencesCopyMultiple(keys as CFArray, domain as CFString,
                                                kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
         var settings = DamonSettings()
@@ -71,6 +80,9 @@ public struct SettingsStore: Sendable {
         settings.relayVerification = values["relayVerification"] as? Bool ?? false
         settings.developerMode = values["developerMode"] as? Bool ?? false
         settings.midiSetupSwitcher = values["midiSetupSwitcher"] as? Bool ?? false
+        settings.midiSetupMatchBitDepth = values["midiSetupMatchBitDepth"] as? Bool ?? true
+        settings.midiSetupPredictiveLeadMilliseconds = (values["midiSetupPredictiveLeadMs"] as? Int)
+            .flatMap { (0...1_000).contains($0) ? $0 : nil }
         return settings
     }
 
@@ -101,6 +113,9 @@ public struct SettingsStore: Sendable {
             case let .relayVerification(on): set("relayVerification", on)
             case let .developerMode(on): set("developerMode", on)
             case let .midiSetupSwitcher(on): set("midiSetupSwitcher", on)
+            case let .midiSetupMatchBitDepth(on): set("midiSetupMatchBitDepth", on)
+            case let .midiSetupPredictiveLead(milliseconds):
+                set("midiSetupPredictiveLeadMs", milliseconds.map { max(0, min(1_000, $0)) })
             }
         }
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }

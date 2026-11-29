@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // The Accessibility prompt key is imported from the SDK as a legacy mutable global.
 @preconcurrency import ApplicationServices
 import AppKit
@@ -9,6 +10,13 @@ public enum MusicFormatPanel {
 
     public static func automaticProbeReady(playbackBoundary: TimeInterval, now: TimeInterval) -> Bool {
         now - playbackBoundary >= automaticProbeDelay
+    }
+
+    /// Every automatic read operates Music's interface, so a failed one is repeated with a growing delay.
+    /// A panel that was read and shows no bit depth will not show one later in the same track.
+    public static func automaticRetryDelay(attempts: Int, depthNotShown: Bool) -> TimeInterval {
+        if depthNotShown { return 120 }
+        return min(60, 2 * pow(2, Double(max(1, min(attempts, 6)) - 1)))
     }
 
     public static var hasAccessibilityAccess: Bool { AXIsProcessTrusted() }

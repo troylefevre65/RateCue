@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
 /// Explicit request and response between a client (CLI, MCP helper, test harness) and the running menu app.

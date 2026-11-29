@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import Foundation
 
@@ -16,6 +17,9 @@ public enum DamonCLI {
         --monitor-music <on|off>
         --auto-switch <on|off>
         --midi-setup-switcher <on|off>         Experimental: switch the selected device before the track-start deadline.
+        --midi-match-bit-depth <on|off>        Let that switcher also set the device's output bit depth (default on).
+        --midi-switch-ahead <off|0...1000>     Experimental: write the next track's buffered format this many
+                                               milliseconds before the predicted track end.
         --show-rate <on|off>
         --show-depth <on|off>
     --auto-read-panel <on|off>                 Experimental: lets the menu app operate Music's Lossless panel.
@@ -41,6 +45,8 @@ public enum DamonCLI {
       developer control <collector|agent> <start|stop|restart>
                                                     Control one user LaunchAgent after Developer Mode is on.
       log-format                                   Read current Music format events from unified logs.
+      decoder-status [--last <seconds>]            Read Music's decoder lifecycles from unified logs: what is
+                                                    rendering and what is buffered or queued next.
       probe-format [--panel|--fresh-panel]         Read unqualified Music format evidence without switching.
       playback <play|pause|next>                   Send one playback command to the running Music app.
       check --rate <Hz> --depth <bits> [options]    Check the current source format and Music output.
@@ -89,6 +95,11 @@ public enum DamonCLI {
         let nominalRateHz: Int?
         let rateSettable: Bool
         let availableRates: [Range]
+        /// The single output stream's physical bit depth; absent when the device has no or several streams.
+        let bitDepth: Int?
+        /// Integer depths the stream can take at the current rate without changing channels or mixing mode.
+        let availableBitDepths: [Int]
+        let bitDepthSettable: Bool
 
         init(_ device: OutputDevice) {
             uid = device.uid
@@ -96,7 +107,37 @@ public enum DamonCLI {
             nominalRateHz = device.nominalRate
             rateSettable = device.isRateSettable
             availableRates = device.availableRates.map { Range(minimumHz: $0.lowerBound, maximumHz: $0.upperBound) }
+            bitDepth = device.physicalFormat?.bitDepth
+            availableBitDepths = device.nominalRate.map(device.bitDepths(at:)) ?? []
+            bitDepthSettable = !availableBitDepths.isEmpty
         }
+    }
+
+    private struct DecoderStatus: Encodable {
+        struct Format: Encodable {
+            let lifecycle: String
+            let rateHz: Int
+            let bitDepth: Int?
+            let at: Date
+            let since: Date?
+        }
+
+        struct Next: Encodable {
+            let stage: String
+            let lifecycle: String
+            let rateHz: Int
+            let bitDepth: Int
+            let since: Date
+            let changesCurrentItem: Bool
+        }
+
+        let parserVersion = MusicDecoderEventParser.version
+        let windowSeconds: Int
+        let recordCount: Int
+        let lifecycleCount: Int
+        /// The item whose decoder report is the most recent. Not attributed to a track by this command.
+        let latestReport: Format?
+        let upcoming: Next?
     }
 
     private struct Observation: Encodable {
@@ -300,6 +341,31 @@ public enum DamonCLI {
             case "log-format":
                 try requireArgumentCount(args, 1)
                 try printJSON(MusicLogEvidenceReader.collect(last: 900), dateEncodingStrategy: .iso8601)
+            case "decoder-status":
+                let options = try parseOptions(Array(args.dropFirst()), allowed: ["--last"])
+                let seconds = try options["--last"].map { _ in try positiveInteger(options, "--last") } ?? 900
+                guard seconds <= 3_600 else { throw CommandError("--last must be at most 3600 seconds.") }
+                let events = try MusicLogEvidenceReader.collectEvents(last: seconds)
+                var tracker = DecoderLifecycleTracker()
+                tracker.ingest(events)
+                let latest = tracker.lifecycles.filter { $0.lastReport != nil }
+                    .max { $0.lastReport!.at < $1.lastReport!.at }
+                try printJSON(
+                    DecoderStatus(
+                        windowSeconds: seconds, recordCount: events.count, lifecycleCount: tracker.lifecycles.count,
+                        latestReport: latest.flatMap { lifecycle in
+                            lifecycle.lastReport.map {
+                                .init(lifecycle: lifecycle.tag, rateHz: $0.rate, bitDepth: $0.depth, at: $0.at,
+                                      since: lifecycle.formatSince)
+                            }
+                        },
+                        upcoming: tracker.upcoming(now: Date()).map {
+                            .init(stage: $0.stage.rawValue, lifecycle: $0.lifecycle, rateHz: $0.rate,
+                                  bitDepth: $0.depth, since: $0.since, changesCurrentItem: $0.changesCurrentItem)
+                        }
+                    ),
+                    dateEncodingStrategy: .iso8601
+                )
             case "probe-format":
                 let options = try parseOptions(Array(args.dropFirst()), allowed: [], flags: ["--panel", "--fresh-panel"])
                 guard options["--panel"] == nil || options["--fresh-panel"] == nil else {
@@ -496,7 +562,8 @@ public enum DamonCLI {
         let options = try parseOptions(
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
                             "--auto-read-panel", "--camera-verification", "--relay-verification",
-                            "--developer-mode", "--midi-setup-switcher"],
+                            "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
+                            "--midi-switch-ahead"],
             flags: ["--clear-local-audio"]
         )
         guard !options.isEmpty else { throw CommandError("Provide at least one option to 'config set'.") }
@@ -513,11 +580,21 @@ public enum DamonCLI {
             ("--camera-verification", SettingEdit.cameraVerification),
             ("--relay-verification", SettingEdit.relayVerification),
             ("--developer-mode", SettingEdit.developerMode),
-            ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher)
+            ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher),
+            ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth)
         ] {
             if let value = options[key] {
                 guard value == "on" || value == "off" else { throw CommandError("\(key) expects 'on' or 'off'.") }
                 edits.append(edit(value == "on"))
+            }
+        }
+        if let value = options["--midi-switch-ahead"] {
+            if value == "off" {
+                edits.append(.midiSetupPredictiveLead(nil))
+            } else if let lead = Int(value), (0...1_000).contains(lead) {
+                edits.append(.midiSetupPredictiveLead(lead))
+            } else {
+                throw CommandError("--midi-switch-ahead expects 'off' or a whole number of milliseconds from 0 to 1000.")
             }
         }
         if let path = options["--local-audio"] {

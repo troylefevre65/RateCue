@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
 /// Observation-only pilot. No identifiers, free-form messages, or raw log records.
