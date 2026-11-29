@@ -131,7 +131,8 @@ public struct DecoderLifecycleTracker: Sendable {
 
     public struct Lifecycle: Equatable, Sendable {
         public let tag: String
-        public fileprivate(set) var queued: Stamp?
+        /// Queueing records in time order, most recent last.
+        fileprivate var queueings: [Stamp] = []
         /// Buffering starts in time order, most recent last.
         fileprivate var bufferings: [Buffering] = []
         /// Reports in time order; the first and the most recent ones are always kept.
@@ -142,19 +143,28 @@ public struct DecoderLifecycleTracker: Sendable {
         public var firstReport: Stamp? { reports.first }
         public var lastReport: Stamp? { reports.last }
 
+        /// The best lossless variant Music logged when it last queued the item.
+        public var queued: Stamp? { queueings.last }
+
         /// The lossless variant most recently chosen for buffering.
         public var prebuffer: Stamp? { bufferings.last { $0.format != nil }?.format }
         fileprivate var lossyPrebufferAt: Date? { bufferings.last { $0.format == nil }?.at }
 
-        /// Whether the variant Music chose for buffering agrees with the format it then reported.
+        /// Whether the variant Music selected for the item agrees with the format it then reported.
         ///
         /// Stream selection and rendering are separate parts of Music, so their agreement is the
-        /// corroboration that lets a report be shown as confirmed. Nil when no buffering start was seen.
+        /// corroboration that lets a report be shown as confirmed. The variant chosen at buffering is the
+        /// one that counts. Music logs no buffering record for about one item in six; the variant it
+        /// logged when it queued the item then stands in. Nil when neither was seen.
         public var variantAgreesWithReport: Bool? {
-            guard let last = reports.last, let since = formatSince,
-                  let chosen = bufferings.last(where: { $0.at <= since.addingTimeInterval(0.25) }) else { return nil }
-            guard let variant = chosen.format else { return last.depth == nil }
-            return variant.rate == last.rate && variant.depth == last.depth
+            guard let last = reports.last, let since = formatSince else { return nil }
+            let limit = since.addingTimeInterval(0.25)
+            if let chosen = bufferings.last(where: { $0.at <= limit }) {
+                guard let variant = chosen.format else { return last.depth == nil }
+                return variant.rate == last.rate && variant.depth == last.depth
+            }
+            guard let selected = queueings.last(where: { $0.at <= limit }) else { return nil }
+            return selected.rate == last.rate && selected.depth == last.depth
         }
 
         /// When the format now rendering began: the first report of the latest run of identical reports.
@@ -179,7 +189,7 @@ public struct DecoderLifecycleTracker: Sendable {
         public let since: Date
         /// False when lifecycles too close to tell apart agree on the format; none can be recorded as the track's.
         public let attributable: Bool
-        /// True when the variant Music chose for buffering the item agrees with this report.
+        /// True when the variant Music selected for the item agrees with this report.
         public let corroborated: Bool
     }
 
@@ -228,9 +238,15 @@ public struct DecoderLifecycleTracker: Sendable {
         lifecycles[index].lastEventAt = max(lifecycles[index].lastEventAt, event.at)
         switch event.kind {
         case .queued:
-            guard let rate = event.rate, let depth = event.depth,
-                  lifecycles[index].queued.map({ event.at >= $0.at }) ?? true else { break }
-            lifecycles[index].queued = Stamp(at: event.at, rate: rate, depth: depth)
+            guard let rate = event.rate, let depth = event.depth else { break }
+            let stamp = Stamp(at: event.at, rate: rate, depth: depth)
+            var queueings = lifecycles[index].queueings
+            guard !queueings.contains(stamp) else { break }
+            queueings.insert(stamp, at: queueings.firstIndex { $0.at > stamp.at } ?? queueings.count)
+            if queueings.count > Self.bufferingCapacity {
+                queueings.removeFirst(queueings.count - Self.bufferingCapacity)
+            }
+            lifecycles[index].queueings = queueings
         case .prebuffered, .prebufferedLossy:
             let format = event.kind == .prebuffered
                 ? event.rate.flatMap { rate in event.depth.map { Stamp(at: event.at, rate: rate, depth: $0) } }
