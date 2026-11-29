@@ -61,6 +61,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var developerStatus: StreamWatchDeveloper.Snapshot?
     private var developerStatusTask: Task<Void, Never>?
     private var lastDeveloperRefreshAt = 0.0
+    private var midiSetupSwitchTask: Task<Void, Never>?
+    private var midiSetupAttemptedEpoch: Epoch?
+    private var midiSetupStatus: String?
     private var logEvidenceContext = MusicLogPlaybackContext()
     private let menuDiagnostics = MenuDiagnosticsStore()
     private var lastMenuDiagnosticsAt = 0.0
@@ -157,6 +160,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         automaticPanelTask?.cancel()
         logEvidenceTask?.cancel()
         developerStatusTask?.cancel()
+        midiSetupSwitchTask?.cancel()
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
@@ -231,6 +235,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.logEvidenceStatus =
                         "\(event.source.rawValue) \(event.rate) Hz / \(event.depth)-bit at "
                         + event.at.formatted(date: .omitted, time: .standard)
+                    if event.source == .decoder {
+                        self.considerMIDISetupSwitch(
+                            rate: event.rate, source: .decoder,
+                            trackID: trackID, observedSample: self.previous
+                        )
+                    }
                 } else {
                     self.logEvidenceStatus = "No current rate-consistent decoder format event in backfill."
                     if self.logEvidenceAttempts >= MusicLogProbeTiming.maximumAttempts {
@@ -316,6 +326,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let routeChanged = previous?.route != sample.route || previousDevice?.objectID != preferred?.objectID
             || previousDevice?.uid != preferred?.uid || appliedPreferenceGeneration != generation
         if playbackChanged || routeChanged || previous == nil {
+            midiSetupSwitchTask?.cancel()
+            midiSetupSwitchTask = nil
+            midiSetupAttemptedEpoch = nil
+            midiSetupStatus = nil
             automaticPanelTask?.cancel()
             automaticPanelStatus = nil
             panelSnapshot = nil
@@ -458,6 +472,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 automaticPanelRetryAt = nil
                 automaticPanelStatus = nil
                 if next.monitorMusic != automation { panelSnapshot = nil }
+            }
+            if next.midiSetupSwitcher != settings.midiSetupSwitcher {
+                midiSetupSwitchTask?.cancel()
+                midiSetupSwitchTask = nil
+                midiSetupAttemptedEpoch = nil
+                midiSetupStatus = nil
             }
             if next.developerMode != settings.developerMode {
                 developerStatusTask?.cancel()
@@ -739,6 +759,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             append("Auto Switch Sample Rate", action: #selector(toggleAutomatic)).state =
                 automatic ? .on : .off
         }
+        append(
+            "MIDI Setup Switcher (Experimental)",
+            action: #selector(toggleMIDISetupSwitcher)
+        ).state = settings.midiSetupSwitcher ? .on : .off
 
         let displayOptions = NSMenu(title: "Display Options")
         append("Show Sample Rate", action: #selector(toggleRate), to: displayOptions).state = showRate ? .on : .off
@@ -827,6 +851,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settings.autoReadMusicPanel, let automaticPanelStatus {
             append("Automatic depth: \(automaticPanelStatus)", to: diagnostics)
         }
+        append(
+            "MIDI Setup Switcher: \(settings.midiSetupSwitcher ? "on" : "off")"
+                + (midiSetupStatus.map { "; \($0)" } ?? ""),
+            to: diagnostics
+        )
         append("Preferred Device Rate: " + (preferred?.nominalRate.map { "\($0) Hz" } ?? "—"), to: diagnostics)
         if let sample, sample.message != status(sample: sample) {
             append("Music: \(sample.message)", to: diagnostics)
@@ -1044,6 +1073,26 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updatePreference(.autoSwitch(!automatic))
     }
 
+    @objc private func toggleMIDISetupSwitcher() {
+        if settings.midiSetupSwitcher {
+            updatePreference(.midiSetupSwitcher(false))
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Enable MIDI Setup Switcher?"
+        prompt.informativeText = """
+            This experimental module consumes only current RateCue decoder or freshly observed panel evidence for the active track. It may change the selected Core Audio device's nominal sample rate before the short switch deadline. Late evidence and bit depth alone never trigger a write.
+
+            A missed deadline leaves the current track unchanged. The current device, route, and playback context must remain stable for a write.
+            """
+        prompt.addButton(withTitle: "Enable Experimental Switching")
+        prompt.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        if prompt.runModal() == .alertFirstButtonReturn {
+            updatePreference(.midiSetupSwitcher(true))
+        }
+    }
+
     @objc private func toggleAutomation() {
         permissionMessage = nil
         preferenceGeneration += 1
@@ -1108,6 +1157,96 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     alert("Hardware verification access denied", detail: "Access can be granted in System Settings > Privacy & Security.")
                 }
             }
+        }
+    }
+
+    private func considerMIDISetupSwitch(
+        rate: Int, source: MIDISetupEvidenceSource, trackID: String, observedSample: PlaybackSample?
+    ) {
+        guard settings.midiSetupSwitcher, midiSetupAttemptedEpoch != epoch,
+              midiSetupSwitchTask == nil,
+              let sample = observedSample, sample.format == nil,
+              let pid = previousMusicPID,
+              let preferred = sample.preferredOutput(uid: preferredUID) else { return }
+        let candidate = MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: trackID, rate: rate, source: source,
+            playbackBoundary: playbackBoundary,
+            observedAt: ProcessInfo.processInfo.systemUptime,
+            endpoint: preferred.endpoint
+        )
+        let decision = MIDISetupSwitcher.decide(
+            candidate: candidate,
+            enabled: settings.midiSetupSwitcher,
+            playing: sample.playback?.state == .playing,
+            routeConfirmed: sample.route == [preferred.objectID],
+            device: preferred,
+            now: candidate.observedAt
+        )
+        switch decision.reason {
+        case .ready:
+            break
+        case .alreadyAligned:
+            midiSetupAttemptedEpoch = epoch
+            midiSetupStatus = "Already aligned to \(rate) Hz; external change may be from another switcher."
+            appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
+            updateButton()
+            return
+        case .tooLate:
+            midiSetupStatus = "Switch deadline passed at \(rate) Hz; late evidence was not applied."
+            appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
+            updateButton()
+            return
+        default:
+            return
+        }
+        guard let request = decision.request else { return }
+        midiSetupAttemptedEpoch = epoch
+        midiSetupStatus = "Switching to \(rate) Hz from \(source.rawValue)…"
+        appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
+        updateButton()
+        let activeSettings = settings
+        midiSetupSwitchTask = Task {
+            let worker = Task.detached {
+                MIDISetupSwitcher.apply(
+                    request,
+                    candidate: candidate,
+                    device: preferred,
+                    musicPID: pid,
+                    settings: activeSettings,
+                    observe: {
+                        PlaybackSample.collect(
+                            pid: pid, automation: true, folder: nil, includeRateEstimate: true
+                        )
+                    },
+                    stillEnabled: {
+                        guard let current = try? SettingsStore().read() else { return false }
+                        return current.midiSetupSwitcher && current.monitorMusic
+                            && current.preferredOutputUID == preferred.uid
+                    }
+                )
+            }
+            let outcome = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            midiSetupSwitchTask = nil
+            guard !Task.isCancelled,
+                  settings.midiSetupSwitcher,
+                  epoch == candidate.epoch,
+                  previous?.playback?.trackID == candidate.trackID else { return }
+            if outcome.disposition == .submitted, outcome.warning == nil,
+               outcome.readback?.rate == candidate.rate {
+                midiSetupStatus = "Aligned externally/through MIDI path to \(candidate.rate) Hz."
+            } else {
+                midiSetupStatus = outcome.warning ?? "Switch did not complete."
+            }
+            appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
+            if let sample = outcome.verifiedSample {
+                previous = sample
+                previousDevice = sample.preferredOutput(uid: preferred.uid)
+            }
+            updateButton()
         }
     }
 
@@ -1244,6 +1383,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Accessibility access: \(MusicFormatPanel.hasAccessibilityAccess ? "enabled" : "not enabled")
             Automatic panel reading: \(settings.autoReadMusicPanel ? "on" : "off")
             Automatic depth: \(automaticPanelStatus ?? "No automatic check result")
+            MIDI Setup Switcher: \(settings.midiSetupSwitcher ? "on" : "off")\(midiSetupStatus.map { "; \($0)" } ?? "")
             Status: \(status(sample: previous))
             """
     }
@@ -1359,7 +1499,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch outcome {
             case let .success(reading):
                 if !self.acceptPanelReading(
-                    reading, epoch: selectedEpoch, trackID: trackID, pid: pid, automatic: true
+                    reading, epoch: selectedEpoch, trackID: trackID, pid: pid,
+                    automatic: true, allowMIDISwitch: true
                 ) {
                     self.automaticPanelRetryAt = ProcessInfo.processInfo.systemUptime + 2
                 }
@@ -1460,7 +1601,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         instructions.informativeText = """
             Leave the current track playing and close Music's Lossless panel. Select Start, then open the Lossless badge in Music when the menu bar says “Open Music badge”.
 
-            If Music explicitly shows bit depth, RateCue displays it in amber as an unverified snapshot. It clears when playback or the output route changes and never changes the DAC setting.
+            If Music explicitly shows bit depth, RateCue displays it in amber as an unverified snapshot. It clears when playback or the output route changes. The separately enabled MIDI Setup Switcher may use a freshly opened panel's matching rate; the snapshot does not qualify the source format.
             """
         instructions.addButton(withTitle: "Start")
         instructions.addButton(withTitle: "Cancel")
@@ -1500,7 +1641,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             switch outcome {
             case let .success(reading):
-                self.acceptPanelReading(reading, epoch: selectedEpoch, trackID: trackID, pid: pid)
+                self.acceptPanelReading(
+                    reading, epoch: selectedEpoch, trackID: trackID, pid: pid,
+                    allowMIDISwitch: true
+                )
             case let .failure(error):
                 self.updateButton()
                 self.alert("Music panel check failed", detail: error.localizedDescription)
@@ -1510,7 +1654,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func acceptPanelReading(
-        _ reading: MusicFormatPanel.Reading, epoch selectedEpoch: Epoch, trackID: String, pid: pid_t, automatic: Bool = false
+        _ reading: MusicFormatPanel.Reading, epoch selectedEpoch: Epoch, trackID: String,
+        pid: pid_t, automatic: Bool = false, allowMIDISwitch: Bool = false
     ) -> Bool {
         func fail(_ title: String, _ detail: String) {
             updateButton()
@@ -1543,6 +1688,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     candidate: candidate, strength: .moderate, persistsForContext: true
                 )
             )
+            if allowMIDISwitch {
+                considerMIDISetupSwitch(
+                    rate: reading.rate, source: .panel,
+                    trackID: trackID, observedSample: previous
+                )
+            }
         }
         updateButton()
         return true

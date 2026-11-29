@@ -7,7 +7,9 @@ public enum MCPToolset {
 
     private static let null = NSNull()
     private static let states = ["playing", "paused", "stopped"]
-    private static let preferences = ["monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "developerMode"]
+    private static let preferences = [
+        "monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "developerMode", "midiSetupSwitcher"
+    ]
     private static let commands = AppExchange.Action.playback.arguments!
 
     private static func object(_ properties: [String: Any]) -> [String: Any] {
@@ -33,6 +35,7 @@ public enum MCPToolset {
             "autoReadMusicPanel": value.autoReadMusicPanel, "cameraVerification": value.cameraVerification,
             "relayVerification": value.relayVerification,
             "developerMode": value.developerMode,
+            "midiSetupSwitcher": value.midiSetupSwitcher,
             "preferredDeviceSelected": value.preferredOutputUID != nil,
             "localAudioAuthorized": value.authorizedAudioPath != nil
         ]
@@ -258,6 +261,7 @@ public enum MCPToolset {
                 case "showSampleRate": .showSampleRate(on)
                 case "showBitDepth": .showBitDepth(on)
                 case "developerMode": .developerMode(on)
+                case "midiSetupSwitcher": .midiSetupSwitcher(on)
                 default: throw AppExchange.Failure.failed
                 }
                 try settings.apply([edit])
