@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
 # Usage: sh Scripts/check.sh
 # Validate, test, and rebuild dist/RateCue.app (or RATECUE_BUILD_DIR/RateCue.app).
 # Version and build come from Packaging/Info.plist.

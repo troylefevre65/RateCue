@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
 # Usage: sh Packaging/build-app.sh
 # Optional: DAMON_SIGN_IDENTITY="signing identity" sh Packaging/build-app.sh
 # Build and sign dist/RateCue.app; version and build come from Packaging/Info.plist.

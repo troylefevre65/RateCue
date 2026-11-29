@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
 """Scores local models on synthetic first-track traces whose mechanism is known by construction.
 
 This measures whether a model can read a trace and apply the documented decision list. It is a

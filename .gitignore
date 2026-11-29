@@ -12,3 +12,5 @@ xcuserdata/
 *.log
 *.mobileprovision
 *.p12
+*.zip
+*.sha256

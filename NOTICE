@@ -1,13 +1,22 @@
 RateCue (formerly Damon / BitStream Manager)
+Copyright (C) 2026 the RateCue contributors
 
-RateCue is licensed under the GNU General Public License, version 3 only
-(GPL-3.0-only). See LICENSE for the complete license text.
+RateCue is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License, version 3 only (GPL-3.0-only), as
+published by the Free Software Foundation. It is distributed in the hope that
+it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See LICENSE for the
+complete license text.
+
+Source:  https://github.com/troylefevre65/RateCue
 
 Related work and attribution
 
 LosslessSwitcher 3.0-beta1, by Vincent Neo and the LosslessSwitcher
 contributors, established the precedent for automatic Apple Music sample-rate
-switching on macOS that inspired RateCue.
+switching on macOS that inspired RateCue: following Music's format from the
+macOS unified log, including with a long-running log stream, and setting an
+output device's sample rate and physical format to match.
 
 Project:      https://github.com/vincentneo/LosslessSwitcher
 Release:      https://github.com/vincentneo/LosslessSwitcher/releases/tag/3.0-beta1
@@ -19,3 +28,21 @@ RateCue is a separate clean-room project, not a fork or an official
 LosslessSwitcher release. This repository does not include LosslessSwitcher
 source, binaries, or artwork. The upstream credit does not attribute RateCue's
 implementation to Vincent Neo or the LosslessSwitcher contributors.
+
+StreamWatch, the companion research collector, supplied the playback records
+against which RateCue's detection was developed and checked.
+
+Project:      https://github.com/troylefevre65/StreamWatch
+License:      GPL-3.0-only
+
+Third-party components
+
+RateCue bundles no third-party source or binaries. It is built with the Swift
+toolchain and links only the system frameworks that ship with macOS.
+
+Trademarks
+
+Apple, Apple Music, macOS and Core Audio are trademarks of Apple Inc. RateCue
+is not affiliated with, sponsored by, or endorsed by Apple Inc. or by the
+LosslessSwitcher project. Product names are used only to describe
+compatibility.
