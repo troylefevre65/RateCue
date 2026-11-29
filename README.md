@@ -101,6 +101,8 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, and automatic-panel status from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
+| `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
+| `developer control <collector|agent> <start|stop|restart>` | Start, stop or restart an already-installed user StreamWatch LaunchAgent. Requires Developer Mode. |
 | `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
@@ -184,6 +186,27 @@ that in the menu first. Any process running as you can use this channel, just
 as it can run the CLI. The full function-to-command table is in the
 [automation interface](MCP-SPECIFICATION.md#automation-interface).
 
+### Developer Mode
+
+Developer Mode is off by default. Enable it explicitly with:
+
+```sh
+"$ratecue" config set --developer-mode on
+"$ratecue" developer status
+```
+
+Open **Advanced Diagnostics → Developer Mode** to inspect the existing
+StreamWatch collector and agent LaunchAgents, configured model, endpoint
+health, report/database age and aggregate observation/cycle/finding counts.
+The panel can start, stop or restart either LaunchAgent and open or copy the
+current report/status.
+
+RateCue does not install StreamWatch, start or load a model, download weights,
+or alter LLM/GPU settings. It controls only existing user LaunchAgents and does
+not expose the configured endpoint URL or local report/database paths in
+status JSON. The feature remains separate from playback detection and
+switching.
+
 ### Experimental MCP adapter
 
 The optional separately launched helper is
@@ -193,7 +216,7 @@ environment override are needed. The helper does not start RateCue or Music.
 Remove the host configuration to disable it; rebuilding, moving, or removing
 the app can break the configured path.
 
-By default the helper offers four read-only tools:
+By default the helper offers five read-only tools:
 
 - `ratecue_get_diagnostics`: the redacted menu snapshot.
 - `ratecue_get_settings`: on/off preferences; device and local-audio choices
@@ -202,11 +225,15 @@ By default the helper offers four read-only tools:
   and depth, preferred device rate.
 - `ratecue_get_first_track_assessment`: delays, facts, rule hypothesis and
   timeline for the current first-track capture.
+- `ratecue_get_streamwatch_status`: typed collector, agent and model status
+  when Developer Mode is enabled.
 
-Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds four control
+Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds five control
 tools: `ratecue_playback` (play, pause, next), `ratecue_set_preference`
-(Monitor Music, Auto Switch, Show Rate, Show Depth),
-`ratecue_restart_first_track_capture` and `ratecue_stop_first_track_capture`.
+(Monitor Music, Auto Switch, Show Rate, Show Depth, Developer Mode),
+`ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture`,
+and `ratecue_streamwatch_control` (start, stop or restart one existing
+StreamWatch LaunchAgent when Developer Mode is enabled).
 No tool writes audio hardware, selects a device, or returns device names,
 paths, titles or free-form text. Leave control off for a model-driven host
 unless you accept that a model can misuse it.

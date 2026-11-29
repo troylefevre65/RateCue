@@ -22,7 +22,8 @@ comparison. The separate snapshot MCP adapter is not part of the pilot.
   capture` for a running trace-enabled app.
 - Automation: every menu function has a CLI entry point through the app
   control channel (`Sources/DamonPlatform/AppExchange.swift`); the MCP helper
-  offers four read-only tools and four opt-in control tools
+  offers five read-only tools and five opt-in control tools, including gated
+  StreamWatch status and LaunchAgent control
   (`Sources/RateCueMCPCore/Tools.swift`); `Scripts/mcp-call.py` calls it
   without a model. See the
   [coverage table](MCP-SPECIFICATION.md#automation-interface).

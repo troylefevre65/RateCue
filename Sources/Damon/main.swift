@@ -57,6 +57,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var rateDetectionMilliseconds: Int?
     private var depthDetectionMilliseconds: Int?
     private var observationHold = TransientPlaybackObservationHold()
+    private let developerController = StreamWatchDeveloper()
+    private var developerStatus: StreamWatchDeveloper.Snapshot?
+    private var developerStatusTask: Task<Void, Never>?
+    private var lastDeveloperRefreshAt = 0.0
     private var logEvidenceContext = MusicLogPlaybackContext()
     private let menuDiagnostics = MenuDiagnosticsStore()
     private var lastMenuDiagnosticsAt = 0.0
@@ -152,6 +156,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panelTask?.cancel()
         automaticPanelTask?.cancel()
         logEvidenceTask?.cancel()
+        developerStatusTask?.cancel()
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
@@ -412,6 +417,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scheduleAutomaticPanelRead()
         scheduleLogEvidenceRead()
         traceAlignment()
+        let statusNow = ProcessInfo.processInfo.systemUptime
+        if settings.developerMode, statusNow - lastDeveloperRefreshAt >= 5 {
+            refreshDeveloperStatus(checkLLM: true)
+        }
         updateButton()
     }
 
@@ -444,6 +453,14 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 automaticPanelRetryAt = nil
                 automaticPanelStatus = nil
                 if next.monitorMusic != automation { panelSnapshot = nil }
+            }
+            if next.developerMode != settings.developerMode {
+                developerStatusTask?.cancel()
+                developerStatusTask = nil
+                developerStatus = nil
+                if next.developerMode {
+                    lastDeveloperRefreshAt = 0
+                }
             }
             settings = next
             settingsError = nil
@@ -825,6 +842,53 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if approvedFolder != nil {
             append("Stop Inspecting Local Audio Files", action: #selector(removeFolder), to: diagnostics)
         }
+        let developer = NSMenu(title: "Developer Mode")
+        append(
+            "Developer Mode (Experimental)",
+            action: #selector(toggleDeveloperMode), to: developer
+        ).state = settings.developerMode ? .on : .off
+        developer.addItem(.separator())
+        if settings.developerMode {
+            if let snapshot = developerStatus {
+                append("Collector: \(serviceDescription(snapshot.collector))", to: developer)
+                append("Agent: \(serviceDescription(snapshot.agent))", to: developer)
+                append("Model: \(modelDescription(snapshot.llm))", to: developer)
+                append(
+                    "Report: " + (snapshot.reportAvailable
+                        ? "available\(snapshot.reportAgeSeconds.map { " (\($0)s old)" } ?? "")"
+                        : "unavailable"),
+                    to: developer
+                )
+                append(
+                    "Observed tracks: \(snapshot.observationCount.map(String.init) ?? "—") • "
+                        + "cycles: \(snapshot.cycleCount.map(String.init) ?? "—") • "
+                        + "findings: \(snapshot.findingCount.map(String.init) ?? "—")",
+                    to: developer
+                )
+                developer.addItem(.separator())
+                append(
+                    snapshot.collector.running ? "Stop Collector" : "Start Collector",
+                    action: #selector(toggleDeveloperCollector), to: developer
+                )
+                append("Restart Collector", action: #selector(restartDeveloperCollector), to: developer)
+                append(
+                    snapshot.agent.running ? "Stop Agent" : "Start Agent",
+                    action: #selector(toggleDeveloperAgent), to: developer
+                )
+                append("Restart Agent", action: #selector(restartDeveloperAgent), to: developer)
+                append("Check Model Endpoint…", action: #selector(checkDeveloperModel), to: developer)
+                append("Open StreamWatch Report", action: #selector(openDeveloperReport), to: developer)
+                append("Copy Developer Status", action: #selector(copyDeveloperStatus), to: developer)
+                append("Refresh Status", action: #selector(refreshDeveloperStatusNow), to: developer)
+            } else {
+                append("Checking StreamWatch services…", to: developer)
+                refreshDeveloperStatus()
+            }
+        } else {
+            append("Enable Developer Mode to show and control StreamWatch services.", to: developer)
+        }
+        diagnostics.addItem(.separator())
+        append("Developer Mode…", to: diagnostics).submenu = developer
         append("Advanced Diagnostics").submenu = diagnostics
         menu.addItem(.separator())
 
@@ -859,6 +923,96 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleDepth() {
         updatePreference(.showBitDepth(!showDepth))
+    }
+
+    @objc private func toggleDeveloperMode() {
+        updatePreference(.developerMode(!settings.developerMode))
+    }
+
+    @objc private func toggleDeveloperCollector() {
+        controlDeveloper(service: .collector, command: developerStatus?.collector.running == true ? .stop : .start)
+    }
+
+    @objc private func restartDeveloperCollector() {
+        controlDeveloper(service: .collector, command: .restart)
+    }
+
+    @objc private func toggleDeveloperAgent() {
+        controlDeveloper(service: .agent, command: developerStatus?.agent.running == true ? .stop : .start)
+    }
+
+    @objc private func restartDeveloperAgent() {
+        controlDeveloper(service: .agent, command: .restart)
+    }
+
+    @objc private func checkDeveloperModel() {
+        refreshDeveloperStatus(checkLLM: true)
+    }
+
+    @objc private func refreshDeveloperStatusNow() {
+        refreshDeveloperStatus(checkLLM: true)
+    }
+
+    @objc private func openDeveloperReport() {
+        guard settings.developerMode else { return }
+        if !NSWorkspace.shared.open(developerController.reportURL) {
+            alert("StreamWatch report unavailable", detail: "The report file has not been created yet.")
+        }
+    }
+
+    @objc private func copyDeveloperStatus() {
+        guard settings.developerMode else { return }
+        let value = developerStatus
+            ?? developerController.snapshot(checkLLM: false)
+        guard let data = try? JSONEncoder().encode(value),
+              let text = String(data: data, encoding: .utf8) else {
+            alert("Could not read StreamWatch status", detail: "The developer status could not be encoded.")
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func controlDeveloper(service: StreamWatchDeveloper.Service, command: StreamWatchDeveloper.Control) {
+        guard settings.developerMode else { return }
+        Task.detached { [developerController] in
+            let outcome = Result { try developerController.control(service: service, command: command) }
+            Task { @MainActor in
+                switch outcome {
+                case let .success(snapshot):
+                    self.developerStatus = snapshot
+                    self.updateButton()
+                case let .failure(error):
+                    self.alert("StreamWatch control failed", detail: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func refreshDeveloperStatus(checkLLM: Bool = false) {
+        guard settings.developerMode, developerStatusTask == nil else { return }
+        lastDeveloperRefreshAt = ProcessInfo.processInfo.systemUptime
+        developerStatusTask = Task.detached { [developerController] in
+            let snapshot = developerController.snapshot(checkLLM: checkLLM)
+            Task { @MainActor in
+                self.developerStatus = snapshot
+                self.developerStatusTask = nil
+                self.updateButton()
+            }
+        }
+    }
+
+    private func serviceDescription(_ status: StreamWatchDeveloper.ServiceSnapshot) -> String {
+        guard status.installed else { return "not installed" }
+        guard status.running else { return status.loaded ? "loaded, stopped" : "stopped" }
+        return status.pid.map { "running (PID \($0))" } ?? "running"
+    }
+
+    private func modelDescription(_ status: StreamWatchDeveloper.LLMSnapshot) -> String {
+        guard let model = status.model, !model.isEmpty else { return "not configured" }
+        if status.reachable && status.modelAvailable { return "\(model), ready" }
+        if status.reachable { return "\(model), different model at endpoint" }
+        return "\(model), endpoint not checked"
     }
 
     @objc private func toggleAutomaticPanelRead() {

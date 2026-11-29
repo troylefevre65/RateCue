@@ -6,6 +6,44 @@ import Foundation
 import CoreServices
 import Testing
 
+private final class StreamWatchTestRunner: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [[String]] = []
+
+    var commands: [[String]] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+
+    func run(_ arguments: [String]) -> StreamWatchDeveloper.CommandResult {
+        lock.lock()
+        recorded.append(arguments)
+        lock.unlock()
+        if arguments.first == "/bin/launchctl", arguments.dropFirst().first == "print" {
+            if arguments.last?.contains("collector") == true {
+                return .init(status: 0, stdout: "state = running\npid = 41\n", stderr: "")
+            }
+            return .init(status: 3, stdout: "", stderr: "not loaded")
+        }
+        if arguments.first == "/usr/bin/curl" {
+            return .init(
+                status: 0,
+                stdout: #"{"data":[{"id":"streamwatch-test-model"}]}"#,
+                stderr: ""
+            )
+        }
+        if arguments.first == "/usr/bin/sqlite3" {
+            let sql = arguments.last ?? ""
+            let value = sql.contains("playback_events") ? "12"
+                : sql.contains("cycles") ? "4"
+                : "3"
+            return .init(status: 0, stdout: value + "\n", stderr: "")
+        }
+        return .init(status: 0, stdout: "", stderr: "")
+    }
+}
+
 struct DamonTests {
     private let epoch = Epoch(playback: 4, route: 8)
     private let next = Epoch(playback: 5, route: 8)
@@ -831,6 +869,7 @@ struct DamonTests {
         for options in [
             ["--show-rate", "off", "--show-rate", "on"],
             ["--auto-switch", "yes"],
+            ["--developer-mode", "yes"],
             ["--local-audio", "/does-not-exist", "--clear-local-audio"]
         ] {
             #expect(throws: (any Error).self) {
@@ -848,7 +887,8 @@ struct DamonTests {
         legacy.set(folder, forKey: "approvedFolder")
         #expect(try store.read().authorizedAudio?.path == folder.path)
 
-        let edits = try DamonCLI.configurationEdits(["--device", "Test DAC", "--show-rate", "off", "--clear-local-audio"],
+        let edits = try DamonCLI.configurationEdits(
+            ["--device", "Test DAC", "--show-rate", "off", "--clear-local-audio", "--developer-mode", "on"],
                                                    devices: { [output(uid: "first", id: 17)] })
         try store.apply(edits)
         let process = Process()
@@ -861,7 +901,53 @@ struct DamonTests {
         #expect(updated.preferredOutputUID == "first")
         #expect(updated.showSampleRate == false)
         #expect(updated.showBitDepth == false)
+        #expect(updated.developerMode == true)
         #expect(updated.authorizedAudio == nil)
+    }
+
+    @Test func streamWatchDeveloperReadsTypedStatusAndControlsLaunchAgents() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent("streamwatch-developer-\(UUID().uuidString)",
+                                                                isDirectory: true)
+        defer { try? fm.removeItem(at: home) }
+        let streamwatch = home.appendingPathComponent("streamwatch")
+        let launchAgents = home.appendingPathComponent("Library/LaunchAgents")
+        try fm.createDirectory(at: streamwatch, withIntermediateDirectories: true)
+        try fm.createDirectory(at: launchAgents, withIntermediateDirectories: true)
+        try """
+        LLM_BASE_URL=http://model-host.local:8080/v1
+        LLM_MODEL=streamwatch-test-model
+        AGENT_DB=\(streamwatch.appendingPathComponent("agent.db").path)
+        REPORT_PATH=\(streamwatch.appendingPathComponent("report.md").path)
+        """.write(to: streamwatch.appendingPathComponent("agent.env"), atomically: true, encoding: .utf8)
+        fm.createFile(atPath: launchAgents.appendingPathComponent("com.streamwatch.collector.plist").path, contents: Data())
+        fm.createFile(atPath: launchAgents.appendingPathComponent("com.streamwatch.agent.plist").path, contents: Data())
+        fm.createFile(atPath: streamwatch.appendingPathComponent("streamwatch.db").path, contents: Data())
+        fm.createFile(atPath: streamwatch.appendingPathComponent("agent.db").path, contents: Data())
+        fm.createFile(atPath: streamwatch.appendingPathComponent("report.md").path, contents: Data())
+
+        let runner = StreamWatchTestRunner()
+        let developer = StreamWatchDeveloper(homeDirectory: home, userID: 501, runner: runner.run)
+        let snapshot = developer.snapshot(checkLLM: true)
+        #expect(snapshot.collector.installed)
+        #expect(snapshot.collector.running)
+        #expect(snapshot.collector.pid == 41)
+        #expect(snapshot.agent.installed)
+        #expect(!snapshot.agent.running)
+        #expect(snapshot.llm.configured)
+        #expect(snapshot.llm.reachable)
+        #expect(snapshot.llm.modelAvailable)
+        #expect(snapshot.llm.model == "streamwatch-test-model")
+        #expect(snapshot.observationCount == 12)
+        #expect(snapshot.cycleCount == 4)
+        #expect(snapshot.findingCount == 3)
+        #expect(snapshot.reportAvailable)
+
+        _ = try developer.control(service: .agent, command: .start)
+        #expect(runner.commands.contains([
+            "/bin/launchctl", "bootstrap", "gui/501",
+            launchAgents.appendingPathComponent("com.streamwatch.agent.plist").path
+        ]))
     }
 
     @Test func cliCheckRequiresPlayingSourceAndAnExactRouteNotJustMatchingOutputRate() {
