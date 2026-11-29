@@ -5,6 +5,11 @@ import Foundation
 
 public enum MusicFormatPanel {
     public static let accessibilityGuidance = "In RateCue, choose Accessibility Access to check or request permission. In System Settings > Privacy & Security, look for Device Control and Data Access or Accessibility, depending on macOS."
+    public static let automaticProbeDelay: TimeInterval = 2
+
+    public static func automaticProbeReady(playbackBoundary: TimeInterval, now: TimeInterval) -> Bool {
+        now - playbackBoundary >= automaticProbeDelay
+    }
 
     public static var hasAccessibilityAccess: Bool { AXIsProcessTrusted() }
 
