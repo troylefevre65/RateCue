@@ -6,7 +6,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Added
 
-- **Confirmed formats, in green.** A streamed track's format is shown as confirmed when Music's decoder report for the track agrees with the variant Music chose when it buffered the item and with Music's own track rate. A lossy stream shows its rate and `lossy`.
+- **Confirmed formats, in green.** A streamed track's format is shown as confirmed when Music's decoder report for the track agrees with the variant Music selected for the item and with Music's own track rate. The selected variant is the one chosen at buffering, or the one logged at queueing for the one item in six with no buffering record. A lossy stream shows its rate and `lossy`.
 - **Up Next.** The format Music has buffered, or queued, for the next track, before it starts.
 - **Bit depth for the MIDI Setup Switcher.** With **Match Bit Depth** it writes one of the device's advertised physical formats, setting sample rate and bit depth together. A change of depth at the same rate now triggers a write.
 - **Switch Ahead of Track Change** (off by default). Writes the buffered format at, or up to half a second before, the predicted end of the current track, and restores the previous format if the change does not happen.
@@ -16,6 +16,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - `config set --midi-match-bit-depth` and `--midi-switch-ahead`.
 - `menu-status` states the displayed format as numbers (`displayRateHz`, `displayBitDepth`, `displayLossy`, `certaintyLevel`) and adds the feed state, the upcoming format, the device format and the switcher's status.
 - `Packaging/package-release.sh` builds a versioned archive with a SHA-256 checksum.
+- [How RateCue compares](COMPARISON.md): RateCue beside LosslessSwitcher and nine other projects, by approach, with what each does differently and where the others are ahead.
 - SPDX license identifiers in every source file, and this changelog.
 
 ### Changed

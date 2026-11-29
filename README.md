@@ -23,7 +23,7 @@ RateCue is a macOS menu bar app and command-line toolkit for Apple Music listene
 - **Evidence you can inspect.** Every reading names its source. Track format, device setting, output route and bit-perfect status are never mixed up.
 - **Scriptable.** The same executable is a CLI with JSON output, built for repeatable checks.
 
-RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch.
+RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch. [How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher and nine other projects.
 
 **Status: development preview (0.2.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. Switching for streamed tracks is experimental and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
 
@@ -31,7 +31,7 @@ RateCue is for listeners who want to know what they are hearing, and for develop
 
 | Display | Meaning |
 | --- | --- |
-| Green `96 kHz / 24-bit` | **Confirmed.** For a streamed track, Music's decoder reported this format for the track, it matches the variant Music chose when it buffered the track, and its rate matches the one Music's scripting interface gives. For an authorized local file, the file header agrees with Music's track rate. |
+| Green `96 kHz / 24-bit` | **Confirmed.** For a streamed track, Music's decoder reported this format for the track, it matches the variant Music selected for the track, and its rate matches the one Music's scripting interface gives. For an authorized local file, the file header agrees with Music's track rate. |
 | Green `44.1 kHz / lossy` | Confirmed in the same way, for a lossy stream. There is a rate and no source bit depth. |
 | Amber `≈96 kHz / 24-bit` | **Estimate.** A decoder report RateCue could not corroborate, usually because the track was already playing when RateCue started, or a snapshot of Music's Lossless panel. |
 | Amber `≈96 kHz / —` | Only Music's reported sample rate is available. The bit depth is unknown and is not guessed. |
@@ -39,7 +39,7 @@ RateCue is for listeners who want to know what they are hearing, and for develop
 
 Green describes the format Music is decoding. It is Music's own account, cross-checked between separate parts of Music. It is not an independent measurement, and no color says anything about the samples that reach the DAC.
 
-The cross-check is what earns the green. Stream selection and rendering are separate parts of Music, and each logs the format on its own. In two days of collected records (macOS 27.2), the variant chosen at buffering matched the format the decoder then reported for all 346 items that had both. The ALAC codec's own description of the stream was logged alongside 173 of them and included the same format each time. A lossy report was never preceded by a lossless variant. Those are observations on one Mac and one listener's catalog. A track RateCue did not see being buffered stays amber.
+The cross-check is what earns the green. Stream selection and rendering are separate parts of Music, and each logs the format on its own. In two days of collected records (macOS 27.2), the variant chosen at buffering matched the format the decoder then reported for all 346 items that had both. The ALAC codec's own description of the stream was logged alongside 173 of them and included the same format each time. A lossy report was never preceded by a lossless variant. Music logs no buffering record for about one item in six; the variant it logged when it queued the item then stands in, and it agreed with the report on all 69 such items. Those are observations on one Mac and one listener's catalog. A track for which RateCue saw neither record stays amber.
 
 Under the green there is still the correlated bit-depth model, which you see when a reading is amber. It starts from provisional, uncalibrated rate-conditioned priors (44.1 kHz: 70% 16-bit / 30% 24-bit; 88.2/96/176.4 kHz: 30% / 70%; 192 kHz: 5% / 95%; otherwise 50% / 50%), then updates the candidate probabilities with bounded evidence likelihood weights. Music panel and Music log/decoder observations share one independence family, so only the strongest non-conflicting weight from that family is multiplied; duplicate influences remain visible with zero log-odds effect. Accepted observations persist only within the unchanged playback context. A candidate is published only when accepted evidence exists, its posterior is at least 90%, and no conflict exists. These model outputs are not calibrated confidence claims.
 
@@ -498,6 +498,7 @@ The menu's **About RateCue**, **Help**, and **Credits** entries show the install
 
 ## Project guide
 
+- [How RateCue compares](COMPARISON.md): what it does differently from LosslessSwitcher and other rate switchers, and where they are ahead.
 - [Specification](SPECIFICATION.md): observable behavior, confidence model, privacy boundaries, and release criteria.
 - [Development and test plan](PLAN.md): CLI cookbook, lab procedures, measured results, and outstanding qualification gates.
 - [Proposed local agent and MCP adapter](MCP-SPECIFICATION.md): staged evaluation of diagnostics and format estimation, with a [development plan](MCP-PLAN.md).
