@@ -345,19 +345,6 @@ rate agreement and competing-depth checks remain in force. This is
 correlation evidence, not source-format proof; the candidate requires
 regression tests and a new live comparison.
 
-**November 28 observer-loss candidate.** A published 16-bit track continued
-with the same Music persistent ID and monotonic player position, but repeated
-transient Music observation failures cleared RateCue's active playback
-context after the short hold. The same decoder evidence could no longer be
-resolved and the menu remained unknown until another decoder/publication
-event. The remediation keeps the last stable sample only as a private recovery
-candidate, shows no context while observations are unavailable, and restores
-the old evidence epoch only when the same process, track, rate and plausible
-position continuity return within five minutes. Genuine track/process/rate/
-route changes or position resets still force a normal reset. This behavior is
-tested as a policy decision; it is not evidence that the unavailable interval
-itself was continuously observed.
-
 ## Research sequence and decision gates
 
 The objective is to assess whether a local agent can eventually improve
