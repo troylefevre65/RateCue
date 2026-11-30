@@ -19,6 +19,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - **Agent Model**, in Developer Mode. The StreamWatch agent can be pointed at another model from the menu or with `developer model`: a local server such as Ollama, LM Studio or llama.cpp, or a hosted one such as Claude, OpenAI or OpenRouter. API keys are kept in the Keychain. A hosted model is confirmed each time, with what is sent and what it can cost, and is refused if the installed agent is too old to limit what it sends.
 - For Claude, the agent can sign in with the Anthropic CLI's login in place of a stored key (`--anthropic-login`, or the checkbox in **Add Model…**).
 - `developer status` and the menu say whether the model endpoint is on this Mac, on the local network or hosted, and tell a refused key from an unreachable endpoint. A hosted endpoint is asked only on request.
+- An [installation guide](INSTALL.md): first launch, permissions, updating and uninstalling.
 - A downloadable build: `RateCue-0.2.0.zip` is attached to the release, with its SHA-256 checksum. `Packaging/package-release.sh` produces both.
 - [How RateCue compares](COMPARISON.md): RateCue beside LosslessSwitcher and nine other projects, by approach, with what each does differently and where the others are ahead.
 - SPDX license identifiers in every source file, and this changelog.
