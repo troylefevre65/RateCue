@@ -56,10 +56,12 @@ struct TrackTransitionRegressionTests {
             case let .queued(time, token, variant):
                 [
                     "timestamp": "2026-11-25 \(time)-0700",
-                    "eventMessage": "<<<< FigStreamPlayer >>>> fpfsi_logHighestEligibleAlternate: [QE Critical]"
-                        + "[0x7b63acb800|P/GR]: <\(token)>: Highest peak bitrate Alternate\n<FigAlternate( 1):"
+                    "eventMessage": "<<<< FigStreamPlayer >>>> fpfs_ReportCriticalThroughFigLog: "
+                        + "fpfs_ReportVariantSwitchStart: [0x7b63acb800]: "
+                        + "<\(token.replacingOccurrences(of: "|", with: "> ")): (58): starting switch up from "
+                        + "[<FigAlternate( 0):[0x0] [Pathway (null)] [Score 0.000]>] to [<FigAlternate( 1):"
                         + "[0x7bb66e2f80] [Peak/Avg 1014500/915939] [AudioOnly] [AudioGroup \(variant)] [alac] "
-                        + "[StableID 1qog90n7l]>"
+                        + "[StableID 1qog90n7l]>]"
                 ]
             }
         }

@@ -5,8 +5,10 @@ import Foundation
 /// about a queue item, never proof of the delivered source format.
 public struct MusicDecoderEvent: Equatable, Sendable {
     public enum Kind: String, Sendable {
-        /// The highest eligible lossless variant for an item Music has just queued.
+        /// The lossless variant Music selected for an item when it queued it.
         case queued
+        /// Music selected a variant that is not lossless when it queued the item.
+        case queuedLossy
         /// Music began buffering the item with this lossless variant. Until the next report, it is what plays next.
         case prebuffered
         /// Music began buffering the item with a variant that is not lossless.
@@ -33,8 +35,9 @@ public struct MusicDecoderEvent: Equatable, Sendable {
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 1
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfsi_logHighestEligibleAlternate")"#
+    public static let version = 2
+    /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
 
@@ -49,9 +52,9 @@ public enum MusicDecoderEventParser {
     public static func event(message: String, at: Date) -> MusicDecoderEvent? {
         guard message.utf8.count <= maximumMessageLength else { return nil }
         let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
-        let isQueued = message.contains("fpfsi_logHighestEligibleAlternate")
         let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
-        guard isReport || isQueued || isStart,
+        if message.contains("fpfs_ReportVariantSwitchStart") { return selection(message: message, at: at) }
+        guard isReport || isStart,
               let lifecycle = message.firstMatch(of: #/(<[^<>]*\|I\/[A-Z0-9.]+>)/#).map({ String($0.1) }) else {
             return nil
         }
@@ -68,13 +71,36 @@ public enum MusicDecoderEventParser {
         }
         let variant = message.firstMatch(of: #/AudioGroup audio-alac-stereo-([0-9]{5,6})-(16|20|24|32)\]/#)
         if let variant, let rate = Int(variant.1), (8_000...768_000).contains(rate), let depth = Int(variant.2) {
-            return MusicDecoderEvent(
-                kind: isQueued ? .queued : .prebuffered, lifecycle: lifecycle, at: at, rate: rate, depth: depth
-            )
+            return MusicDecoderEvent(kind: .prebuffered, lifecycle: lifecycle, at: at, rate: rate, depth: depth)
         }
-        // Video items and unrecognized audio groups carry no usable audio format.
-        return isStart && message.contains("AudioGroup audio-")
+        // Video items carry no audio group, and a lossless group this parser does not recognize is unknown,
+        // not lossy.
+        return isStart && isLossyGroup(message[...])
             ? MusicDecoderEvent(kind: .prebufferedLossy, lifecycle: lifecycle, at: at)
+            : nil
+    }
+
+    private static func isLossyGroup(_ text: Substring) -> Bool {
+        text.contains("AudioGroup audio-") && !text.contains("AudioGroup audio-alac-")
+    }
+
+    /// Music's record of the variant it is switching an item to, logged when it queues the item. It names
+    /// the item as `<pointer> I/XXX.NN`, and the variant that matters is the one after "to".
+    ///
+    /// The neighbouring "highest eligible alternate" record carries the same information on most items,
+    /// but Music logs its variant as a private field, which reads `<private>` unless a log-privacy profile
+    /// is installed. This record is logged as public.
+    private static func selection(message: String, at: Date) -> MusicDecoderEvent? {
+        guard let item = message.firstMatch(of: #/<(0x[0-9A-Fa-f]+)> (I\/[A-Z0-9.]+):/#),
+              let target = message.range(of: "] to [") else { return nil }
+        let lifecycle = "<\(item.1)|\(item.2)>"
+        let chosen = message[target.upperBound...]
+        if let variant = chosen.firstMatch(of: #/AudioGroup audio-alac-stereo-([0-9]{5,6})-(16|20|24|32)\]/#),
+           let rate = Int(variant.1), (8_000...768_000).contains(rate), let depth = Int(variant.2) {
+            return MusicDecoderEvent(kind: .queued, lifecycle: lifecycle, at: at, rate: rate, depth: depth)
+        }
+        return isLossyGroup(chosen)
+            ? MusicDecoderEvent(kind: .queuedLossy, lifecycle: lifecycle, at: at)
             : nil
     }
 
@@ -131,8 +157,8 @@ public struct DecoderLifecycleTracker: Sendable {
 
     public struct Lifecycle: Equatable, Sendable {
         public let tag: String
-        /// Queueing records in time order, most recent last.
-        fileprivate var queueings: [Stamp] = []
+        /// Queueing records in time order, most recent last. A lossy selection has no format.
+        fileprivate var queueings: [Buffering] = []
         /// Buffering starts in time order, most recent last.
         fileprivate var bufferings: [Buffering] = []
         /// Reports in time order; the first and the most recent ones are always kept.
@@ -143,8 +169,8 @@ public struct DecoderLifecycleTracker: Sendable {
         public var firstReport: Stamp? { reports.first }
         public var lastReport: Stamp? { reports.last }
 
-        /// The best lossless variant Music logged when it last queued the item.
-        public var queued: Stamp? { queueings.last }
+        /// The lossless variant Music selected when it last queued the item.
+        public var queued: Stamp? { queueings.last?.format }
 
         /// The lossless variant most recently chosen for buffering.
         public var prebuffer: Stamp? { bufferings.last { $0.format != nil }?.format }
@@ -164,7 +190,8 @@ public struct DecoderLifecycleTracker: Sendable {
                 return variant.rate == last.rate && variant.depth == last.depth
             }
             guard let selected = queueings.last(where: { $0.at <= limit }) else { return nil }
-            return selected.rate == last.rate && selected.depth == last.depth
+            guard let variant = selected.format else { return last.depth == nil }
+            return variant.rate == last.rate && variant.depth == last.depth
         }
 
         /// When the format now rendering began: the first report of the latest run of identical reports.
@@ -237,9 +264,12 @@ public struct DecoderLifecycleTracker: Sendable {
         }
         lifecycles[index].lastEventAt = max(lifecycles[index].lastEventAt, event.at)
         switch event.kind {
-        case .queued:
-            guard let rate = event.rate, let depth = event.depth else { break }
-            let stamp = Stamp(at: event.at, rate: rate, depth: depth)
+        case .queued, .queuedLossy:
+            let format = event.kind == .queued
+                ? event.rate.flatMap { rate in event.depth.map { Stamp(at: event.at, rate: rate, depth: $0) } }
+                : nil
+            guard event.kind == .queuedLossy || format != nil else { break }
+            let stamp = Buffering(at: event.at, format: format)
             var queueings = lifecycles[index].queueings
             guard !queueings.contains(stamp) else { break }
             queueings.insert(stamp, at: queueings.firstIndex { $0.at > stamp.at } ?? queueings.count)

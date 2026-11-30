@@ -29,10 +29,14 @@ struct DecoderLifecycleTests {
         + "[0x7ba4dfe400|P/ZA]: <0x7bb728aa00|I/BPP.01>: [AudioFormat qlac is  decodable] [AudioChannels 2] "
         + "[Spatialization Eligible yes] [Client permits multi: no, stereo: no] [Spatialization no] "
         + "[StereoSpatialization no] [Rendition Lossless] [SampleRate 44100] [BitDepth 16] [Immersive rendering no]"
-    private static let queuedRecord = "<<<< FigStreamPlayer >>>> fpfsi_logHighestEligibleAlternate: [QE Critical]"
-        + "[0x7ba4dfe400|P/ZA]: <0x7bb5e55c00|I/DSN.01>: Highest peak bitrate Alternate\n<FigAlternate( 1):"
-        + "[0x7bb66e2f80] [Peak/Avg 1014500/915939] [AudioOnly] [AudioGroup audio-alac-stereo-96000-24] [alac] "
-        + "[StableID 1qog90n7l]>"
+    private static let queuedRecord = "<<<< FigStreamPlayer >>>> fpfs_ReportCriticalThroughFigLog: "
+        + "fpfs_ReportVariantSwitchStart: [0x7ba4dfe400]: <0x7bb5e55c00> I/DSN.01: (2172): starting switch up from "
+        + "[<FigAlternate( 0):[0x0] [Pathway (null)] [Score 0.000]>] to [<FigAlternate( 1):[0x7bb66e2f80] "
+        + "[Peak/Avg 1014500/915939] [AudioOnly] [AudioGroup audio-alac-stereo-96000-24] [alac] [StableID 1qog90n7l]>]"
+    // The neighbouring record. Music logs its variant as a private field, shown here as a Mac without a
+    // log-privacy profile writes it.
+    private static let highestRecord = "<<<< FigStreamPlayer >>>> fpfsi_logHighestEligibleAlternate: [QE Critical]"
+        + "[0x7ba4dfe400|P/ZA]: <0x7bb5e55c00|I/DSN.01>: Highest peak bitrate Alternate\n<private> "
 
     @Test func parsesTheThreeRecognizedRecords() {
         let start = MusicDecoderEventParser.event(message: Self.startRecord, at: Self.base)
@@ -74,13 +78,46 @@ struct DecoderLifecycleTests {
             Self.reportRecord.replacingOccurrences(of: "[SampleRate 44100]", with: "[SampleRate nope]"),
             Self.reportRecord.replacingOccurrences(of: "[SampleRate 44100]", with: "[SampleRate 999999]"),
             Self.queuedRecord.replacingOccurrences(of: "audio-alac-stereo-96000-24", with: "audio-alac-stereo-96000-12"),
-            Self.queuedRecord.replacingOccurrences(of: "audio-alac-stereo-96000-24", with: "audio-stereo-256"),
+            Self.startRecord.replacingOccurrences(of: "audio-alac-stereo-44100-16", with: "audio-alac-stereo-44100-12"),
+            Self.queuedRecord.replacingOccurrences(of: "<0x7bb5e55c00> I/DSN.01: ", with: ""),
+            Self.queuedRecord.replacingOccurrences(of: "] to [", with: "] and ["),
+            // The private-field record is not read, with or without its variant.
+            Self.highestRecord,
+            Self.highestRecord.replacingOccurrences(
+                of: "<private>", with: "<FigAlternate( 1):[0x7bb66e2f80] [AudioGroup audio-alac-stereo-96000-24] [alac]>"
+            ),
             "AudioGroup audio-alac-stereo-96000-24]",
             Self.startRecord + String(repeating: "x", count: MusicDecoderEventParser.maximumMessageLength)
         ]
         for message in ignored {
             #expect(MusicDecoderEventParser.event(message: message, at: Self.base) == nil)
         }
+    }
+
+    @Test func selectionRecordNamesTheItemAndTheVariantSwitchedTo() {
+        // A change of rendition names both variants; the one after "to" is the one selected.
+        let stepUp = Self.queuedRecord.replacingOccurrences(
+            of: "from [<FigAlternate( 0):[0x0] [Pathway (null)] [Score 0.000]>]",
+            with: "from [<FigAlternate( 2):[0x7bb4c9d400] [Peak/Avg 1696170/1657808] [AudioOnly] "
+                + "[AudioGroup audio-alac-stereo-48000-24] [alac] [StableID abc]>]"
+        ).replacingOccurrences(of: "audio-alac-stereo-96000-24] [alac] [StableID 1qog90n7l]", with: "audio-alac-stereo-192000-24] [alac] [StableID def]")
+        let event = MusicDecoderEventParser.event(message: stepUp, at: Self.base)
+        #expect(event == MusicDecoderEvent(
+            kind: .queued, lifecycle: "<0x7bb5e55c00|I/DSN.01>", at: Self.base, rate: 192_000, depth: 24
+        ))
+        // Falling back to a lossy variant is a selection too, with no format.
+        let lossy = Self.queuedRecord.replacingOccurrences(
+            of: "[AudioGroup audio-alac-stereo-96000-24] [alac]", with: "[AudioGroup audio-stereo-256] [mp4a.40.2]"
+        )
+        #expect(MusicDecoderEventParser.event(message: lossy, at: Self.base)
+            == MusicDecoderEvent(kind: .queuedLossy, lifecycle: "<0x7bb5e55c00|I/DSN.01>", at: Self.base))
+        // The tag it builds is the one the buffering and report records carry for the same item.
+        #expect(MusicDecoderEventParser.event(message: Self.reportRecord.replacingOccurrences(
+            of: "<0x7bb728aa00|I/BPP.01>", with: "<0x7bb5e55c00|I/DSN.01>"
+        ), at: Self.base)?.lifecycle == event?.lifecycle)
+        // Nothing this parser reads is a private field: the predicate does not ask for the record that has one.
+        #expect(!MusicDecoderEventParser.predicate.contains("fpfsi_logHighestEligibleAlternate"))
+        #expect(MusicDecoderEventParser.predicate.contains("fpfs_ReportVariantSwitchStart"))
     }
 
     @Test func parsesStreamLinesAndShowArraysWithTheSameTimestamps() throws {
@@ -234,6 +271,10 @@ struct DecoderLifecycleTests {
         // The queued variant is the best on offer, not always the one played: a mismatch is not a confirmation.
         #expect(corroborated([Self.queued(tag, 0, 192_000, 24), Self.reported(tag, 495, 48_000, 24)]) == false)
         #expect(corroborated([Self.queued(tag, 0, 44_100, 16), Self.reported(tag, 495, 44_100, nil)]) == false)
+        // A lossy selection corroborates a lossy report, and contradicts a lossless one.
+        let lossySelection = MusicDecoderEvent(kind: .queuedLossy, lifecycle: tag, at: Self.at(10))
+        #expect(corroborated([lossySelection, Self.reported(tag, 495, 44_100, nil)]) == true)
+        #expect(corroborated([Self.queued(tag, 0, 44_100, 16), lossySelection, Self.reported(tag, 495, 44_100, 16)]) == false)
         // A buffering record, when there is one, decides, whatever was logged at queueing.
         #expect(corroborated([
             Self.queued(tag, 0, 192_000, 24), Self.prebuffered(tag, 480, 48_000, 24), Self.reported(tag, 495, 48_000, 24)

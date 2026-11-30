@@ -15,6 +15,15 @@
 
 RateCue is a macOS menu bar app and command-line toolkit for Apple Music listeners with an external DAC. It shows the sample rate and bit depth of the track that is playing, says how it knows, shows the format of the track that comes next, and can set the DAC to match.
 
+### Get the preview
+
+1. Download `RateCue-0.2.0.zip` from the [0.2.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.2.0) and unzip it.
+2. Move **RateCue** to your Applications folder and open it.
+3. macOS will refuse the first launch, because this preview is not notarized by Apple. Open **System Settings → Privacy & Security**, scroll to the message about RateCue, and click **Open Anyway**. This is needed once.
+4. Start Music, click RateCue in the menu bar, and turn on **Monitor Apple Music**. Allow the Automation prompt.
+
+That is all for seeing what is playing. Having the DAC follow the music is optional and off until you turn it on: choose your DAC under **Select Output Device**, then enable **MIDI Setup Switcher** in the same menu. Requires macOS 15 or later.
+
 ### At a glance
 
 - **The format in plain words.** `96 kHz / 24-bit` in the menu bar: green when Music's own decoder confirms it, amber with `≈` when it is an estimate.
@@ -53,7 +62,7 @@ writes to the unified log for each queue item, through one long-running
 
 | Record | When Music writes it | What RateCue takes from it |
 | --- | --- | --- |
-| Highest eligible variant | About a second after the previous track starts | The best lossless format the next item could play (**Up Next**, "queued") |
+| Variant selection | About a second after the previous track starts | The lossless format Music selected for the next item (**Up Next**, "queued") |
 | Buffering start | Typically 11–24 seconds before a natural track change; at the boundary for a skip | The variant Music actually chose (**Up Next**, "buffered") |
 | Decoder report | At the audible boundary, and again on resume, restart or a change of rendition | The rendered rate and bit depth: the amber depth estimate |
 
@@ -73,7 +82,7 @@ on all 326 tracks where both had one, supplied evidence for 65 tracks that
 build left unknown for their whole length, and withheld 5 tracks that Music
 had actually played as lossy but were shown as 16-bit. For 2 tracks the
 capture did not contain the decoder report. The buffered variant matched the
-first decoder report for all 314 items that had one and went on to play. In a 15-minute live
+first decoder report for all 346 items that had one and went on to play. In a 15-minute live
 capture the stream delivered each record within 12 ms of its log timestamp;
 the previous build published depth a median 0.94 s after the boundary. Those
 are measurements on one Mac, one DAC and one listener's catalog, not a
@@ -89,6 +98,8 @@ device write began in the second after the report.
 
 The stream child used 3.4 s of CPU and about 2 MB of memory over that
 15-minute capture; the cost it adds to the system log daemon was not measured.
+**No log-privacy profile is needed.** Some tools ask you to install a configuration profile that stops macOS writing `<private>` in place of certain log fields, because they match tracks by title and Music logs the title as a private field. RateCue reads only fields Music logs as public: the item tag, the sample rate and bit depth in the decoder report, and the variant in the buffering and selection records. It does not use titles at all. This is established from the records' format strings and from the same records quoted from devices without such a profile. It has not been tested on a Mac without one, because the development Mac has had one installed throughout.
+
 When the stream is unavailable, or for a track that began before the stream
 did, RateCue falls back to bounded `log show` reads around the estimated
 start, as before. With the stream live it no longer runs a log query for each
@@ -106,7 +117,7 @@ or switching path.
 
 ## Build and run
 
-There is no downloadable installer yet: RateCue is built from source. `sh Packaging/package-release.sh` produces a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/` for moving a build to another Mac.
+Most people should [get the preview](#get-the-preview). To build it yourself: `sh Packaging/package-release.sh` produces a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/`, which is how the release download is made.
 
 Requires macOS 15 or later, Xcode 16 or later with its command-line tools selected, and Swift 6 or later. Music is needed for live playback tests, not the automated test suite. A DAC is optional for monitoring and required only for relevant hardware trials.
 
@@ -157,6 +168,11 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, and automatic-panel status from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
 | `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
 | `developer control <collector|agent> <start|stop|restart>` | Start, stop or restart an already-installed user StreamWatch LaunchAgent. Requires Developer Mode. |
+| `developer model list` | List the models saved for the StreamWatch agent, where each one runs, and which is in use. Never prints a key. |
+| `developer model add --name <name> --url <endpoint> --model <id>` | Save a model. `--key-stdin` reads an API key from standard input; `--disable-thinking on`, `--cycle-pause <seconds>`; `--allow-internet` is required for a hosted endpoint. |
+| `developer model use <name>` | Point the agent at a saved model and restart it if it is running. `--allow-internet` is required for a hosted endpoint. |
+| `developer model models <name>` | List the models that endpoint offers. |
+| `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
 | `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report and the buffered or queued next format. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
 | `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
@@ -255,6 +271,76 @@ StreamWatch collector and agent LaunchAgents, configured model, endpoint
 health, report/database age and aggregate observation/cycle/finding counts.
 The panel can start, stop or restart either LaunchAgent and open or copy the
 current report/status.
+
+#### Choosing the agent's model
+
+**Developer Mode → Agent Model** lists the models the StreamWatch agent can
+use, with the one in use checked. Select another and RateCue rewrites the
+model settings in `~/streamwatch/agent.env`, restarts the agent if it was
+running, and asks the new endpoint whether it offers that model. The settings
+the agent had when you first open the menu are saved as the first entry, so
+switching away from them loses nothing.
+
+**Add Model…** takes any server that speaks the OpenAI chat-completions
+protocol. Starting points are included for Ollama, LM Studio and a llama.cpp
+server on this Mac, and for Claude, OpenAI and OpenRouter. **List Models**
+asks the endpoint what it serves, so you can pick a model instead of typing
+its name.
+
+```sh
+# A local server: nothing to confirm, no key.
+"$ratecue" developer model add --name "Ollama" \
+  --url http://127.0.0.1:11434/v1 --model qwen3:14b
+"$ratecue" developer model use "Ollama"
+
+# A hosted model: the key is read from standard input, never from an argument.
+pbpaste | "$ratecue" developer model add --name "Claude" \
+  --url https://api.anthropic.com/v1 --model claude-opus-5-5 \
+  --key-stdin --allow-internet
+"$ratecue" developer model use "Claude" --allow-internet
+
+# Claude with your Anthropic CLI login in place of a key (run 'ant auth login' first).
+"$ratecue" developer model add --name "Claude Haiku" \
+  --url https://api.anthropic.com/v1 --model claude-haiku-5-5 \
+  --anthropic-login --allow-internet
+```
+
+A model on this Mac or your local network keeps everything the agent reads at
+home. A hosted model does not, so RateCue treats it differently:
+
+- **You confirm it each time**, in the menu or with `--allow-internet`, after
+  being told what is sent and what it can cost.
+- **Less is sent.** The agent's working context goes to the provider: playback
+  times and formats, audio device details, RateCue source code and the web
+  pages it reads. Titles, artists, albums and track identifiers are withheld
+  as always. For a hosted model the agent also keeps only the playback and
+  audio parts of Music's log and drops the rest, which on a Mac with a
+  log-privacy profile holds account identifiers and addresses. RateCue refuses
+  to select a hosted model if the installed agent is too old to do that.
+- **Spending is bounded by the pause between research cycles.** A hosted model
+  starts at 15 minutes, which is at most 96 cycles a day; with the agent's
+  default limits one cycle is at most about 170,000 input and 57,000 output
+  tokens. Lengthen the pause to spend less, or stop the agent.
+- **The key is kept in your login Keychain**, and is written into
+  `agent.env`, which only you can read, while that model is in use. Switching
+  back to a local model takes it out of the file. Keys are never shown in
+  status output, the diagnostics or the automation interface.
+- **Or no key at all, for Claude.** With **Sign in with my Anthropic CLI login**
+  (`--anthropic-login`), the agent asks the Anthropic CLI for a short-lived
+  token each time it needs one and nothing secret is written to `agent.env`.
+  The login is the one `ant auth login` creates. It expires eventually; the
+  agent then stops and says so until you log in again. Anthropic intends that
+  login for development on your own Mac, which is what this is.
+- **The endpoint is checked only when you ask.** The status line for a local
+  model refreshes by itself; a hosted one is asked on **Check Model Endpoint**
+  and when you select it.
+- An endpoint on the internet must use `https`.
+
+The OpenAI and OpenRouter starting points are addresses and have not been run
+here with a real key. Claude has been reached with an Anthropic login as far
+as its billing check. The agent adapts when an endpoint rejects a
+request option it does not support, and stops instead of retrying when a key
+is refused.
 
 RateCue does not install StreamWatch, start or load a model, download weights,
 or alter LLM/GPU settings. It controls only existing user LaunchAgents and does

@@ -44,6 +44,17 @@ public enum DamonCLI {
       developer status                             Read StreamWatch collector, agent and model status.
       developer control <collector|agent> <start|stop|restart>
                                                     Control one user LaunchAgent after Developer Mode is on.
+      developer model list                         List the models saved for the StreamWatch agent.
+      developer model add --name <name> --url <endpoint> --model <id> [options]
+        --key-stdin                                Read the API key from standard input, never from an argument.
+        --anthropic-login                          Sign in with the Anthropic CLI's login ('ant auth login'); no key is stored.
+        --disable-thinking <on|off>                For local servers that accept that chat-template option.
+        --cycle-pause <seconds>                    Rest between research cycles; the spending throttle.
+        --allow-internet                           Required for an endpoint outside this Mac and network.
+      developer model use <name> [--allow-internet]
+                                                    Point the agent at a saved model and restart it.
+      developer model models <name>                List the models that endpoint offers.
+      developer model remove <name>                Delete a saved model and its key.
       log-format                                   Read current Music format events from unified logs.
       decoder-status [--last <seconds>]            Read Music's decoder lifecycles from unified logs: what is
                                                     rendering and what is buffered or queued next.
@@ -317,7 +328,7 @@ public enum DamonCLI {
                 data.append(10)
                 FileHandle.standardOutput.write(data)
             case "developer":
-                let usage = "Use developer status | control <collector|agent> <start|stop|restart>."
+                let usage = "Use developer status | control <collector|agent> <start|stop|restart> | model <list|add|use|models|remove>."
                 let settings = try store.read()
                 guard settings.developerMode else {
                     throw CommandError(
@@ -326,6 +337,9 @@ public enum DamonCLI {
                     )
                 }
                 let developer = StreamWatchDeveloper()
+                if args.dropFirst().first == "model" {
+                    return try modelCommand(Array(args.dropFirst(2)), developer: developer, models: StreamWatchModels())
+                }
                 switch (args.dropFirst().first, args.count) {
                 case ("status", 2):
                     try printJSON(developer.snapshot(checkLLM: true))
@@ -480,6 +494,114 @@ public enum DamonCLI {
             }
             Thread.sleep(forTimeInterval: min(0.2, remaining))
         } while true
+    }
+
+    private struct ModelListing: Encodable {
+        let name: String
+        let model: String
+        let host: String?
+        let location: String
+        let hasKey: Bool
+        let credential: String
+        let active: Bool
+        let disableThinking: Bool
+        let cyclePauseSeconds: Int
+    }
+
+    /// The saved models of the StreamWatch agent. An API key arrives on standard input, so that it is
+    /// never an argument another process can read.
+    static func modelCommand(
+        _ args: [String], developer: StreamWatchDeveloper, models: StreamWatchModels,
+        readKey: () -> String? = { readLine(strippingNewline: true) }
+    ) throws -> Int32 {
+        let usage = "Use developer model list | add ... | use <name> | models <name> | remove <name>."
+        try models.adoptCurrentConfiguration()
+        func profile(_ name: String) throws -> ModelProfile {
+            guard let found = models.profile(named: name) else {
+                throw CommandError("No saved model is named '\(name)'. Run 'developer model list'.", exitCode: 1)
+            }
+            return found
+        }
+        func requireConsent(_ profile: ModelProfile, _ options: [String: String]) throws {
+            guard profile.reach != .internet || options["--allow-internet"] != nil else {
+                throw CommandError(
+                    profile.hostedNotice(agentVerified: models.agentSupport() == .supported)
+                        + "\n\nPass --allow-internet to accept that.", exitCode: 1
+                )
+            }
+        }
+        switch args.first {
+        case "list" where args.count == 1:
+            let state = models.state()
+            try printJSON(state.profiles.map {
+                ModelListing(
+                    name: $0.name, model: $0.model, host: $0.host, location: $0.reach.rawValue,
+                    hasKey: state.keyed.contains($0.id),
+                    credential: $0.usesAnthropicLogin ? "anthropicLogin" : state.keyed.contains($0.id) ? "key" : "none",
+                    active: $0.id == state.activeID,
+                    disableThinking: $0.disableThinking, cyclePauseSeconds: $0.cyclePauseSeconds
+                )
+            })
+        case "add":
+            let options = try parseOptions(
+                Array(args.dropFirst()),
+                allowed: ["--name", "--url", "--model", "--disable-thinking", "--cycle-pause"],
+                flags: ["--key-stdin", "--allow-internet", "--anthropic-login"]
+            )
+            if options["--anthropic-login"] != nil, options["--key-stdin"] != nil {
+                throw CommandError("Pass --anthropic-login or --key-stdin, not both.")
+            }
+            guard let name = options["--name"], let url = options["--url"], let model = options["--model"] else {
+                throw CommandError("Pass --name, --url and --model.")
+            }
+            if let value = options["--disable-thinking"], value != "on", value != "off" {
+                throw CommandError("--disable-thinking expects 'on' or 'off'.")
+            }
+            let pause = try options["--cycle-pause"].map { _ in try positiveInteger(options, "--cycle-pause") }
+            let new = ModelProfile(
+                name: name, baseURL: url, model: model,
+                disableThinking: options["--disable-thinking"] == "on", cyclePauseSeconds: pause,
+                anthropicLogin: options["--anthropic-login"] != nil
+            )
+            do { try new.validate() } catch { throw CommandError(error.localizedDescription) }
+            try requireConsent(new, options)
+            var key = StreamWatchModels.KeyChange.keep
+            if options["--key-stdin"] != nil {
+                let line = readKey()?.trimmingCharacters(in: .whitespaces) ?? ""
+                guard !line.isEmpty else { throw CommandError("No API key arrived on standard input.") }
+                key = .set(line)
+            }
+            do { try models.save(new, key: key) } catch { throw CommandError(error.localizedDescription, exitCode: 1) }
+            print("Saved \(new.name). Run 'developer model use \"\(new.name)\"' to point the agent at it.")
+        case "use":
+            let options = try parseOptions(Array(args.dropFirst(2)), allowed: [], flags: ["--allow-internet"])
+            guard args.count >= 2 else { throw CommandError(usage) }
+            let selected = try profile(args[1])
+            try requireConsent(selected, options)
+            do { try models.activate(id: selected.id) } catch {
+                throw CommandError(error.localizedDescription, exitCode: 1)
+            }
+            // The agent reads its settings when it starts. One that was stopped stays stopped.
+            let snapshot = developer.snapshot(checkLLM: false)
+            if !snapshot.agent.running {
+                FileHandle.standardError.write(Data("The agent is not running; it will use \(selected.name) when started.\n".utf8))
+            }
+            try printJSON(snapshot.agent.running
+                ? developer.control(service: .agent, command: .restart) : snapshot)
+        case "models" where args.count == 2:
+            switch models.models(for: try profile(args[1])) {
+            case let .success(ids): try printJSON(ids)
+            case let .failure(failure): throw CommandError(failure.message, exitCode: 1)
+            }
+        case "remove" where args.count == 2:
+            do { try models.remove(id: try profile(args[1]).id) } catch let error as StreamWatchModels.Failure {
+                throw CommandError(error.message, exitCode: 1)
+            }
+            print("Removed \(args[1]).")
+        default:
+            throw CommandError(usage)
+        }
+        return 0
     }
 
     private static func expectedDevice(_ selector: String?, settings: DamonSettings) throws -> String {

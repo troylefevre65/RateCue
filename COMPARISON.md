@@ -78,6 +78,8 @@ One optional feature goes further and is off by default: an experimental reader 
 
 It uses no private frameworks. LosslessSwitcher, SyncHz and Hertzwise use MediaRemote, which Apple does not publish, for track changes.
 
+It needs no log-privacy profile. LosslessSwitcher's 3.0 beta asks for one, because it matches tracks by title and Music logs the title as a private field. RateCue reads only fields Music logs as public, and does not use titles.
+
 ### It is careful about writing to your DAC
 
 Switching is off by default. When it is on, RateCue writes only when Music is confirmed playing to the selected device, that device is a wired external one, no other app is playing to it, and the evidence is fresh. It then reads the device back and checks that playback continued. Evidence that arrives late changes nothing. Whatever it did, it says so in a log you can read.

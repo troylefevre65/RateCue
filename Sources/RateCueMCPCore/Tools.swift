@@ -50,10 +50,17 @@ public enum MCPToolset {
         ) { _, cancelled in try SnapshotOutput.make(reader(cancelled)) }
     }
 
-    private static func developerObject(_ developer: StreamWatchDeveloper, checkLLM: Bool) throws -> [String: Any] {
-        let data = try JSONEncoder().encode(developer.snapshot(checkLLM: checkLLM))
-        guard let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    static func developerObject(
+        _ developer: StreamWatchDeveloper, check: StreamWatchDeveloper.ModelCheck
+    ) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(developer.snapshot(check: check))
+        guard var value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AppExchange.Failure.invalidResponse
+        }
+        // Where the model is, as a category. The endpoint's host name is an identifier and stays out.
+        if var llm = value["llm"] as? [String: Any] {
+            llm.removeValue(forKey: "host")
+            value["llm"] = llm
         }
         return value
     }
@@ -74,7 +81,9 @@ public enum MCPToolset {
             "agent": service,
             "llm": object([
                 "configured": boolean, "reachable": boolean,
-                "model": ["type": ["string", "null"]], "modelAvailable": boolean
+                "model": ["type": ["string", "null"]], "modelAvailable": boolean,
+                "location": ["type": ["string", "null"], "enum": ["thisMac", "localNetwork", "internet", NSNull()]],
+                "checked": boolean, "keyRefused": boolean
             ]),
             "reportAvailable": boolean,
             "reportAgeSeconds": integer,
@@ -115,7 +124,8 @@ public enum MCPToolset {
                 timeout: 6
             ) { _, _ in
                 guard try settings.read().developerMode else { throw AppExchange.Failure.failed }
-                return try developerObject(developer, checkLLM: true)
+                // A hosted endpoint is asked only when a person asks, never because a tool was called.
+                return try developerObject(developer, check: .localOnly)
             },
             MCPTool(
                 name: "ratecue_get_qualification_snapshot",
@@ -202,7 +212,7 @@ public enum MCPToolset {
                     throw AppExchange.Failure.failed
                 }
                 _ = try developer.control(service: service, command: command)
-                return try developerObject(developer, checkLLM: false)
+                return try developerObject(developer, check: .skip)
             },
             MCPTool(
                 name: "ratecue_restart_first_track_capture",
