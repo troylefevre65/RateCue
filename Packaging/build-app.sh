@@ -7,8 +7,9 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-swift build --configuration release
-bin_dir="$(swift build --configuration release --show-bin-path)"
+# One build for both kinds of Mac: Apple silicon and Intel.
+swift build --configuration release --arch arm64 --arch x86_64
+bin_dir="$(swift build --configuration release --arch arm64 --arch x86_64 --show-bin-path)"
 dist_dir=${RATECUE_BUILD_DIR:-dist}
 mkdir -p "$dist_dir"
 final_app="$dist_dir/RateCue.app"
@@ -33,6 +34,13 @@ cp Branding/RateCue-Icon-1024.png "$iconset/icon_512x512@2x.png"
 /usr/bin/iconutil -c icns "$iconset" -o "$app/Contents/Resources/RateCue.icns"
 cp -p "$bin_dir/RateCue" "$app/Contents/MacOS/RateCue"
 cp -p "$bin_dir/RateCueMCP" "$app/Contents/MacOS/RateCueMCP"
+for binary in RateCue RateCueMCP; do
+    archs=$(/usr/bin/lipo -archs "$app/Contents/MacOS/$binary")
+    case "$archs" in
+        *arm64*x86_64*|*x86_64*arm64*) ;;
+        *) printf '%s was built for "%s"; expected arm64 and x86_64.\n' "$binary" "$archs" >&2; exit 1 ;;
+    esac
+done
 rm -f "$app/Contents/MacOS/Damon"
 sign_identity=${DAMON_SIGN_IDENTITY:-RateCue Local Development}
 if security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$sign_identity\"" > /dev/null; then
