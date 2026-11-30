@@ -66,7 +66,7 @@ writes to the unified log for each queue item, through one long-running
 | --- | --- | --- |
 | Variant selection | About a second after the previous track starts | The lossless format Music selected for the next item (**Up Next**, "queued") |
 | Buffering start | Typically 11–24 seconds before a natural track change; at the boundary for a skip | The variant Music actually chose (**Up Next**, "buffered") |
-| Decoder report | At the audible boundary, and again on resume, restart or a change of rendition | The rendered rate and bit depth: the amber depth estimate |
+| Decoder report | At the audible boundary, and again on resume, restart or a change of rendition | The rendered rate and bit depth. Shown in green once it agrees with the variant above and with Music's track rate |
 
 A decoder report belongs to the track Music's scripting interface shows when
 the item's first report coincides with that track's estimated start, or when
@@ -372,11 +372,11 @@ unchanged; otherwise the widest available. The stream keeps its channel count
 and mixing mode. A device with no or several output streams, or a stream that
 cannot be written, stays rate-only, as does evidence without a depth.
 **Advanced Diagnostics** shows the device's current format and the depths it
-offers. One such write has been observed on hardware: on November 29, 2026 a
-Schiit Eitr 2 went from 44.1 kHz / 16-bit to 96 kHz / 24-bit at a natural
-track change, confirmed by RateCue's readback and continuity check and by a
-separate read of the device afterwards. A change of depth at an unchanged rate
-has not been observed on hardware yet.
+offers. Such writes have been observed on hardware: on November 29, 2026 a
+Schiit Eitr 2 went from 44.1 kHz / 16-bit to 96 kHz / 24-bit and back at
+natural track changes, and several times between 16-bit and 24-bit at an
+unchanged 44.1 kHz. Each was confirmed by RateCue's readback and continuity
+check, and the first of each kind by a separate read of the device afterwards.
 
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
