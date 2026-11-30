@@ -30,7 +30,7 @@ private final class StreamWatchTestRunner: @unchecked Sendable {
         if arguments.first == "/usr/bin/curl" {
             return .init(
                 status: 0,
-                stdout: #"{"data":[{"id":"streamwatch-test-model"}]}"#,
+                stdout: #"{"data":[{"id":"streamwatch-test-model"}]}"# + "\n200",
                 stderr: ""
             )
         }

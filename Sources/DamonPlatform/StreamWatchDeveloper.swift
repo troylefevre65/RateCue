@@ -45,6 +45,20 @@ public struct StreamWatchDeveloper: Sendable {
         public let reachable: Bool
         public let model: String?
         public let modelAvailable: Bool
+        /// Where the endpoint is. A hosted one receives what the agent sends and bills for it.
+        public let location: ModelReach?
+        public let host: String?
+        /// False when the endpoint was not asked this time.
+        public let checked: Bool
+        public let keyRefused: Bool
+    }
+
+    /// When a status read may ask the model endpoint what it serves.
+    public enum ModelCheck: Sendable {
+        case skip
+        /// Asks an endpoint on this Mac or the local network; a hosted one is asked only on request.
+        case localOnly
+        case full
     }
 
     public struct Snapshot: Codable, Equatable, Sendable {
@@ -69,15 +83,18 @@ public struct StreamWatchDeveloper: Sendable {
     private let homeDirectory: URL
     private let userID: uid_t
     private let runner: Runner
+    private let anthropicCLI: String?
 
     public init(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         userID: uid_t = getuid(),
-        runner: @escaping Runner = StreamWatchDeveloper.run
+        runner: @escaping Runner = StreamWatchDeveloper.run,
+        anthropicCLI: String? = StreamWatchModels.findAnthropicCLI()
     ) {
         self.homeDirectory = homeDirectory
         self.userID = userID
         self.runner = runner
+        self.anthropicCLI = anthropicCLI
     }
 
     public var reportURL: URL {
@@ -89,6 +106,11 @@ public struct StreamWatchDeveloper: Sendable {
     }
 
     public func snapshot(checkLLM: Bool = false) -> Snapshot {
+        snapshot(check: checkLLM ? .full : .skip)
+    }
+
+    /// `previous` is the last answer an endpoint gave; it is reported again when the endpoint is not asked.
+    public func snapshot(check: ModelCheck, carrying previous: LLMSnapshot? = nil) -> Snapshot {
         let environment = Self.environment(at: homeDirectory.appendingPathComponent("streamwatch/agent.env"))
         let collectorDB = environment["STREAMWATCH_DB"].map { URL(fileURLWithPath: $0) }
             ?? homeDirectory.appendingPathComponent("streamwatch/streamwatch.db")
@@ -104,7 +126,7 @@ public struct StreamWatchDeveloper: Sendable {
         return Snapshot(
             collector: serviceSnapshot(.collector),
             agent: serviceSnapshot(.agent),
-            llm: llmSnapshot(environment, check: checkLLM),
+            llm: llmSnapshot(environment, check: check, previous: previous),
             reportAvailable: FileManager.default.isReadableFile(atPath: report.path),
             reportAgeSeconds: ageSeconds(for: report),
             collectorDatabaseAvailable: FileManager.default.isReadableFile(atPath: collectorDB.path),
@@ -169,13 +191,42 @@ public struct StreamWatchDeveloper: Sendable {
         process.standardError = error
         do {
             try process.run()
-            process.waitUntilExit()
         } catch {
             return .init(status: 1, stdout: "", stderr: error.localizedDescription)
         }
-        let stdout = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let stderr = String(data: error.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return .init(status: process.terminationStatus, stdout: stdout, stderr: stderr)
+        // Both pipes are drained before waiting. A command that writes more than a pipe holds, such as a
+        // long model list, would otherwise block on the full pipe and never exit.
+        let errorHandle = error.fileHandleForReading
+        let errorData = PipeData()
+        let drained = DispatchGroup()
+        DispatchQueue.global(qos: .utility).async(group: drained) {
+            errorData.set(errorHandle.readDataToEndOfFile())
+        }
+        let outputData = output.fileHandleForReading.readDataToEndOfFile()
+        drained.wait()
+        process.waitUntilExit()
+        return .init(
+            status: process.terminationStatus,
+            stdout: String(data: outputData, encoding: .utf8) ?? "",
+            stderr: String(data: errorData.value, encoding: .utf8) ?? ""
+        )
+    }
+
+    private final class PipeData: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+
+        var value: Data {
+            lock.lock()
+            defer { lock.unlock() }
+            return data
+        }
+
+        func set(_ new: Data) {
+            lock.lock()
+            data = new
+            lock.unlock()
+        }
     }
 
     private func serviceSnapshot(_ service: Service) -> ServiceSnapshot {
@@ -198,28 +249,37 @@ public struct StreamWatchDeveloper: Sendable {
         )
     }
 
-    private func llmSnapshot(_ environment: [String: String], check: Bool) -> LLMSnapshot {
+    private func llmSnapshot(
+        _ environment: [String: String], check: ModelCheck, previous: LLMSnapshot?
+    ) -> LLMSnapshot {
         let model = environment["LLM_MODEL"].flatMap { $0.isEmpty ? nil : $0 }
         let base = environment["LLM_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 }
-        guard check, let base, let url = URL(string: base)?.appendingPathComponent("models") else {
-            return LLMSnapshot(configured: model != nil && base != nil, reachable: false,
-                               model: model, modelAvailable: false)
+        let location = base.map(ModelProfile.reach(ofBaseURL:))
+        let host = base.flatMap { URLComponents(string: $0)?.host }
+        func result(reachable: Bool, available: Bool, checked: Bool, refused: Bool = false) -> LLMSnapshot {
+            LLMSnapshot(
+                configured: model != nil && base != nil, reachable: reachable, model: model,
+                modelAvailable: available, location: location, host: host, checked: checked, keyRefused: refused
+            )
         }
-        let result = runner([
-            "/usr/bin/curl", "--silent", "--show-error", "--fail", "--max-time", "3",
-            url.absoluteString
-        ])
-        guard result.status == 0,
-              let data = result.stdout.data(using: .utf8),
-              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rows = body["data"] as? [[String: Any]] else {
-            return LLMSnapshot(configured: true, reachable: false, model: model, modelAvailable: false)
+        let ask = check == .full || (check == .localOnly && location != .internet)
+        guard ask, let base else {
+            if check != .full, let previous, previous.checked, previous.model == model, previous.host == host {
+                return previous
+            }
+            return result(reachable: false, available: false, checked: false)
         }
-        let ids = rows.compactMap { $0["id"] as? String }
-        return LLMSnapshot(
-            configured: true, reachable: true, model: model,
-            modelAvailable: model.map(ids.contains) == true
-        )
+        // A hosted endpoint answers only with its key or login; a local one ignores it.
+        let credential: StreamWatchModels.Credential = environment["LLM_AUTH"] == "anthropic-login"
+            ? .anthropicLogin : .key(environment["LLM_API_KEY"] ?? "")
+        switch StreamWatchModels.listModels(baseURL: base, credential: credential, runner: runner, anthropicCLI: anthropicCLI) {
+        case let .models(ids):
+            return result(reachable: true, available: model.map(ids.contains) == true, checked: true)
+        case .keyRefused:
+            return result(reachable: true, available: false, checked: true, refused: true)
+        case .unreachable:
+            return result(reachable: false, available: false, checked: true)
+        }
     }
 
     private func integerQuery(at database: URL, sql: String) -> Int? {

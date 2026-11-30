@@ -8,19 +8,24 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 - **Confirmed formats, in green.** A streamed track's format is shown as confirmed when Music's decoder report for the track agrees with the variant Music selected for the item and with Music's own track rate. The selected variant is the one chosen at buffering, or the one logged at queueing for the one item in six with no buffering record. A lossy stream shows its rate and `lossy`.
 - **Up Next.** The format Music has buffered, or queued, for the next track, before it starts.
-- **Bit depth for the MIDI Setup Switcher.** With **Match Bit Depth** it writes one of the device's advertised physical formats, setting sample rate and bit depth together. A change of depth at the same rate now triggers a write.
+- **MIDI Setup Switcher** (experimental, off by default). Sets the selected device to a streamed track's format before a short deadline, with readback. With **Match Bit Depth** it writes one of the device's advertised physical formats, setting sample rate and bit depth together, so a change of depth at the same rate triggers a write.
 - **Switch Ahead of Track Change** (off by default). Writes the buffered format at, or up to half a second before, the predicted end of the current track, and restores the previous format if the change does not happen.
 - A live decoder feed: Music's decoder records are followed as they are written, instead of queried after each track change.
+- Developer Mode: status and start/stop controls for an installed StreamWatch collector and agent.
 - `decoder-status`, which reads what Music is rendering and what it has buffered or queued next.
 - `devices` and `--diagnose` report the output stream's bit depth and the depths it offers.
 - `config set --midi-match-bit-depth` and `--midi-switch-ahead`.
 - `menu-status` states the displayed format as numbers (`displayRateHz`, `displayBitDepth`, `displayLossy`, `certaintyLevel`) and adds the feed state, the upcoming format, the device format and the switcher's status.
-- `Packaging/package-release.sh` builds a versioned archive with a SHA-256 checksum.
+- **Agent Model**, in Developer Mode. The StreamWatch agent can be pointed at another model from the menu or with `developer model`: a local server such as Ollama, LM Studio or llama.cpp, or a hosted one such as Claude, OpenAI or OpenRouter. API keys are kept in the Keychain. A hosted model is confirmed each time, with what is sent and what it can cost, and is refused if the installed agent is too old to limit what it sends.
+- For Claude, the agent can sign in with the Anthropic CLI's login in place of a stored key (`--anthropic-login`, or the checkbox in **Add Model…**).
+- `developer status` and the menu say whether the model endpoint is on this Mac, on the local network or hosted, and tell a refused key from an unreachable endpoint. A hosted endpoint is asked only on request.
+- A downloadable build: `RateCue-0.2.0.zip` is attached to the release, with its SHA-256 checksum. `Packaging/package-release.sh` produces both.
 - [How RateCue compares](COMPARISON.md): RateCue beside LosslessSwitcher and nine other projects, by approach, with what each does differently and where the others are ahead.
 - SPDX license identifiers in every source file, and this changelog.
 
 ### Changed
 
+- The queued format is read from Music's variant-selection record, which Music logs as public, instead of the "highest eligible alternate" record, whose variant is a private field. RateCue no longer reads anything that needs a log-privacy profile.
 - Formats read `44.1 kHz / 24-bit` everywhere, in place of `44.1k / 24`.
 - A decoder report is attributed to a track by when it was logged, which is the audible boundary, and no longer by when Music began buffering the item, which is seconds to minutes earlier.
 - The switcher's deadline for a decoder report runs from that report, so a change of rendition inside a track is followed.
@@ -29,6 +34,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- A status check stalled forever when a command it ran wrote more than a pipe holds, which a long model list does.
 - Bit depth disappearing mid-track. A lookup of the Music process that came back empty for a moment was treated as Music quitting.
 - Bit depth staying unknown for a whole track when Music had started buffering it more than 15 seconds early.
 - A lossy stream shown with a neighbouring track's 16-bit depth.
@@ -42,7 +48,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [0.1.0] - 2026-11-27
 
-First development preview: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, the experimental MIDI Setup Switcher for sample rate, first-track diagnostics, StreamWatch Developer Mode, and the experimental MCP adapter.
+First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
-[0.2.0]: https://github.com/troylefevre65/RateCue/compare/270a9da...main
-[0.1.0]: https://github.com/troylefevre65/RateCue/commits/270a9da
+[0.2.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.0
+[0.1.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.1.0

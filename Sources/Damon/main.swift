@@ -89,6 +89,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var developerStatus: StreamWatchDeveloper.Snapshot?
     private var developerStatusTask: Task<Void, Never>?
     private var lastDeveloperRefreshAt = 0.0
+    private let developerModelStore = StreamWatchModels()
+    private var developerModels: StreamWatchModels.State?
+    /// The last answer the agent's model endpoint gave. A hosted endpoint is asked only on request.
+    private var lastModelCheck: StreamWatchDeveloper.LLMSnapshot?
     private var midiSetupSwitchTask: Task<Void, Never>?
     private var midiSetupSwitchToken = 0
     private var midiSetupSwitchIsPredictive = false
@@ -276,7 +280,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard automation, decoderFeed != nil else { return }
         decoderTracker.ingest(events)
         // A report is the audible boundary and a prebuffer arms the next one: look at Music now.
-        if events.contains(where: { $0.kind != .queued }) { audioRefresh.signal() }
+        if events.contains(where: { $0.kind != .queued && $0.kind != .queuedLossy }) { audioRefresh.signal() }
     }
 
     private var decoderFeedDescription: String {
@@ -675,7 +679,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let statusNow = ProcessInfo.processInfo.systemUptime
         if settings.developerMode, statusNow - lastDeveloperRefreshAt >= 5 {
-            refreshDeveloperStatus(checkLLM: true)
+            refreshDeveloperStatus(check: .localOnly)
         }
         updateButton()
     }
@@ -729,6 +733,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 developerStatusTask?.cancel()
                 developerStatusTask = nil
                 developerStatus = nil
+                developerModels = nil
+                lastModelCheck = nil
                 if next.developerMode {
                     lastDeveloperRefreshAt = 0
                 }
@@ -1232,13 +1238,14 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     action: #selector(toggleDeveloperAgent), to: developer
                 )
                 append("Restart Agent", action: #selector(restartDeveloperAgent), to: developer)
-                append("Check Model Endpoint…", action: #selector(checkDeveloperModel), to: developer)
+                append("Agent Model", to: developer).submenu = agentModelMenu()
+                append("Check Model Endpoint", action: #selector(checkDeveloperModel), to: developer)
                 append("Open StreamWatch Report", action: #selector(openDeveloperReport), to: developer)
                 append("Copy Developer Status", action: #selector(copyDeveloperStatus), to: developer)
                 append("Refresh Status", action: #selector(refreshDeveloperStatusNow), to: developer)
             } else {
                 append("Checking StreamWatch services…", to: developer)
-                refreshDeveloperStatus()
+                refreshDeveloperStatus(check: .localOnly)
             }
         } else {
             append("Enable Developer Mode to show and control StreamWatch services.", to: developer)
@@ -1302,11 +1309,150 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func checkDeveloperModel() {
-        refreshDeveloperStatus(checkLLM: true)
+        refreshDeveloperStatus(check: .full)
     }
 
     @objc private func refreshDeveloperStatusNow() {
-        refreshDeveloperStatus(checkLLM: true)
+        refreshDeveloperStatus(check: .full)
+    }
+
+    private func agentModelMenu() -> NSMenu {
+        let models = NSMenu(title: "Agent Model")
+        let state = developerModels
+        let profiles = state?.profiles ?? []
+        if profiles.isEmpty {
+            append(state == nil ? "Reading saved models…" : "No saved models", to: models)
+        }
+        for profile in profiles {
+            let place = profile.reach == .internet ? "hosted, \(profile.host ?? "internet")" : profile.reach.label
+            let title = profile.name == profile.model ? profile.name : "\(profile.name): \(profile.model)"
+            let row = append("\(title) (\(place))", action: #selector(selectDeveloperModel(_:)), to: models)
+            row.representedObject = profile.id
+            row.state = profile.id == state?.activeID ? .on : .off
+        }
+        models.addItem(.separator())
+        append("Add Model…", action: #selector(addDeveloperModel), to: models)
+        guard !profiles.isEmpty else { return models }
+        let edit = NSMenu(title: "Edit Model")
+        let remove = NSMenu(title: "Remove Model")
+        for profile in profiles {
+            append("\(profile.name)…", action: #selector(editDeveloperModel(_:)), to: edit)
+                .representedObject = profile.id
+            // The model in use is removed by selecting another one first.
+            if profile.id != state?.activeID {
+                append("\(profile.name)…", action: #selector(removeDeveloperModel(_:)), to: remove)
+                    .representedObject = profile.id
+            }
+        }
+        append("Edit Model", to: models).submenu = edit
+        if remove.numberOfItems > 0 { append("Remove Model", to: models).submenu = remove }
+        return models
+    }
+
+    private func developerModel(_ sender: NSMenuItem) -> ModelProfile? {
+        guard settings.developerMode, let id = sender.representedObject as? String else { return nil }
+        return developerModels?.profiles.first { $0.id == id }
+    }
+
+    @objc private func selectDeveloperModel(_ sender: NSMenuItem) {
+        guard let profile = developerModel(sender) else { return }
+        guard profile.id != developerModels?.activeID else {
+            refreshDeveloperStatus(check: .full)
+            return
+        }
+        useDeveloperModel(profile)
+    }
+
+    /// Points the agent at a model and restarts it. A hosted model is confirmed first, every time.
+    private func useDeveloperModel(_ profile: ModelProfile) {
+        guard settings.developerMode else { return }
+        if profile.reach == .internet {
+            let prompt = NSAlert()
+            prompt.messageText = "Use a hosted model for the StreamWatch agent?"
+            prompt.informativeText = profile.hostedNotice(
+                agentVerified: developerModelStore.agentSupport() == .supported
+            )
+            prompt.addButton(withTitle: "Use Hosted Model")
+            prompt.addButton(withTitle: "Cancel")
+            NSApp.activate()
+            guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        }
+        Task.detached { [developerController, developerModelStore] in
+            let outcome = Result { () -> (StreamWatchDeveloper.Snapshot, Bool) in
+                try developerModelStore.activate(id: profile.id)
+                // The agent reads its settings when it starts. One that was stopped stays stopped.
+                let running = developerController.snapshot(checkLLM: false).agent.running
+                if running { _ = try developerController.control(service: .agent, command: .restart) }
+                return (developerController.snapshot(check: .full), running)
+            }
+            let models = developerModelStore.state()
+            Task { @MainActor in
+                self.developerModels = models
+                switch outcome {
+                case let .success((snapshot, restarted)):
+                    self.developerStatus = snapshot
+                    self.lastModelCheck = snapshot.llm
+                    self.appendLog(
+                        "StreamWatch agent model: \(self.modelDescription(snapshot.llm))"
+                            + (restarted ? "; agent restarted" : "; the agent is stopped and will use it when started")
+                    )
+                case let .failure(error):
+                    self.alert("Could not switch the agent's model", detail: error.localizedDescription)
+                }
+                self.updateButton()
+            }
+        }
+    }
+
+    @objc private func addDeveloperModel() {
+        presentModelEditor(existing: nil)
+    }
+
+    @objc private func editDeveloperModel(_ sender: NSMenuItem) {
+        guard let profile = developerModel(sender) else { return }
+        presentModelEditor(existing: profile)
+    }
+
+    private func presentModelEditor(existing: ModelProfile?) {
+        guard settings.developerMode else { return }
+        let state = developerModels
+        let editor = ModelEditor(
+            existing: existing,
+            hasSavedKey: existing.map { state?.keyed.contains($0.id) == true } ?? false,
+            isActive: existing != nil && existing?.id == state?.activeID,
+            store: developerModelStore
+        )
+        NSApp.activate()
+        while let outcome = editor.run() {
+            do {
+                try developerModelStore.save(outcome.profile, key: outcome.key)
+            } catch {
+                editor.show(error: error.localizedDescription)
+                continue
+            }
+            developerModels = developerModelStore.state()
+            updateButton()
+            if outcome.use { useDeveloperModel(outcome.profile) }
+            return
+        }
+    }
+
+    @objc private func removeDeveloperModel(_ sender: NSMenuItem) {
+        guard let profile = developerModel(sender) else { return }
+        let prompt = NSAlert()
+        prompt.messageText = "Remove \(profile.name)?"
+        prompt.informativeText = "Its endpoint, model name and any saved API key are deleted from this Mac."
+        prompt.addButton(withTitle: "Remove")
+        prompt.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try developerModelStore.remove(id: profile.id)
+        } catch {
+            alert("Could not remove the model", detail: error.localizedDescription)
+        }
+        developerModels = developerModelStore.state()
+        updateButton()
     }
 
     @objc private func openDeveloperReport() {
@@ -1345,13 +1491,18 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func refreshDeveloperStatus(checkLLM: Bool = false) {
+    private func refreshDeveloperStatus(check: StreamWatchDeveloper.ModelCheck) {
         guard settings.developerMode, developerStatusTask == nil else { return }
         lastDeveloperRefreshAt = ProcessInfo.processInfo.systemUptime
-        developerStatusTask = Task.detached { [developerController] in
-            let snapshot = developerController.snapshot(checkLLM: checkLLM)
+        developerStatusTask = Task.detached { [developerController, developerModelStore, lastModelCheck] in
+            let snapshot = developerController.snapshot(check: check, carrying: lastModelCheck)
+            // The first look saves the agent's present settings as a model, so switching away loses nothing.
+            _ = try? developerModelStore.adoptCurrentConfiguration()
+            let models = developerModelStore.state()
             Task { @MainActor in
                 self.developerStatus = snapshot
+                if snapshot.llm.checked { self.lastModelCheck = snapshot.llm }
+                self.developerModels = models
                 self.developerStatusTask = nil
                 self.updateButton()
             }
@@ -1366,9 +1517,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func modelDescription(_ status: StreamWatchDeveloper.LLMSnapshot) -> String {
         guard let model = status.model, !model.isEmpty else { return "not configured" }
-        if status.reachable && status.modelAvailable { return "\(model), ready" }
-        if status.reachable { return "\(model), different model at endpoint" }
-        return "\(model), endpoint not checked"
+        let name = status.location == .internet ? "\(model) (hosted, \(status.host ?? "internet"))" : model
+        if !status.checked { return "\(name), not checked" }
+        if status.keyRefused { return "\(name), API key refused" }
+        if !status.reachable { return "\(name), endpoint unreachable" }
+        return status.modelAvailable ? "\(name), ready" : "\(name), not in the endpoint's list"
     }
 
     @objc private func toggleAutomaticPanelRead() {
