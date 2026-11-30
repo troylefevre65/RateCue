@@ -24,6 +24,8 @@ RateCue is a macOS menu bar app and command-line toolkit for Apple Music listene
 
 That is all for seeing what is playing. Having the DAC follow the music is optional and off until you turn it on: choose your DAC under **Select Output Device**, then enable **MIDI Setup Switcher** in the same menu. Requires macOS 15 or later.
 
+The [installation guide](INSTALL.md) covers the permissions macOS asks for, updating and uninstalling.
+
 ### At a glance
 
 - **The format in plain words.** `96 kHz / 24-bit` in the menu bar: green when Music's own decoder confirms it, amber with `≈` when it is an estimate.
@@ -584,6 +586,7 @@ The menu's **About RateCue**, **Help**, and **Credits** entries show the install
 
 ## Project guide
 
+- [Installing RateCue](INSTALL.md): download, first launch, permissions, updating and uninstalling.
 - [How RateCue compares](COMPARISON.md): what it does differently from LosslessSwitcher and other rate switchers, and where they are ahead.
 - [Specification](SPECIFICATION.md): observable behavior, confidence model, privacy boundaries, and release criteria.
 - [Development and test plan](PLAN.md): CLI cookbook, lab procedures, measured results, and outstanding qualification gates.
