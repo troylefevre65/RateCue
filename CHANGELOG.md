@@ -2,6 +2,16 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [0.2.1] - 2026-11-29
+
+### Fixed
+
+- The download runs on Intel Macs as well as Apple silicon. The 0.2.0 download was built for Apple silicon only and would not open on an Intel Mac.
+
+### Added
+
+- An [installation guide](INSTALL.md): first launch, permissions, updating and uninstalling.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added
@@ -19,8 +29,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - **Agent Model**, in Developer Mode. The StreamWatch agent can be pointed at another model from the menu or with `developer model`: a local server such as Ollama, LM Studio or llama.cpp, or a hosted one such as Claude, OpenAI or OpenRouter. API keys are kept in the Keychain. A hosted model is confirmed each time, with what is sent and what it can cost, and is refused if the installed agent is too old to limit what it sends.
 - For Claude, the agent can sign in with the Anthropic CLI's login in place of a stored key (`--anthropic-login`, or the checkbox in **Add Model…**).
 - `developer status` and the menu say whether the model endpoint is on this Mac, on the local network or hosted, and tell a refused key from an unreachable endpoint. A hosted endpoint is asked only on request.
-- An [installation guide](INSTALL.md): first launch, permissions, updating and uninstalling.
-- A downloadable build: `RateCue-0.2.0.zip` is attached to the release, with its SHA-256 checksum. `Packaging/package-release.sh` produces both.
+- A downloadable build, attached to the release, with its SHA-256 checksum. `Packaging/package-release.sh` produces both.
 - [How RateCue compares](COMPARISON.md): RateCue beside LosslessSwitcher and nine other projects, by approach, with what each does differently and where the others are ahead.
 - SPDX license identifiers in every source file, and this changelog.
 
@@ -51,5 +60,6 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.2.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.1
 [0.2.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.0
 [0.1.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.1.0
