@@ -33,6 +33,29 @@ To have RateCue start with your Mac, turn on **Launch at Login** in its menu.
 
 RateCue does not use the network. The one exception is **Developer Mode**, which is off by default and talks to a model server only if you set one up.
 
+## With or without a log-privacy profile
+
+A log-privacy profile is a configuration profile that makes macOS write the private parts of log messages in full, where it normally writes `<private>`. Some tools ask you to install one; the LosslessSwitcher 3.0 beta is an example. If you have one, it is listed under **System Settings → General → Device Management**.
+
+**RateCue does not need one and does not use one.** It reads only what Music logs publicly about each track: its sample rate, bit depth and stream variant. It never reads titles. You can use RateCue either way, with nothing to set up.
+
+| | Without a profile (the macOS default) | With a profile |
+|---|---|---|
+| Confirmed format in green, bit depth, Up Next | Works | Works the same |
+| DAC switching | Works | Works the same |
+| What RateCue reads from Music's log | Public fields | The same public fields. The extra detail is ignored |
+| What macOS writes to its log | Private fields are hidden | Private fields are written in full, for every app |
+
+RateCue was developed on a Mac with a profile installed, then checked with it removed. macOS began hiding the private fields again within a few minutes, with no restart. The track changes that followed were confirmed as before, including a change of bit depth that the switcher followed.
+
+The last row is a reason not to keep a profile you no longer need. On the Mac where this was checked, Music's log with the profile installed included track titles, account identifiers and web addresses.
+
+- **To see whether you have one:** open **System Settings → General → Device Management**. If that entry is missing, no profiles are installed. In Terminal, `profiles list` shows the same.
+- **To remove one:** select it in Device Management, click the minus button and confirm. RateCue carries on unchanged. Another tool that asked for the profile may stop working, so check that first.
+- **To install one:** RateCue does not provide a profile. If another tool needs one, follow that tool's instructions.
+
+If you use RateCue's **Developer Mode** with a hosted model, a profile matters more, because the research agent can read Music's log: see [Choosing the agent's model](README.md#choosing-the-agents-model).
+
 ## Updating
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
