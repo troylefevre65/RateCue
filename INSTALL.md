@@ -54,7 +54,7 @@ The last row is a reason not to keep a profile you no longer need. On the Mac wh
 - **To remove one:** select it in Device Management, click the minus button and confirm. RateCue carries on unchanged. Another tool that asked for the profile may stop working, so check that first.
 - **To install one:** RateCue does not provide a profile. If another tool needs one, follow that tool's instructions.
 
-If you use RateCue's **Developer Mode** with a hosted model, a profile matters more, because the research agent can read Music's log: see [Choosing the agent's model](README.md#choosing-the-agents-model).
+If you use RateCue's **Developer Mode** with a hosted model, a profile matters more, because the research agent can read Music's log: see [Choosing the agent's model](DEVELOPER-ENGINEER.md#choosing-the-agents-model).
 
 ## Updating
 

@@ -86,7 +86,7 @@ Switching is off by default. When it is on, RateCue writes only when Music is co
 
 ### It measures itself
 
-RateCue has a companion, [StreamWatch](https://github.com/troylefevre65/StreamWatch), that records every track on a listening Mac and compares what each method said. The detection in this release was replayed against two days of those records before it shipped, and the [README](README.md#current-detection-baseline) and [plan](PLAN.md) publish the numbers, including the misses. The same executable is a command-line tool with JSON output, so anyone can check a claim.
+RateCue has a companion, [StreamWatch](https://github.com/troylefevre65/StreamWatch), that records every track on a listening Mac and compares what each method said. The detection in this release was replayed against two days of those records before it shipped, and the [developer and engineer guide](DEVELOPER-ENGINEER.md#format-three-records-in-the-unified-log) and [plan](PLAN.md) publish the numbers, including the misses. The same executable is a command-line tool with JSON output, so anyone can check a claim.
 
 ## Where the others are ahead
 

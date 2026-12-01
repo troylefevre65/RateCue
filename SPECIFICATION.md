@@ -4,7 +4,7 @@
 
 This clean-room specification defines observable behavior and acceptance criteria. It does not prescribe frameworks, internal modules, or how evidence is collected. See the [development and test plan](./PLAN.md) for implementation guidance and qualification procedures.
 
-These are product requirements and release gates, not a claim that the development preview already satisfies them. Current capabilities and unqualified behavior are recorded in the [README](./README.md) and [test plan](./PLAN.md#development-build-and-qualification-status).
+These are product requirements and release gates, not a claim that the development preview already satisfies them. Current capabilities and unqualified behavior are recorded in the [README](./README.md), the [developer and engineer guide](./DEVELOPER-ENGINEER.md) and the [test plan](./PLAN.md#development-build-and-qualification-status).
 
 ## 1. Scope
 
