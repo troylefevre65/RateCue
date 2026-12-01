@@ -11,6 +11,8 @@ If hosted on GitHub, the [macOS workflow](.github/workflows/check.yml) runs the 
 
 ## Code map
 
+The [developer and engineer guide](DEVELOPER-ENGINEER.md#code-map) maps the files inside each of these.
+
 | Path | Responsibility |
 | --- | --- |
 | [`Sources/Damon`](Sources/Damon) | Menu bar, preferences, and user-facing diagnostics. |
