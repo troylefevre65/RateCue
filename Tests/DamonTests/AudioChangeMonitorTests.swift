@@ -120,22 +120,27 @@ struct AudioChangeMonitorTests {
     }
 
     @Test func refreshGateDoesNotLoseChangesDuringSampling() async {
+        // A wait lasts 30 seconds when a change is lost, so a 10-second limit tells the two cases apart.
+        // The limit is generous because every suite shares the main actor: on a busy runner the wake-up
+        // has arrived more than a second after the change.
+        let timeoutMilliseconds = 30_000
+        let limit = Duration.seconds(10)
         let gate = AudioRefreshGate()
         let version = gate.version
         gate.signal()
         let start = ContinuousClock.now
-        await gate.wait(since: version, milliseconds: 3_000)
-        #expect(start.duration(to: .now) < .seconds(1))
+        await gate.wait(since: version, milliseconds: timeoutMilliseconds)
+        #expect(start.duration(to: .now) < limit)
 
         let waiter = Task { @MainActor in
             let start = ContinuousClock.now
-            await gate.wait(since: gate.version, milliseconds: 3_000)
+            await gate.wait(since: gate.version, milliseconds: timeoutMilliseconds)
             return start.duration(to: .now)
         }
         await Task.yield()
         gate.signal()
         let duration = await waiter.value
-        #expect(duration < .seconds(1))
+        #expect(duration < limit)
         gate.stop()
     }
 }
