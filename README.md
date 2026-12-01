@@ -13,6 +13,10 @@
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.2.1-informational.svg" alt="Version 0.2.1"></a>
 </p>
 
+<p align="center">
+  <img src="Branding/RateCue-Menu.png" alt="The RateCue menu on macOS. The menu bar reads 96 kHz / 24-bit in green, and the menu shows the track format confirmed by Music's decoder, the next track's format, and the DAC matching the track." width="380">
+</p>
+
 RateCue is a macOS menu bar app and command-line toolkit for Apple Music listeners with an external DAC. It shows the sample rate and bit depth of the track that is playing, says how it knows, shows the format of the track that comes next, and can set the DAC to match.
 
 ### Get the preview
