@@ -252,6 +252,12 @@ In code this is `BitDepthCorrelationEngine` in [`Policy.swift`](Sources/DamonPol
 
 A worked example at 44.1 kHz, where the prior is 70% 16-bit. A 24-bit decoder report multiplies the odds for 24-bit by 36: 30:70 becomes 1080:70, a posterior of 93.9%, and 24-bit is published. A 24-bit panel reading on its own multiplies them by 4: 120:70, or 63.2%, and nothing is published.
 
+<p align="center">
+  <img src="Branding/RateCue-Advanced-Diagnostics.png" alt="RateCue's Advanced Diagnostics menu for a 44.1 kHz / 16-bit track. It lists a depth prior of 16-bit 70% / 24-bit 30%, a rate-prior influence with log-odds -0.847, a decoder-log influence with likelihood ratio 36 and log-odds -3.584, and a result of 16-bit 99% / 24-bit 1%." width="560">
+</p>
+
+**Advanced Diagnostics** shows the same arithmetic for the track that is playing. In this capture of a 44.1 kHz / 16-bit track, the rate prior contributes log-odds of −0.847 for 24-bit, which is ln(30/70), and the decoder report contributes −3.584, which is −ln 36. Their sum, −4.431, is a 24-bit probability of 1.2%, shown as 16-bit 99% / 24-bit 1%.
+
 `menu-status` prints the prior, each contribution and the unrounded posterior, so any reading can be recomputed by hand. The [specification](SPECIFICATION.md#4-confidence-model) has the rules the model must keep.
 
 ## Core Audio: what RateCue reads and writes
@@ -557,6 +563,10 @@ StreamWatch collector and agent LaunchAgents, configured model, endpoint
 health, report/database age and aggregate observation/cycle/finding counts.
 The panel can start, stop or restart either LaunchAgent and open or copy the
 current report/status.
+
+<p align="center">
+  <img src="Branding/RateCue-Developer-Mode.png" alt="RateCue's Developer Mode menu. It shows the StreamWatch collector running and the agent stopped, the model in use, the report's age, and counts of observed tracks, cycles and findings, above commands to start, stop and restart each one. The Agent Model submenu lists a model on the local network and a hosted one.">
+</p>
 
 Control goes through `launchctl` and nothing else ([`StreamWatchDeveloper.swift`](Sources/DamonPlatform/StreamWatchDeveloper.swift)). The two services are `com.streamwatch.collector` and `com.streamwatch.agent`. Start is `launchctl bootstrap gui/<uid>` with the property list in `~/Library/LaunchAgents`, stop is `launchctl bootout`, and status comes from `launchctl print`.
 
