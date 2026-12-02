@@ -72,7 +72,7 @@ RateCue is not in the audio path. It installs no driver, creates no virtual devi
 
 Optional, experimental, and off until you turn it on. Choose your DAC under **Select Output Device**, then enable **MIDI Setup Switcher**. When a track's format differs from the device's setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup, and reads the device back to confirm it. With **Match Bit Depth** on (the default) it sets the bit depth along with the sample rate.
 
-RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be playing to and that no other app is playing to, and only within a short deadline of learning the format. Evidence that arrives late changes nothing. **Switch Ahead of Track Change**, off by default, sets the next track's format just before the current track ends. That option has not been run against hardware.
+RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be playing to and that no other app is playing to, and only within a short deadline of learning the format. Evidence that arrives late changes nothing. **Switch Ahead of Track Change**, off by default, sets the next track's format just before the current track ends. In a first informal run against a DAC with a 150 ms lead, the switch landed inside the next track instead of before it; this has not been measured or explained.
 
 [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher) has the rules, the deadlines and what has been observed on a DAC.
 

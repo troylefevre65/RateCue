@@ -360,7 +360,19 @@ change does not happen, because the listener seeks back for example, RateCue
 restores the previous format. A skip is never predicted: its buffering record
 arrives with its decoder report. In the recorded data the boundary fell within
 0.25 s of the prediction for 251 of 259 uninterrupted natural transitions.
-This option has not been run against hardware.
+In a first informal run against a DAC with a 150 ms lead, the switch landed
+inside the next track instead of before it. That observation has not been
+measured or explained, and the longer leads have not been run.
+
+Measuring it needs changes on both sides first. StreamWatch reads the device's
+sample rate every 10 seconds and saves a RateCue snapshot only when the
+displayed format changes, so it records neither when the device switched nor
+the switcher's status. RateCue's snapshot carries neither the lead setting nor
+the time of a write ahead of the boundary. Until the snapshot states the lead,
+the time of the write, the predicted boundary and the time of the readback,
+and the collector saves a row when the switcher's status or the device's rate
+changes, a collector run cannot show which side of the boundary a switch
+landed on.
 
 This module does not qualify catalog source format.
 
