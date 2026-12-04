@@ -10,7 +10,7 @@
   <a href="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml"><img src="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml/badge.svg" alt="macOS checks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue.svg" alt="License: GPL-3.0-only"></a>
   <img src="https://img.shields.io/badge/macOS-15%2B-lightgrey.svg" alt="macOS 15 or later">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.2.1-informational.svg" alt="Version 0.2.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.3.0-informational.svg" alt="Version 0.3.0"></a>
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@ RateCue is a macOS menu bar app and command-line toolkit for Apple Music listene
 
 ### Get the preview
 
-1. Download `RateCue-0.2.1.zip` from the [0.2.1 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.2.1) and unzip it. It runs on Apple silicon and Intel Macs.
+1. Download `RateCue-0.3.0.zip` from the [0.3.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.3.0) and unzip it. It runs on Apple silicon and Intel Macs.
 2. Move **RateCue** to your Applications folder and open it.
 3. macOS will refuse the first launch, because this preview is not notarized by Apple. Open **System Settings → Privacy & Security**, scroll to the message about RateCue, and click **Open Anyway**. This is needed once.
 4. Start Music, click RateCue in the menu bar, and turn on **Monitor Apple Music**. Allow the Automation prompt.
@@ -40,7 +40,7 @@ The [installation guide](INSTALL.md) covers the permissions macOS asks for, upda
 
 RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch. [How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher and nine other projects.
 
-**Status: development preview (0.2.1).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. Switching for streamed tracks is experimental and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
+**Status: development preview (0.3.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. Switching for streamed tracks is experimental and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
 
 ## What the display means
 
@@ -72,7 +72,7 @@ RateCue is not in the audio path. It installs no driver, creates no virtual devi
 
 Optional, experimental, and off until you turn it on. Choose your DAC under **Select Output Device**, then enable **MIDI Setup Switcher**. When a track's format differs from the device's setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup, and reads the device back to confirm it. With **Match Bit Depth** on (the default) it sets the bit depth along with the sample rate.
 
-RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be playing to and that no other app is playing to, and only within a short deadline of learning the format. Evidence that arrives late changes nothing. **Switch Ahead of Track Change**, off by default, sets the next track's format just before the current track ends. That option has not been run against hardware.
+RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be playing to and that no other app is playing to, and only within a short deadline of learning the format. Evidence that arrives late changes nothing. **Switch Ahead of Track Change**, off by default, sets the next track's format just before the current track ends, and as soon as Music is told to skip to the next track or go back to the one before. **Pause Music While the Device Switches**, also off by default, pauses Music for the write made before a track ends and starts it again when the device reports the new format, so nothing is skipped; the cost is a short silence. A write made on a skip or on going back does not pause Music. Both options are experimental and have been timed on one interface, a Schiit Eitr 2: Switch Ahead at natural track changes, on skips and on going back, and the pause at natural track changes.
 
 [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher) has the rules, the deadlines and what has been observed on a DAC.
 

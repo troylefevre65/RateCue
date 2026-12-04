@@ -19,6 +19,8 @@ struct TrackTransitionRegressionTests {
         case report(String, String, rate: Int, depth: Int)
         case render(String, String)
         case queued(String, String, variant: String)
+        /// One of Music's transport commands: `skipNext` or `goBack`.
+        case command(String, String)
     }
 
     private static func date(_ time: String) -> Date {
@@ -53,6 +55,8 @@ struct TrackTransitionRegressionTests {
                         + "[AudioChannels 2] [Rendition Lossless] [SampleRate \(rate)] [BitDepth \(depth)] "
                         + "[Immersive rendering no]"
                 ]
+            case let .command(time, name):
+                ["timestamp": "2026-11-25 \(time)-0700", "eventMessage": "play> cmd> \(name) command"]
             case let .queued(time, token, variant):
                 [
                     "timestamp": "2026-11-25 \(time)-0700",
@@ -325,6 +329,286 @@ struct TrackTransitionRegressionTests {
         #expect(changed.report.rate == 192_000)
         #expect(changed.since == Self.date("10:24:58.750"))
         #expect(tracker.upcoming(now: Self.date("10:25:00.000")) == nil)
+    }
+
+    // MARK: - Captured 2026-12-04 on macOS 27.2, the session that led to 0.3.0
+
+    // The first track after a restart of the Mac. Music began it as lossy AAC at 48 kHz, switched the item
+    // to 48 kHz / 24-bit and then to 192 kHz / 24-bit, and rendered 192 kHz eight seconds in. Its
+    // scripting track rate read 48 kHz for as long as the track played. The track was then started again.
+    private static let coldStart: [Line] = [
+        .queued("10:34:17.309", "0x7b10000000|I/FHX.01", variant: "audio-stereo-256"),
+        .start("10:34:18.016", "0x7b10000000|I/FHX.01", variant: "audio-stereo-256"),
+        .render("10:34:18.016", "0x7b10000000|I/FHX.01"),
+        .report("10:34:18.152", "0x7b10000000|I/FHX.01", rate: 48_000, depth: 0),
+        .queued("10:34:18.344", "0x7b10000000|I/FHX.01", variant: "audio-alac-stereo-48000-24"),
+        .start("10:34:19.324", "0x7b10000000|I/FHX.01", variant: "audio-alac-stereo-48000-24"),
+        .render("10:34:19.324", "0x7b10000000|I/FHX.01"),
+        .queued("10:34:19.606", "0x7b10000000|I/FHX.01", variant: "audio-alac-stereo-192000-24"),
+        .start("10:34:20.126", "0x7b10000000|I/FHX.01", variant: "audio-alac-stereo-192000-24"),
+        .render("10:34:20.126", "0x7b10000000|I/FHX.01"),
+        .report("10:34:26.120", "0x7b10000000|I/FHX.01", rate: 192_000, depth: 24),
+        .render("10:34:47.671", "0x7b10000000|I/FHX.01"),
+        .render("10:34:47.681", "0x7b10000000|I/FHX.01"),
+        .report("10:34:47.713", "0x7b10000000|I/FHX.01", rate: 48_000, depth: 0),
+        .report("10:34:54.888", "0x7b10000000|I/FHX.01", rate: 192_000, depth: 24)
+    ]
+
+    @Test func trackThatStepsUpAfterAColdStartIsFollowedThoughMusicsTrackRateStays() throws {
+        var tracker = try Self.tracker(Array(Self.coldStart.prefix(4)))
+        let opening = try #require(Self.evidence(tracker, track: "first", start: "10:34:18.100"))
+        #expect(opening.report.rate == 48_000)
+        #expect(opening.report.depth == nil)
+        #expect(opening.corroborated)
+        #expect(opening.agrees(withTrackRate: 48_000))
+        tracker.attribute(opening.lifecycle, to: "first")
+
+        // An item never confirmed for the track is not followed to a rate Music's track rate does not give.
+        var unvouched = tracker
+        unvouched.ingest(try Self.events(Array(Self.coldStart[4..<11])))
+        let stranger = try #require(Self.evidence(unvouched, track: "first", start: "10:34:18.100"))
+        #expect(stranger.report.rate == 192_000)
+        #expect(!stranger.agrees(withTrackRate: 48_000))
+
+        // Confirmed once with Music's track rate in agreement, it is.
+        tracker.noteRateAgreement(opening.lifecycle, trackID: "first")
+        tracker.ingest(try Self.events(Array(Self.coldStart[4..<10])))
+        let switching = try #require(Self.evidence(tracker, track: "first", start: "10:34:18.100"))
+        #expect(switching.report.depth == nil)
+        #expect(switching.corroborated)
+        tracker.ingest(try Self.events([Self.coldStart[10]]))
+        let steppedUp = try #require(Self.evidence(tracker, track: "first", start: "10:34:18.100"))
+        #expect(steppedUp.report.rate == 192_000)
+        #expect(steppedUp.report.depth == 24)
+        #expect(steppedUp.since == Self.date("10:34:26.120"))
+        #expect(steppedUp.corroborated)
+        #expect(steppedUp.agrees(withTrackRate: 48_000))
+
+        // Started again, the lossy opening has no record of a switch back and is not confirmed; the
+        // 192 kHz rendition that follows is.
+        tracker.ingest(try Self.events(Array(Self.coldStart[11..<14])))
+        let restarted = try #require(Self.evidence(tracker, track: "first", start: "10:34:18.100"))
+        #expect(restarted.report.depth == nil)
+        #expect(!restarted.corroborated)
+        tracker.ingest(try Self.events([Self.coldStart[14]]))
+        let again = try #require(Self.evidence(tracker, track: "first", start: "10:34:18.100"))
+        #expect(again.corroborated)
+        #expect(again.agrees(withTrackRate: 48_000))
+    }
+
+    // Back to a 44.1 kHz track, a seek to near its end, and the 96 kHz track after it. Music had queued
+    // that track again after the step back, and logged its buffering 16 s ahead without naming a variant.
+    private static let bufferedWithoutAVariant: [Line] = [
+        .command("11:33:22.037", "goBack"),
+        .queued("11:33:22.401", "0x7b382ddc00|I/JKQ.01", variant: "audio-alac-stereo-44100-16"),
+        .start("11:33:22.683", "0x7b382ddc00|I/JKQ.01"),
+        .render("11:33:22.683", "0x7b382ddc00|I/JKQ.01"),
+        .report("11:33:22.721", "0x7b382ddc00|I/JKQ.01", rate: 44_100, depth: 16),
+        .queued("11:33:22.744", "0x7b2aa0c000|I/ZFY.04", variant: "audio-alac-stereo-96000-24"),
+        .queued("11:33:22.751", "0x7b39240e00|I/RWB.01", variant: "audio-alac-stereo-44100-16"),
+        .render("11:33:33.512", "0x7b382ddc00|I/JKQ.01"),
+        .report("11:33:33.556", "0x7b382ddc00|I/JKQ.01", rate: 44_100, depth: 16),
+        .render("11:33:33.618", "0x7b2aa0c000|I/ZFY.04"),
+        .report("11:33:49.950", "0x7b2aa0c000|I/ZFY.04", rate: 96_000, depth: 24),
+        .report("11:33:49.951", "0x7b2aa0c000|I/ZFY.04", rate: 96_000, depth: 24)
+    ]
+
+    @Test func nextTrackBufferedWithoutANamedVariantArmsSwitchAhead() throws {
+        var tracker = try Self.tracker(Array(Self.bufferedWithoutAVariant.prefix(9)))
+        tracker.attribute("<0x7b382ddc00|I/JKQ.01>", to: "ending")
+        // Queued only, the next track cannot be switched ahead of: that needs the start of its buffering.
+        #expect(tracker.upcoming(now: Self.date("11:33:33.600"))?.stage == .queued)
+        tracker.ingest(try Self.events([Self.bufferedWithoutAVariant[9]]))
+        let upcoming = try #require(tracker.upcoming(now: Self.date("11:33:48.000")))
+        #expect(upcoming.stage == .prebuffered)
+        #expect(upcoming.lifecycle == "<0x7b2aa0c000|I/ZFY.04>")
+        #expect(upcoming.rate == 96_000)
+        #expect(upcoming.depth == 24)
+        #expect(upcoming.since == Self.date("11:33:33.618"))
+        #expect(!upcoming.changesCurrentItem)
+        // The seek ordered the playing item's rendering again, which announces nothing.
+        #expect(Self.evidence(tracker, track: "ending", start: "11:33:22.700")?.report.rate == 44_100)
+
+        tracker.ingest(try Self.events(Array(Self.bufferedWithoutAVariant.suffix(2))))
+        #expect(tracker.firstReport(of: upcoming.lifecycle)?.rate == upcoming.rate)
+        #expect(tracker.firstReport(of: upcoming.lifecycle)?.depth == upcoming.depth)
+        let next = try #require(Self.evidence(tracker, track: "next", start: "11:33:49.900"))
+        #expect(next.report.rate == 96_000)
+        #expect(next.corroborated)
+        // Music queued the track after it at the same time and nothing since: once it has had two
+        // seconds to queue something else, that track is next.
+        #expect(tracker.upcoming(now: Self.date("11:33:51.000")) == nil)
+        #expect(tracker.upcoming(now: Self.date("11:33:53.000"))?.lifecycle == "<0x7b39240e00|I/RWB.01>")
+    }
+
+    // A skip from a 44.1 kHz track to a 192 kHz one, a step back that restarted it, and a second step
+    // back that went to the 44.1 kHz track before it.
+    private static let skipThenBackTwice: [Line] = [
+        .start("12:18:34.050", "0x7b30000100|I/UBP.01"),
+        .report("12:18:34.087", "0x7b30000100|I/UBP.01", rate: 44_100, depth: 16),
+        .queued("12:18:34.543", "0x7b30000200|I/CMP.01", variant: "audio-alac-stereo-192000-24"),
+        .command("12:18:41.637", "skipNext"),
+        .start("12:18:41.847", "0x7b30000200|I/CMP.01", variant: "audio-alac-stereo-192000-24"),
+        .render("12:18:41.847", "0x7b30000200|I/CMP.01"),
+        .report("12:18:42.807", "0x7b30000200|I/CMP.01", rate: 192_000, depth: 24),
+        .queued("12:18:43.368", "0x7b30000300|I/MDN.01", variant: "audio-alac-stereo-44100-16"),
+        .command("12:19:19.213", "goBack"),
+        .start("12:19:19.452", "0x7b30000200|I/CMP.01", variant: "audio-alac-stereo-192000-24"),
+        .render("12:19:19.452", "0x7b30000200|I/CMP.01"),
+        .report("12:19:19.497", "0x7b30000200|I/CMP.01", rate: 192_000, depth: 24),
+        .command("12:19:20.637", "goBack"),
+        .queued("12:19:21.159", "0x7b30000400|I/CPN.01", variant: "audio-alac-stereo-44100-16"),
+        .start("12:19:21.478", "0x7b30000400|I/CPN.01"),
+        .render("12:19:21.478", "0x7b30000400|I/CPN.01"),
+        .report("12:19:22.130", "0x7b30000400|I/CPN.01", rate: 44_100, depth: 16),
+        .queued("12:19:22.160", "0x7b30000300|I/MDN.01", variant: "audio-alac-stereo-44100-16"),
+        .queued("12:19:22.169", "0x7b30000500|I/CMP.02", variant: "audio-alac-stereo-192000-24")
+    ]
+
+    /// A moment at which the app considers a write on one of Music's commands: which command, what the
+    /// tracker then expected next, and whether the record that prompted it was for an item just made.
+    private struct CommandWrite {
+        let at: Date
+        let command: MusicDecoderEvent.Kind
+        let upcoming: DecoderLifecycleTracker.Upcoming?
+        let new: Bool
+    }
+
+    /// Replays records in order, as the app takes them from the stream.
+    private static func commandWrites(_ lines: [Line]) throws -> [CommandWrite] {
+        var tracker = DecoderLifecycleTracker()
+        var stepBack = StepBackWatch()
+        var writes: [CommandWrite] = []
+        for event in try events(lines) {
+            let taken = tracker.ingest(event)
+            let now = event.at.timeIntervalSinceReferenceDate
+            if event.kind == .skipRequested {
+                writes.append(CommandWrite(
+                    at: event.at, command: .skipRequested, upcoming: tracker.upcoming(now: event.at), new: false
+                ))
+            }
+            if stepBack.note(event, taken: taken, age: 0.002, now: now) != nil {
+                writes.append(CommandWrite(
+                    at: event.at, command: .backRequested, upcoming: tracker.upcoming(now: event.at),
+                    new: tracker.isNewlyQueued(event.lifecycle)
+                ))
+            }
+        }
+        return writes
+    }
+
+    @Test func skipIsWrittenFromTheFormatMusicQueuedBeforeTheTrackStarts() throws {
+        let writes = try Self.commandWrites(Array(Self.skipThenBackTwice.prefix(8)))
+        try #require(writes.count == 1)
+        // Music logs the skip 210 ms before the item starts to buffer and 1.2 s before it first reports.
+        #expect(writes[0].at == Self.date("12:18:41.637"))
+        #expect(writes[0].command == .skipRequested)
+        #expect(writes[0].upcoming?.stage == .queued)
+        #expect(writes[0].upcoming?.lifecycle == "<0x7b30000200|I/CMP.01>")
+        #expect(writes[0].upcoming?.rate == 192_000)
+        #expect(writes[0].upcoming?.depth == 24)
+        // The item then reports the format that was written.
+        let tracker = try Self.tracker(Array(Self.skipThenBackTwice.prefix(8)))
+        #expect(tracker.firstReport(of: "<0x7b30000200|I/CMP.01>")?.rate == 192_000)
+        #expect(tracker.firstReport(of: "<0x7b30000200|I/CMP.01>")?.depth == 24)
+    }
+
+    @Test func stepBackIsWrittenWhenMusicQueuesTheTrackBeforeAndNotWhenItRestarts() throws {
+        let writes = try Self.commandWrites(Self.skipThenBackTwice).filter { $0.command == .backRequested }
+        // The first step back starts the same item again: no write. The second is written at the
+        // variant selection of the new item, 319 ms before that item starts to buffer. The selections
+        // Music logs once the item has started are for the tracks after it.
+        try #require(writes.count == 1)
+        #expect(writes[0].at == Self.date("12:19:21.159"))
+        #expect(writes[0].new)
+        #expect(writes[0].upcoming?.stage == .queued)
+        #expect(writes[0].upcoming?.lifecycle == "<0x7b30000400|I/CPN.01>")
+        #expect(writes[0].upcoming?.rate == 44_100)
+        #expect(writes[0].upcoming?.depth == 16)
+        let tracker = try Self.tracker(Self.skipThenBackTwice)
+        #expect(tracker.firstReport(of: "<0x7b30000400|I/CPN.01>")?.rate == 44_100)
+        #expect(tracker.upcoming(now: Self.date("12:19:23.000"))?.lifecycle == "<0x7b30000500|I/CMP.02>")
+
+    }
+
+    @Test func stepBackIsFollowedOnlyToTheSelectionThatComesStraightAfterIt() {
+        var watch = StepBackWatch()
+        func note(_ kind: MusicDecoderEvent.Kind, taken: Bool = true, age: TimeInterval = 0.002, at now: TimeInterval) -> TimeInterval? {
+            watch.note(
+                MusicDecoderEvent(kind: kind, lifecycle: kind == .backRequested || kind == .skipRequested ? "" : "<0x1|I/NEW.01>",
+                                  at: Self.date("12:19:21.000"), rate: 44_100, depth: 16),
+                taken: taken, age: age, now: now
+            )
+        }
+        // In time, the selection is taken once, and with it the moment Music logged the command.
+        let armed = note(.backRequested, taken: false, at: 300)
+        let selection = note(.queued, at: 300.5)
+        let repeated = note(.queued, at: 300.6)
+        #expect(armed == nil)
+        #expect(abs((selection ?? 0) - 299.998) < 0.000_001)
+        #expect(repeated == nil)
+        // A command record that arrived late, or a selection more than a second after the command, is
+        // left to the decoder report.
+        _ = note(.backRequested, taken: false, age: 0.4, at: 100)
+        let afterLateRecord = note(.queued, at: 100.5)
+        _ = note(.backRequested, taken: false, at: 200)
+        let afterASecond = note(.queued, at: 201.5)
+        #expect(afterLateRecord == nil)
+        #expect(afterASecond == nil)
+        // The item playing started again, a skip, or a lossy selection: the step back led nowhere new.
+        for cancelling in [MusicDecoderEvent.Kind.reported, .prebuffered, .skipRequested, .queuedLossy] {
+            _ = note(.backRequested, taken: false, at: 400)
+            _ = note(cancelling, at: 400.2)
+            let cancelled = note(.queued, at: 400.4)
+            #expect(cancelled == nil)
+        }
+        // A video item's rendering order, which the tracker sets aside, cancels nothing.
+        _ = note(.backRequested, taken: false, at: 500)
+        _ = note(.orderedRendering, taken: false, at: 500.2)
+        let throughVideo = note(.queued, at: 500.4)
+        #expect(throughVideo != nil)
+    }
+
+    // After a step back Music queues the two tracks that follow, and when the nearer one starts it queues
+    // nothing more. A skip from that one, two minutes later, goes to the track queued earlier.
+    private static let skipAfterStepBack: [Line] = [
+        .start("12:01:50.685", "0x7b40000100|I/YKU.01"),
+        .report("12:01:50.727", "0x7b40000100|I/YKU.01", rate: 44_100, depth: 16),
+        .queued("12:01:50.752", "0x7b40000200|I/GCH.01", variant: "audio-alac-stereo-44100-16"),
+        .queued("12:01:50.760", "0x7b40000300|I/AAE.02", variant: "audio-alac-stereo-48000-24"),
+        .command("12:01:56.920", "skipNext"),
+        .render("12:01:57.122", "0x7b40000300|I/AAE.02"),
+        .report("12:01:58.072", "0x7b40000300|I/AAE.02", rate: 48_000, depth: 24),
+        .render("12:02:28.515", "0x7b40000300|I/AAE.02"),
+        .report("12:02:28.555", "0x7b40000300|I/AAE.02", rate: 48_000, depth: 24),
+        .command("12:02:51.953", "goBack"),
+        .render("12:02:52.350", "0x7b40000300|I/AAE.02"),
+        .report("12:02:52.385", "0x7b40000300|I/AAE.02", rate: 48_000, depth: 24),
+        .command("12:03:46.226", "skipNext"),
+        .render("12:03:46.499", "0x7b40000200|I/GCH.01"),
+        .report("12:03:46.541", "0x7b40000200|I/GCH.01", rate: 44_100, depth: 16)
+    ]
+
+    @Test func skipAfterAStepBackGoesToTheTrackQueuedWhileTheOneBeforeWasPlaying() throws {
+        let writes = try Self.commandWrites(Self.skipAfterStepBack)
+        try #require(writes.count == 2)
+        // The first skip goes to the nearer of the two tracks Music queued.
+        #expect(writes[0].upcoming?.lifecycle == "<0x7b40000300|I/AAE.02>")
+        #expect(writes[0].upcoming?.rate == 48_000)
+        // The second goes to the other one. Music had queued nothing since the current track began, and
+        // RateCue as it then was had nothing to write from: the device changed after the track started.
+        #expect(writes[1].at == Self.date("12:03:46.226"))
+        #expect(writes[1].command == .skipRequested)
+        #expect(writes[1].upcoming?.stage == .queued)
+        #expect(writes[1].upcoming?.lifecycle == "<0x7b40000200|I/GCH.01>")
+        #expect(writes[1].upcoming?.rate == 44_100)
+        #expect(writes[1].upcoming?.depth == 16)
+        let tracker = try Self.tracker(Self.skipAfterStepBack)
+        #expect(tracker.firstReport(of: "<0x7b40000200|I/GCH.01>")?.depth == 16)
+        // Until Music has had a moment to queue what follows a new track, nothing earlier is assumed.
+        let early = try Self.tracker(Array(Self.skipAfterStepBack.prefix(7)))
+        #expect(early.upcoming(now: Self.date("12:01:58.500")) == nil)
+        #expect(early.upcoming(now: Self.date("12:02:01.000"))?.lifecycle == "<0x7b40000200|I/GCH.01>")
     }
 
     @Test func skipAnchorIgnoresStalePreviousTrackPosition() {

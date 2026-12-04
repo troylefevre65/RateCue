@@ -20,6 +20,10 @@ struct DecoderLifecycleTests {
         MusicDecoderEvent(kind: .reported, lifecycle: tag, at: at(offset), rate: rate, depth: depth)
     }
 
+    private static func ordered(_ tag: String, _ offset: TimeInterval) -> MusicDecoderEvent {
+        MusicDecoderEvent(kind: .orderedRendering, lifecycle: tag, at: at(offset))
+    }
+
     // Verbatim records from Music on macOS 27.2, captured 2026-11-29. They carry no track metadata.
     private static let startRecord = "<<<< FigStreamPlayer >>>> fpfs_StartTrackPlaying: [QE Critical][0x7ba4dfe400|P/ZA]: "
         + "<0x7bb728aa00|I/BPP.01>: (2171): playback switches; startTime nan desiredRate is 1.000000 rate 0.000000 "
@@ -71,9 +75,10 @@ struct DecoderLifecycleTests {
             // Video items such as animated artwork have no audio group.
             "<<<< FigStreamPlayer >>>> fpfs_StartTrackPlaying: [QE Critical][0x7ba4dfe400|P/ZA]: <0x7bb1|I/KPN.02>: "
                 + "(2171): playback switches; startTime nan desiredRate is 1.000000 track 2 first image 1",
-            // The second start record of a lifecycle carries no variant.
-            "<<<< FigStreamPlayer >>>> fpfs_StartTrackPlaying: <0x7bb728aa00|I/BPP.01> ordered rendering for "
-                + "track 1 from 0 to 14.848; first to display is 0 should preroll 0",
+            // A start record that is neither of the two recognized ones.
+            "<<<< FigStreamPlayer >>>> fpfs_StartTrackPlaying: <0x7bb728aa00|I/BPP.01> prerolling track 1",
+            // The record that orders rendering names an item, or it is not read.
+            Self.orderingRecord.replacingOccurrences(of: "<0x7b2aa0c000|I/ZFY.04> ", with: ""),
             Self.reportRecord.replacingOccurrences(of: "<0x7bb728aa00|I/BPP.01>: ", with: ""),
             Self.reportRecord.replacingOccurrences(of: "[SampleRate 44100]", with: "[SampleRate nope]"),
             Self.reportRecord.replacingOccurrences(of: "[SampleRate 44100]", with: "[SampleRate 999999]"),
@@ -92,6 +97,174 @@ struct DecoderLifecycleTests {
         for message in ignored {
             #expect(MusicDecoderEventParser.event(message: message, at: Self.base) == nil)
         }
+    }
+
+    @Test func skipCommandIsRecognizedWhollyAndNamesNoItem() throws {
+        // Music's record of a skip to the next item, verbatim, macOS 27.2, 2026-12-04.
+        let skip = MusicDecoderEventParser.event(message: "play> cmd> skipNext command", at: Self.base)
+        #expect(skip == MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.base))
+        #expect(MusicDecoderEventParser.skipCommand == "play> cmd> skipNext command")
+        // Only the whole record counts: its neighbour, other commands and text that merely contains it do not.
+        for message in [
+            "play> mpc> cmd> skipNext", "play> cmd> setPosition command", "play> cmd> pause command (ae_Pause)",
+            "play> cmd> skipNext command for something", " play> cmd> skipNext command", "skipNext"
+        ] {
+            #expect(MusicDecoderEventParser.event(message: message, at: Self.base) == nil)
+        }
+        // The stream asks for exactly that record, and delivers it like any other.
+        #expect(MusicDecoderEventParser.predicate.contains(#"eventMessage == "play> cmd> skipNext command""#))
+        let line = try JSONSerialization.data(withJSONObject: [
+            "timestamp": "2026-12-04 10:46:20.367000-0700", "eventMessage": "play> cmd> skipNext command"
+        ])
+        #expect(MusicDecoderEventParser.LineParser().event(line: line)?.kind == .skipRequested)
+
+        // It belongs to no item: the tracker keeps nothing for it, and what is queued next is unchanged.
+        var tracker = DecoderLifecycleTracker()
+        let next = "<0x2|I/BBB.01>"
+        tracker.ingest([
+            Self.prebuffered("<0x1|I/AAA.01>", 0, 44_100, 16), Self.reported("<0x1|I/AAA.01>", 0.1, 44_100, 16),
+            Self.queued(next, 0.5, 44_100, 24)
+        ])
+        let before = tracker
+        tracker.ingest(MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.at(40)))
+        #expect(tracker.lifecycles == before.lifecycles)
+        // The format a skip is written from: what Music queued for the next item during this track.
+        let upcoming = tracker.upcoming(now: Self.at(40))
+        #expect(upcoming?.stage == .queued)
+        #expect(upcoming?.lifecycle == next)
+        #expect(upcoming?.rate == 44_100)
+        #expect(upcoming?.depth == 24)
+        #expect(upcoming?.changesCurrentItem == false)
+        // Skipped again before Music has queued anything after the new item: there is nothing to write from.
+        tracker.ingest([Self.prebuffered(next, 40.2, 44_100, 24), Self.reported(next, 40.25, 44_100, 24)])
+        #expect(tracker.upcoming(now: Self.at(40.4)) == nil)
+    }
+
+    @Test func stepBackIsRecognizedAndTheItemQueuedAfterItIsNew() throws {
+        // Music's record of a step back, verbatim, macOS 27.2, 2026-12-04.
+        let back = MusicDecoderEventParser.event(message: "play> cmd> goBack command", at: Self.base)
+        #expect(back == MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: Self.base))
+        #expect(MusicDecoderEventParser.predicate.contains(#"eventMessage == "play> cmd> goBack command""#))
+        for message in ["play> cmd> goBack command ", "play> mpc> cmd> goBack", "goBack"] {
+            #expect(MusicDecoderEventParser.event(message: message, at: Self.base) == nil)
+        }
+
+        // Recorded 2026-12-04 from 12:04:46: a 192 kHz track, a step back that restarted it, and a second
+        // that went to the 44.1 kHz track before it.
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.prebuffered("XEJ", 46.642, 192_000, 24), Self.reported("XEJ", 47.411, 192_000, 24),
+            Self.queued("PAF", 47.907, 96_000, 24),
+            // The first step back, at 54.670, starts the same item again.
+            Self.prebuffered("XEJ", 54.902, 192_000, 24), Self.reported("XEJ", 54.948, 192_000, 24),
+        ])
+        let before = tracker
+        tracker.ingest(MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: Self.at(56.004)))
+        #expect(tracker.lifecycles == before.lifecycles)
+        #expect(tracker.upcoming(now: Self.at(56.1))?.lifecycle == "PAF")
+        // The second makes a new item for the track before, and logs its variant before starting it.
+        tracker.ingest(Self.queued("SDE", 56.337, 44_100, 16))
+        #expect(tracker.isNewlyQueued("SDE"))
+        #expect(tracker.upcoming(now: Self.at(56.34)) == DecoderLifecycleTracker.Upcoming(
+            stage: .queued, lifecycle: "SDE", rate: 44_100, depth: 16, since: Self.at(56.337),
+            changesCurrentItem: false
+        ))
+        tracker.ingest([Self.prebuffered("SDE", 56.696, 44_100, 16), Self.reported("SDE", 56.732, 44_100, 16)])
+        #expect(!tracker.isNewlyQueued("SDE"))
+        // Then it queues the two items that follow. One of them it had queued before: that is no new item.
+        tracker.ingest([Self.queued("PAF", 56.760, 96_000, 24), Self.queued("XEJ2", 56.768, 192_000, 24)])
+        #expect(!tracker.isNewlyQueued("PAF"))
+        #expect(tracker.isNewlyQueued("XEJ2"))
+        #expect(!tracker.isNewlyQueued("nothing"))
+        #expect(tracker.upcoming(now: Self.at(57))?.lifecycle == "XEJ2")
+    }
+
+    @Test func itemQueuedDuringTheTrackBeforeIsNextWhenNothingWasQueuedSince() {
+        // Recorded 2026-12-04 from 12:01:50. After a step back Music queued the two items that follow.
+        // When the nearer one began it queued nothing more, and the other was the next to play.
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.queued("OLD", 40, 96_000, 24),
+            Self.prebuffered("YKU", 50.685, 44_100, 16), Self.reported("YKU", 50.727, 44_100, 16),
+            Self.queued("GCH", 50.752, 44_100, 16), Self.queued("AAE", 50.760, 48_000, 24),
+        ])
+        #expect(tracker.upcoming(now: Self.at(55))?.lifecycle == "AAE")
+        tracker.ingest([Self.ordered("AAE", 57.122), Self.reported("AAE", 58.072, 48_000, 24)])
+        // Music queues the item after a new one within a second. Until then nothing is assumed.
+        #expect(tracker.upcoming(now: Self.at(59)) == nil)
+        #expect(tracker.upcoming(now: Self.at(166)) == DecoderLifecycleTracker.Upcoming(
+            stage: .queued, lifecycle: "GCH", rate: 44_100, depth: 16, since: Self.at(50.752),
+            changesCurrentItem: false
+        ))
+        // An item queued after the current one began comes first, as before.
+        var requeued = tracker
+        requeued.ingest(Self.queued("NEW", 60, 88_200, 24))
+        #expect(requeued.upcoming(now: Self.at(166))?.lifecycle == "NEW")
+        // Once it plays, the item queued two tracks earlier is not taken for the next one.
+        tracker.ingest([Self.ordered("GCH", 166.499), Self.reported("GCH", 166.541, 44_100, 16)])
+        #expect(tracker.upcoming(now: Self.at(170)) == nil)
+    }
+
+    // Verbatim from Music on macOS 27.2, captured 2026-12-04: the only buffering record of an item Music
+    // had queued again after going back a track.
+    private static let orderingRecord = "<<<< FigStreamPlayer >>>> fpfs_StartTrackPlaying: <0x7b2aa0c000|I/ZFY.04> "
+        + "ordered rendering for track 3 from 1e-06 to 14.848; first to display is 1e-06 should preroll 0"
+
+    @Test func orderedRenderingStartsBufferingInTheVariantMusicQueued() {
+        let ordering = MusicDecoderEventParser.event(message: Self.orderingRecord, at: Self.base)
+        #expect(ordering == MusicDecoderEvent(
+            kind: .orderedRendering, lifecycle: "<0x7b2aa0c000|I/ZFY.04>", at: Self.base
+        ))
+        // The record that names the variant is read as before.
+        #expect(MusicDecoderEventParser.event(message: Self.startRecord, at: Self.base)?.kind == .prebuffered)
+
+        // Recorded 2026-12-04 from 11:33:22: back to a 44.1 kHz track, a seek to near its end, and a
+        // 96 kHz track after it whose buffering Music logged without naming a variant.
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.prebuffered("JKQ", 22.683, 44_100, 16), Self.reported("JKQ", 22.721, 44_100, 16),
+            Self.queued("ZFY", 22.744, 96_000, 24),
+        ])
+        #expect(tracker.upcoming(now: Self.at(30))?.stage == .queued)
+        // The seek orders the playing item's rendering again. That says nothing new.
+        let seekTaken = tracker.ingest(Self.ordered("JKQ", 33.512))
+        #expect(!seekTaken)
+        tracker.ingest(Self.reported("JKQ", 33.556, 44_100, 16))
+        let bufferingTaken = tracker.ingest(Self.ordered("ZFY", 33.618))
+        #expect(bufferingTaken)
+        #expect(tracker.upcoming(now: Self.at(40)) == DecoderLifecycleTracker.Upcoming(
+            stage: .prebuffered, lifecycle: "ZFY", rate: 96_000, depth: 24, since: Self.at(33.618),
+            changesCurrentItem: false
+        ))
+        // The stream and a backfill may both deliver it.
+        let repeatTaken = tracker.ingest(Self.ordered("ZFY", 33.618))
+        #expect(!repeatTaken)
+        tracker.ingest(Self.reported("ZFY", 49.950, 96_000, 24))
+        #expect(tracker.upcoming(now: Self.at(50)) == nil)
+        #expect(tracker.evidence(trackID: "next", estimatedStart: Self.at(49.9))?.corroborated == true)
+
+        // Logged with its companion, in either order, the variant Music names is the one that stands.
+        for namedFirst in [true, false] {
+            var tracker = DecoderLifecycleTracker()
+            tracker.ingest(Self.queued("NXT", 1, 96_000, 24))
+            let named = Self.prebuffered("NXT", 10, 48_000, 24), unnamed = Self.ordered("NXT", 10.002)
+            tracker.ingest(namedFirst ? [named, unnamed] : [unnamed, named])
+            let upcoming = tracker.upcoming(now: Self.at(12))
+            #expect(upcoming?.rate == 48_000)
+            #expect(upcoming?.since == Self.at(10))
+        }
+
+        // Video items log the record too. An item Music never queued with a variant is not followed.
+        var video = DecoderLifecycleTracker()
+        let videoTaken = video.ingest(Self.ordered("VID", 1))
+        #expect(!videoTaken)
+        #expect(video.lifecycles.isEmpty)
+        // A lossy selection stays lossy.
+        var lossy = DecoderLifecycleTracker()
+        lossy.ingest(MusicDecoderEvent(kind: .queuedLossy, lifecycle: "LSY", at: Self.at(1)))
+        let lossyTaken = lossy.ingest(Self.ordered("LSY", 10))
+        #expect(!lossyTaken)
+        #expect(lossy.upcoming(now: Self.at(12)) == nil)
     }
 
     @Test func selectionRecordNamesTheItemAndTheVariantSwitchedTo() {
@@ -181,6 +354,63 @@ struct DecoderLifecycleTests {
         #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(238.3))?.lifecycle == "<0x1|I/AAA.01>")
     }
 
+    @Test func settledTrackIsToldFromTheEndingTrackThatReportedAgainJustBeforeIt() {
+        // Recorded on 2026-12-04: RateCue paused Music a quarter of a second before a track change. Music
+        // started the ending 16-bit track again when it resumed, 256 ms before the 24-bit track began.
+        // RateCue was then restarted, so its tracker never saw the ending track begin.
+        let ending = "<0x1|I/UGO.01>"
+        let next = "<0x2|I/BKP.01>"
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.prebuffered(next, 18.951, 44_100, 24),
+            Self.prebuffered(ending, 35.531, 44_100, 16),
+            Self.reported(ending, 35.650, 44_100, 16),
+            Self.reported(next, 35.906, 44_100, 24),
+            Self.reported(next, 35.907, 44_100, 24)
+        ])
+        func evidence(after seconds: TimeInterval?) -> DecoderLifecycleTracker.Evidence? {
+            tracker.evidence(trackID: "t", estimatedStart: Self.at(35.9), now: seconds.map { Self.at(35.9 + $0) })
+        }
+        // Two formats a quarter of a second apart: no evidence while Music may still show the ending track.
+        #expect(evidence(after: nil) == nil)
+        #expect(evidence(after: 1) == nil)
+        // The track has been showing for a while. The item buffered 17 s ahead, which reported last and
+        // in the variant it buffered, is the gapless successor.
+        let settled = evidence(after: 84)
+        #expect(settled?.lifecycle == next)
+        #expect(settled?.report.depth == 24)
+        #expect(settled?.corroborated == true)
+        // This is not strong enough to record the lifecycle as the track's.
+        #expect(settled?.attributable == false)
+
+        // Reports that interleave do not say which item is rendering.
+        var interleaved = tracker
+        interleaved.ingest(Self.reported(ending, 36.2, 44_100, 16))
+        #expect(interleaved.evidence(trackID: "t", estimatedStart: Self.at(35.9), now: Self.at(120)) == nil)
+
+        // Two items started on the spot, as in a rapid double skip, stay withheld however long they show.
+        var skips = DecoderLifecycleTracker()
+        skips.ingest([
+            Self.prebuffered(ending, 35.531, 44_100, 16),
+            Self.reported(ending, 35.650, 44_100, 16),
+            Self.prebuffered(next, 35.870, 44_100, 24),
+            Self.reported(next, 35.906, 44_100, 24)
+        ])
+        #expect(skips.evidence(trackID: "t", estimatedStart: Self.at(35.9), now: Self.at(120)) == nil)
+
+        // So does a successor whose buffering was not seen, or that reported another variant.
+        var unseen = DecoderLifecycleTracker()
+        unseen.ingest([Self.reported(ending, 35.650, 44_100, 16), Self.reported(next, 35.906, 44_100, 24)])
+        #expect(unseen.evidence(trackID: "t", estimatedStart: Self.at(35.9), now: Self.at(120)) == nil)
+        var differing = DecoderLifecycleTracker()
+        differing.ingest([
+            Self.prebuffered(next, 18.951, 48_000, 24),
+            Self.reported(ending, 35.650, 44_100, 16),
+            Self.reported(next, 35.906, 44_100, 24)
+        ])
+        #expect(differing.evidence(trackID: "t", estimatedStart: Self.at(35.9), now: Self.at(120)) == nil)
+    }
+
     @Test func chosenVariantOverridesTheQueuedBestVariant() {
         // Observed: an item queued as 192 kHz was buffered and played at 48 kHz.
         var tracker = DecoderLifecycleTracker()
@@ -256,6 +486,81 @@ struct DecoderLifecycleTests {
         // A pause logs the same variant again; the confirmation stands through the resume.
         let resumed = first + [Self.prebuffered(tag, 60, 48_000, 24), Self.reported(tag, 75, 48_000, 24)]
         #expect(evidence(resumed)?.corroborated == true)
+    }
+
+    @Test func confirmedItemIsFollowedThroughAChangeOfFormatMusicsTrackRateDoesNotShow() {
+        // Recorded 2026-12-04, the first track after a restart of the Mac. Music began it as lossy AAC at
+        // 48 kHz, switched the item to 48 kHz / 24-bit and then 192 kHz / 24-bit within two seconds, and
+        // rendered 192 kHz eight seconds in. Its track rate read 48 kHz throughout. The track was then
+        // started again and went through the same two renditions.
+        let tag = "<0x1|I/FHX.01>"
+        let lossyStart = MusicDecoderEvent(kind: .prebufferedLossy, lifecycle: tag, at: Self.at(18.016))
+        var tracker = DecoderLifecycleTracker()
+        func evidence() -> DecoderLifecycleTracker.Evidence? {
+            tracker.evidence(trackID: "first", estimatedStart: Self.at(18.1), now: Self.at(60))
+        }
+        tracker.ingest([lossyStart, Self.reported(tag, 18.152, 48_000, nil)])
+        var start = evidence()
+        #expect(start?.corroborated == true)
+        #expect(start?.rateAgreed == false)
+        #expect(start?.agrees(withTrackRate: 48_000) == true)
+        #expect(start?.agrees(withTrackRate: 44_100) == false)
+        tracker.attribute(tag, to: "first")
+
+        // Without the earlier agreement, a report at another rate than Music's track rate does not stand.
+        var unvouched = tracker
+        unvouched.ingest([Self.prebuffered(tag, 20.126, 192_000, 24), Self.reported(tag, 26.120, 192_000, 24)])
+        let stranger = unvouched.evidence(trackID: "first", estimatedStart: Self.at(18.1), now: Self.at(60))
+        #expect(stranger?.report.rate == 192_000)
+        #expect(stranger?.corroborated == true)
+        #expect(stranger?.agrees(withTrackRate: 48_000) == false)
+
+        // Agreement is recorded only for the track the item belongs to.
+        tracker.noteRateAgreement(tag, trackID: "another")
+        #expect(evidence()?.rateAgreed == false)
+        tracker.noteRateAgreement(tag, trackID: "first")
+        start = evidence()
+        #expect(start?.rateAgreed == true)
+
+        // The item is switched to 48 kHz / 24-bit and to 192 kHz / 24-bit. Until it renders one of them,
+        // the lossy rendition is still what plays, and it is still corroborated.
+        tracker.ingest([Self.prebuffered(tag, 19.324, 48_000, 24), Self.prebuffered(tag, 20.126, 192_000, 24)])
+        #expect(evidence()?.report.depth == nil)
+        #expect(evidence()?.corroborated == true)
+
+        // It renders 192 kHz / 24-bit: the variant Music switched it to. Music's track rate still reads 48 kHz.
+        tracker.ingest(Self.reported(tag, 26.120, 192_000, 24))
+        let steppedUp = evidence()
+        #expect(steppedUp?.report == .init(at: Self.at(26.120), rate: 192_000, depth: 24))
+        #expect(steppedUp?.corroborated == true)
+        #expect(steppedUp?.agrees(withTrackRate: 48_000) == true)
+        #expect(steppedUp?.agrees(withTrackRate: 192_000) == true)
+
+        // Started again, it renders the lossy opening without a record of a switch back: no confirmation,
+        // although the rate is the one Music gives.
+        tracker.ingest(Self.reported(tag, 47.713, 48_000, nil))
+        let restarted = evidence()
+        #expect(restarted?.report.depth == nil)
+        #expect(restarted?.corroborated == false)
+        // Then 192 kHz / 24-bit again, which is the variant it was last switched to.
+        tracker.ingest(Self.reported(tag, 54.888, 192_000, 24))
+        #expect(evidence()?.corroborated == true)
+        #expect(evidence()?.agrees(withTrackRate: 48_000) == true)
+
+        // A report that contradicts the variant Music switched the item to is not followed.
+        var contradicted = tracker
+        contradicted.ingest(Self.reported(tag, 70, 96_000, 24))
+        let odd = contradicted.evidence(trackID: "first", estimatedStart: Self.at(18.1), now: Self.at(80))
+        #expect(odd?.report.rate == 96_000)
+        #expect(odd?.agrees(withTrackRate: 48_000) == false)
+
+        // Another play of the same track is another item, and Music's track rate is asked again.
+        let replay = "<0x2|I/FHY.01>"
+        tracker.ingest([Self.prebuffered(replay, 300, 192_000, 24), Self.reported(replay, 300.1, 192_000, 24)])
+        let again = tracker.evidence(trackID: "first", estimatedStart: Self.at(300), now: Self.at(310))
+        #expect(again?.lifecycle == replay)
+        #expect(again?.rateAgreed == false)
+        #expect(again?.agrees(withTrackRate: 48_000) == false)
     }
 
     @Test func queueingRecordCorroboratesWhenMusicLogsNoBufferingRecord() {

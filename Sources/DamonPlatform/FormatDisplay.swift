@@ -9,11 +9,15 @@ public struct DecoderConfirmation: Equatable, Sendable {
     public let rate: Int
     /// Nil when Music reported a lossy rendition.
     public let depth: Int?
+    /// True for a change of format inside an item that was already confirmed for the track. Music's track
+    /// rate agreed then; it does not always follow the change, so it is not asked again.
+    public let followsConfirmedItem: Bool
 
-    public init(trackID: String, rate: Int, depth: Int?) {
+    public init(trackID: String, rate: Int, depth: Int?, followsConfirmedItem: Bool = false) {
         self.trackID = trackID
         self.rate = rate
         self.depth = depth
+        self.followsConfirmedItem = followsConfirmedItem
     }
 }
 
@@ -62,7 +66,7 @@ public struct FormatDisplay {
             format = verified
             certainty = .verified
         } else if let decoder, decoder.rate > 0, decoder.trackID == playback?.trackID,
-                  decoder.rate == playback?.reportedRate {
+                  decoder.rate == playback?.reportedRate || decoder.followsConfirmedItem {
             format = Format(rate: decoder.rate, depth: decoder.depth)
             certainty = .decoderConfirmed
             lossy = decoder.depth == nil

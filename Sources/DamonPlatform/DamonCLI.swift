@@ -20,6 +20,8 @@ public enum DamonCLI {
         --midi-match-bit-depth <on|off>        Let that switcher also set the device's output bit depth (default on).
         --midi-switch-ahead <off|0...1000>     Experimental: write the next track's buffered format this many
                                                milliseconds before the predicted track end.
+        --midi-switch-pause <on|off>           Experimental: pause Music while that early write takes effect
+                                               (default off).
         --show-rate <on|off>
         --show-depth <on|off>
     --auto-read-panel <on|off>                 Experimental: lets the menu app operate Music's Lossless panel.
@@ -685,7 +687,7 @@ public enum DamonCLI {
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
                             "--auto-read-panel", "--camera-verification", "--relay-verification",
                             "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
-                            "--midi-switch-ahead"],
+                            "--midi-switch-ahead", "--midi-switch-pause"],
             flags: ["--clear-local-audio"]
         )
         guard !options.isEmpty else { throw CommandError("Provide at least one option to 'config set'.") }
@@ -703,7 +705,8 @@ public enum DamonCLI {
             ("--relay-verification", SettingEdit.relayVerification),
             ("--developer-mode", SettingEdit.developerMode),
             ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher),
-            ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth)
+            ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth),
+            ("--midi-switch-pause", SettingEdit.midiSetupPauseDuringSwitch)
         ] {
             if let value = options[key] {
                 guard value == "on" || value == "off" else { throw CommandError("\(key) expects 'on' or 'off'.") }

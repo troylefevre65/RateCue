@@ -32,6 +32,9 @@ public struct MIDISetupSwitchCandidate: Sendable {
     public let playbackBoundary: TimeInterval
     public let observedAt: TimeInterval
     public let endpoint: String
+    /// Music's track rate when it is not `rate`: the item changed format after it was confirmed for the
+    /// track, and Music's track rate has not followed. Nil when the two agree.
+    public let trackRate: Int?
 
     public var deadline: TimeInterval {
         min(playbackBoundary + source.maximumSwitchAge, observedAt + 0.5)
@@ -39,7 +42,7 @@ public struct MIDISetupSwitchCandidate: Sendable {
 
     public init(
         epoch: Epoch, trackID: String, rate: Int, depth: Int? = nil, source: MIDISetupEvidenceSource,
-        playbackBoundary: TimeInterval, observedAt: TimeInterval, endpoint: String
+        playbackBoundary: TimeInterval, observedAt: TimeInterval, endpoint: String, trackRate: Int? = nil
     ) {
         self.epoch = epoch
         self.trackID = trackID
@@ -49,6 +52,7 @@ public struct MIDISetupSwitchCandidate: Sendable {
         self.playbackBoundary = playbackBoundary
         self.observedAt = observedAt
         self.endpoint = endpoint
+        self.trackRate = trackRate == rate ? nil : trackRate
     }
 }
 
@@ -73,6 +77,9 @@ public struct MIDISetupSwitchRequest: Equatable, Sendable {
     public let requestedAt: TimeInterval
     public let deadline: TimeInterval
     public let endpoint: String
+    /// True once RateCue has paused Music for this write. Music may then have stopped its own output, so
+    /// the write's route guard does not require it to be playing.
+    public var musicHeld = false
 
     /// The device bit depth this request sets, when it sets one.
     public var depth: Int? { format?.bitDepth }
@@ -119,6 +126,92 @@ public enum PredictiveSwitchTiming: Equatable, Sendable {
         if now > boundary + grace { return .missed }
         let fireAt = boundary - lead
         return now >= fireAt - tolerance ? .fire(boundary: boundary) : .wait(until: fireAt - tolerance / 2)
+    }
+}
+
+/// How the polling loop spends the time until a predicted write is due. Reading Music took about 140 ms
+/// on hardware, so a sample begun at the moment the write was due made the decision that much late.
+public enum PredictiveSwitchApproach: Equatable, Sendable {
+    /// The sample in hand will still be fresh enough then: decide on it at `at`, without reading Music again.
+    case decide(at: TimeInterval)
+    /// Begin another sample no later than `by`, so that it is in hand just before the write is due.
+    case sample(by: TimeInterval)
+
+    /// The oldest sample a decision is made from. Below `PredictiveSwitchTiming.maximumSampleAge`, so
+    /// that the decision still accepts the sample when the timer runs a little over.
+    public static let maximumDecisionSampleAge: TimeInterval = 0.45
+    /// How long before the write is due the last sample should be in hand.
+    public static let sampleMargin: TimeInterval = 0.03
+
+    /// `sampleCost` is how long the last sample took to collect.
+    public static func plan(
+        wake: TimeInterval, sampleAt: TimeInterval, sampleCost: TimeInterval
+    ) -> PredictiveSwitchApproach {
+        if wake - sampleAt <= maximumDecisionSampleAge { return .decide(at: wake) }
+        return .sample(by: wake - min(max(sampleCost, 0.05), 0.3) - sampleMargin)
+    }
+}
+
+/// A write made when Music is told to skip to the next item, or to go back to the one before. Music logs
+/// the command before it starts that item, which leaves time to change the device first.
+public enum SkipSwitch {
+    /// How long after the skip record the next item began buffering: 193–264 ms over 18 skips on
+    /// December 4, 2026. Its first decoder report followed 231–296 ms after the record.
+    public static let expectedStartDelay: TimeInterval = 0.2
+    /// A skip record older than this reached RateCue too late: the item has all but begun, and its
+    /// decoder report decides. The log stream delivered records within 9 ms on the same day.
+    public static let maximumCommandAge: TimeInterval = 0.1
+    /// The oldest playback sample such a write is made on. Music answers nothing until the item has
+    /// started, so the write's own check uses that sample too.
+    public static let maximumSampleAge: TimeInterval = 2
+    /// Going back to the item before, Music queued that item 332–492 ms after the command, over the
+    /// seven such steps on December 4, 2026. A queueing record later than this is not taken as its result.
+    public static let maximumQueueingDelay: TimeInterval = 1
+    /// How long after that queueing record the item began buffering: 283–423 ms over the same seven.
+    public static let expectedStartDelayAfterQueueing: TimeInterval = 0.3
+    /// The log's clock and the app's may differ by a little; a record may appear this far in the future.
+    static let clockSlack: TimeInterval = 0.05
+
+    /// Whether a record that old reached RateCue in time to act on.
+    public static func isFresh(_ age: TimeInterval) -> Bool {
+        age.isFinite && (-clockSlack...maximumCommandAge).contains(age)
+    }
+
+    public static func isActionable(commandAge: TimeInterval, sampleAge: TimeInterval) -> Bool {
+        isFresh(commandAge) && sampleAge.isFinite && (0...maximumSampleAge).contains(sampleAge)
+    }
+}
+
+/// Follows a step back through Music's log to the item it leads to.
+///
+/// Music logs the command, then either starts the item playing again or makes a new item for the track
+/// before it and logs the variant it selects for that item. That selection is the first record after the
+/// command, and the item starts some 300 ms later.
+public struct StepBackWatch: Sendable {
+    private var requestedAt: TimeInterval?
+
+    public init() {}
+
+    /// Takes one record, in the order Music logged them: `taken` is what the tracker made of it, `age`
+    /// how old it was on arrival, and `now` the uptime then. Returns the uptime at which Music logged the
+    /// step back when this record is the variant selection that follows it.
+    public mutating func note(
+        _ event: MusicDecoderEvent, taken: Bool, age: TimeInterval, now: TimeInterval
+    ) -> TimeInterval? {
+        switch event.kind {
+        case .backRequested:
+            requestedAt = SkipSwitch.isFresh(age) ? now - max(0, age) : nil
+        case .queued:
+            defer { requestedAt = nil }
+            if let requestedAt, now - requestedAt <= SkipSwitch.maximumQueueingDelay { return requestedAt }
+        case .queuedLossy, .skipRequested:
+            requestedAt = nil
+        case .prebuffered, .prebufferedLossy, .orderedRendering, .reported:
+            // An item started, or started again: the step back has been carried out. Video items order
+            // rendering every few seconds, and the tracker sets those records aside.
+            if taken { requestedAt = nil }
+        }
+        return nil
     }
 }
 
@@ -170,13 +263,57 @@ public enum MIDISetupSwitcher {
         public let readback: RateReadback?
         public let warning: String?
         public let verifiedSample: PlaybackSample?
+        /// When the write was handed to Core Audio and when that call returned, on the clock of `readback.at`.
+        /// Nil when the guards stopped the attempt before a write.
+        public var writeStartedAt: TimeInterval? = nil
+        public var writeReturnedAt: TimeInterval? = nil
+        /// When Music was paused for the write, and when it was playing again. A pause without a resume
+        /// means Music was left paused.
+        public var pausedAt: TimeInterval? = nil
+        public var resumedAt: TimeInterval? = nil
+    }
+
+    /// Pauses Music for the length of a write made ahead of playback, so nothing plays while the device
+    /// changes format, and starts it again afterwards.
+    public struct PlaybackHold {
+        /// Pauses Music when that is safe; returns whether Music is now held.
+        public let pause: () -> Bool
+        /// Starts Music again; returns whether it is playing.
+        public let resume: () -> Bool
+
+        public init(pause: @escaping () -> Bool, resume: @escaping () -> Bool) {
+            self.pause = pause
+            self.resume = resume
+        }
+
+        public static func music(pid: pid_t, device: OutputDevice) -> PlaybackHold {
+            PlaybackHold(
+                pause: {
+                    // The write that follows cannot ask a paused Music to be playing, so confirm the route here.
+                    guard AudioHardware.musicHasExclusiveOutput(pid: pid, deviceID: device.objectID) else { return false }
+                    do {
+                        try MusicObserver.send(.pause, pid: pid)
+                        return true
+                    } catch {
+                        // Music may have paused without answering in time. Do not leave it that way.
+                        _ = MusicObserver.resumeAfterHold(pid: pid)
+                        return false
+                    }
+                },
+                resume: { MusicObserver.resumeAfterHold(pid: pid) }
+            )
+        }
     }
 
     static func write(_ request: MIDISetupSwitchRequest, device: OutputDevice, musicPID: pid_t) -> OSStatus {
         if let format = request.format {
-            return AudioHardware.setPhysicalFormat(format, device: device, musicPID: musicPID, deadline: request.deadline)
+            return AudioHardware.setPhysicalFormat(
+                format, device: device, musicPID: musicPID, deadline: request.deadline, musicHeld: request.musicHeld
+            )
         }
-        return AudioHardware.setRate(request.rate, device: device, musicPID: musicPID, deadline: request.deadline)
+        return AudioHardware.setRate(
+            request.rate, device: device, musicPID: musicPID, deadline: request.deadline, musicHeld: request.musicHeld
+        )
     }
 
     public static func apply(
@@ -186,13 +323,14 @@ public enum MIDISetupSwitcher {
         musicPID: pid_t,
         settings: DamonSettings,
         observe: () -> PlaybackSample,
-        stillEnabled: () -> Bool = { true }
+        stillEnabled: () -> Bool = { true },
+        hold: PlaybackHold? = nil
     ) -> Outcome {
         apply(
             request, candidate: candidate, device: device, musicPID: musicPID, settings: settings,
             observe: observe, write: write, read: AudioHardware.readFormat,
             now: { ProcessInfo.processInfo.systemUptime }, sleep: Thread.sleep(forTimeInterval:),
-            stillEnabled: stillEnabled
+            stillEnabled: stillEnabled, hold: hold
         )
     }
 
@@ -207,15 +345,64 @@ public enum MIDISetupSwitcher {
         read: (OutputDevice) -> RateReadback,
         now: () -> TimeInterval,
         sleep: (TimeInterval) -> Void,
-        stillEnabled: () -> Bool
+        stillEnabled: () -> Bool,
+        hold: PlaybackHold? = nil
     ) -> Outcome {
         apply(
             request, candidate: candidate, device: device, musicPID: musicPID, settings: settings,
-            observe: observe, write: write, read: read, now: now, sleep: sleep, stillEnabled: stillEnabled
+            observe: observe, write: write, read: read, now: now, sleep: sleep, stillEnabled: stillEnabled,
+            hold: hold
         )
     }
 
+    /// Runs the guarded write and stamps when the write itself began and returned. The guards before it
+    /// read Music and the device again, so the write is later than the decision that asked for it.
     private static func apply(
+        _ request: MIDISetupSwitchRequest,
+        candidate: MIDISetupSwitchCandidate,
+        device: OutputDevice,
+        musicPID: pid_t,
+        settings: DamonSettings,
+        observe: () -> PlaybackSample,
+        write: (MIDISetupSwitchRequest, OutputDevice, pid_t) -> OSStatus,
+        read: (OutputDevice) -> RateReadback,
+        now: () -> TimeInterval,
+        sleep: (TimeInterval) -> Void,
+        stillEnabled: () -> Bool,
+        hold: PlaybackHold?
+    ) -> Outcome {
+        var started: TimeInterval?
+        var returned: TimeInterval?
+        var pausedAt: TimeInterval?
+        // Only a write made ahead of playback is held. Every other write is confirmed against playing music.
+        let hold = candidate.source.precedesPlayback ? hold : nil
+        var outcome = perform(
+            request, candidate: candidate, device: device, musicPID: musicPID, settings: settings,
+            observe: observe,
+            write: { request, device, pid in
+                var request = request
+                // Every guard has passed. Music stops here and starts again once the device has answered.
+                if let hold, hold.pause() {
+                    pausedAt = now()
+                    request.musicHeld = true
+                }
+                started = now()
+                defer { returned = now() }
+                return write(request, device, pid)
+            },
+            read: read, now: now, sleep: sleep, stillEnabled: stillEnabled
+        )
+        outcome.writeStartedAt = started
+        outcome.writeReturnedAt = returned
+        if let hold, let pausedAt {
+            // Whatever became of the write, Music is started again.
+            outcome.pausedAt = pausedAt
+            if hold.resume() { outcome.resumedAt = now() }
+        }
+        return outcome
+    }
+
+    private static func perform(
         _ request: MIDISetupSwitchRequest,
         candidate: MIDISetupSwitchCandidate,
         device: OutputDevice,
@@ -239,7 +426,10 @@ public enum MIDISetupSwitcher {
                 return playback.trackID == candidate.trackID
                     || (playback.trackID != nil && playback.reportedRate == candidate.rate)
             }
-            return playback.trackID == candidate.trackID && playback.reportedRate == candidate.rate
+            // Music's track rate is the candidate's, or still the one it had when the candidate was made.
+            return playback.trackID == candidate.trackID
+                && (playback.reportedRate == candidate.rate
+                    || (candidate.trackRate != nil && playback.reportedRate == candidate.trackRate))
         }
 
         func matches(_ rate: Int?, _ depth: Int?) -> Bool {

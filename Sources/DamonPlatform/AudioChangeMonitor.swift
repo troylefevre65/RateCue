@@ -146,9 +146,12 @@ public final class AudioRefreshGate {
         sleeper?.cancel()
     }
 
-    public func wait(since version: UInt64, milliseconds: Int) async {
+    /// `exact` asks the system not to let the timer run late, for a wait that ends at a moment that matters.
+    public func wait(since version: UInt64, milliseconds: Int, exact: Bool = false) async {
         guard version == self.version, !Task.isCancelled else { return }
-        let task = Task { _ = try? await Task.sleep(for: .milliseconds(milliseconds)) }
+        let task = Task {
+            _ = try? await Task.sleep(for: .milliseconds(milliseconds), tolerance: exact ? .zero : nil)
+        }
         sleeper = task
         await task.value
         sleeper = nil

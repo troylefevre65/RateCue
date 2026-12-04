@@ -2,6 +2,24 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [0.3.0] - 2026-12-04
+
+The device now changes format before the next track starts, not after, when **Switch Ahead of Track Change** is on: at a natural track change, on a skip and on going back. All of it was measured on one interface, a Schiit Eitr 2, in one day's listening.
+
+### Added
+
+- Timing for **Switch Ahead of Track Change**. Each predicted write records the lead setting and, in milliseconds after the decision to write, the predicted boundary, the start and return of the write, the readback and the next track's decoder report. `menu-status` carries the last one as `predictedSwitch`, and it appears in the session log and in **Copy Diagnostics**.
+- **Pause Music While the Device Switches** (experimental, off by default), under **Switch Ahead of Track Change**. Music is paused just before the early write and started again when the device reports the new format, so nothing plays, and nothing is skipped, while the device changes. Also `config set --midi-switch-pause`.
+- **Switch Ahead of Track Change** also acts on a skip. Music logs that it was told to skip about 200 ms before the next track starts, and RateCue then writes the format Music queued for that track at once. Without this the device changed half a second or more into the track skipped to. Music answers nothing between the skip and the start of the next track, so this write neither pauses Music nor asks it anything. Going back, or choosing another track, is still followed after the track begins. A first form of this write, which paused Music, cut into the new track on the Eitr 2. In the form described here the write went out 8 to 24 ms after the decision on seven skips there, and the next track's decoder report confirmed each.
+- **Switch Ahead of Track Change** also acts when you go back to the previous track. Music logs the format it selects for that track about 300 ms before the track starts, and RateCue writes it then. Going back to the start of the current track changes nothing. On two steps back on the Eitr 2, Core Audio changed the device about 80 ms before the track began to buffer.
+
+### Changed
+
+- **Switch Ahead of Track Change** acts on a next track whose buffering Music logs without naming the variant. Music does that for a track it queued again after you went back. RateCue did not count such a track as buffered, so the device changed after the track began. The variant Music chose when it queued the track now stands in.
+- A skip made after going back is acted on. After you go back, Music queues the next two tracks at once and nothing more when the first of them starts, so RateCue did not take the second for the next track.
+- A change of format inside a track is followed whether or not Music's track rate shows it. After a restart of the Mac, Music began two tracks on a lower-quality stream and moved to 192 kHz and 96 kHz a few seconds in, while its track rate stayed at 48 kHz. RateCue showed an amber estimate and left the device at 48 kHz. Music's track rate is now required when an item is first confirmed for a track; a later change inside that item is confirmed by the variant Music switched it to.
+- **Switch Ahead of Track Change** now makes its write when the lead says. The decision used to wait for a fresh reading of Music, about 140 ms, and the check before the write for another, so the write often began after the next track had started. The decision is now made on the reading already in hand, and the check before the write reads only the player state and the track's identity.
+
 ## [0.2.1] - 2026-11-29
 
 ### Fixed
@@ -60,6 +78,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.3.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.3.0
 [0.2.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.1
 [0.2.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.0
 [0.1.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.1.0

@@ -46,6 +46,15 @@ private struct PredictiveSwitch {
     let summary: String
 }
 
+/// The timing of the last predicted write, published in the snapshot until the next one replaces it.
+private struct PredictedSwitchRecord {
+    var timing: MenuDiagnosticsSnapshot.PredictedSwitch
+    /// The queue item the write was made for, to find its decoder report.
+    let lifecycle: String
+    /// The decision, on the uptime clock the switcher stamps its write and readback with.
+    let decidedUptime: TimeInterval
+}
+
 private enum TrackChangeHold {
     case none, holding, released
 }
@@ -96,6 +105,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var midiSetupSwitchTask: Task<Void, Never>?
     private var midiSetupSwitchToken = 0
     private var midiSetupSwitchIsPredictive = false
+    /// True while a write in flight may have Music paused, so that pause is not read as the listener's.
+    private var midiSetupSwitchHoldsPlayback = false
     private var midiSetupAttempt: MIDISetupAttempt?
     private var midiSetupStatus: String?
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
@@ -115,6 +126,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var preparedLifecycle: String?
     private var predictiveAttemptLifecycle: String?
     private var predictiveWakeAt: TimeInterval?
+    /// How long the last sample of playing music took to collect.
+    private var sampleCost: TimeInterval = 0.14
+    private var predictedSwitchRecord: PredictedSwitchRecord?
+    private var stepBack = StepBackWatch()
     private let menuDiagnostics = MenuDiagnosticsStore()
     private var lastMenuDiagnosticsAt = 0.0
     private var lastMenuDiagnosticsSignature: String?
@@ -208,9 +223,28 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         interval = min(interval, 40)
                     }
                     if self.predictiveSwitch != nil { interval = min(interval, 100) }
-                    if let wake = self.predictiveWakeAt {
-                        let delay = wake - ProcessInfo.processInfo.systemUptime
-                        interval = min(interval, max(15, Int((delay * 1_000).rounded(.up))))
+                    if let wake = self.predictiveWakeAt, let sample = self.previous {
+                        let now = ProcessInfo.processInfo.systemUptime
+                        func milliseconds(until time: TimeInterval) -> Int { Int(((time - now) * 1_000).rounded(.up)) }
+                        switch PredictiveSwitchApproach.plan(
+                            wake: wake, sampleAt: sample.at, sampleCost: self.sampleCost
+                        ) {
+                        case let .decide(at):
+                            let delay = max(1, milliseconds(until: at))
+                            // A shorter wait that is due for another reason keeps its turn.
+                            guard delay <= max(interval, 320) else { break }
+                            // The write is decided on the sample in hand, at the moment it is due.
+                            await self.audioRefresh.wait(since: version, milliseconds: delay, exact: true)
+                            guard !Task.isCancelled, self.audioRefresh.version == version else { continue }
+                            self.considerPredictiveSwitch()
+                            // The write's own check reads Music next. The next sample waits for it.
+                            if self.midiSetupSwitchTask != nil {
+                                await self.audioRefresh.wait(since: version, milliseconds: 120)
+                            }
+                            continue
+                        case let .sample(by):
+                            interval = min(interval, max(15, milliseconds(until: by)))
+                        }
                     }
                 }
                 await self.audioRefresh.wait(since: version, milliseconds: interval)
@@ -260,6 +294,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         decoderTracker = DecoderLifecycleTracker()
         appliedDecoderEvidence = nil
         predictiveSwitch = nil
+        settlePredictedSwitch("cancelled")
         preparedLifecycle = nil
         predictiveAttemptLifecycle = nil
         predictiveWakeAt = nil
@@ -278,9 +313,24 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func receiveDecoderEvents(_ events: [MusicDecoderEvent]) {
         guard automation, decoderFeed != nil else { return }
-        decoderTracker.ingest(events)
+        var look = false
+        for event in events {
+            let taken = decoderTracker.ingest(event)
+            let backAt = stepBack.note(
+                event, taken: taken, age: Date().timeIntervalSince(event.at),
+                now: ProcessInfo.processInfo.systemUptime
+            )
+            if let backAt { considerBackSwitch(queued: event, requestedAt: backAt) }
+            switch event.kind {
+            case .queued, .queuedLossy: break
+            case .skipRequested, .backRequested: look = true
+            // Video items order rendering every few seconds; the tracker sets those records aside.
+            case .prebuffered, .prebufferedLossy, .orderedRendering, .reported: look = look || taken
+            }
+        }
+        if let skip = events.last(where: { $0.kind == .skipRequested }) { considerSkipSwitch(requestedAt: skip.at) }
         // A report is the audible boundary and a prebuffer arms the next one: look at Music now.
-        if events.contains(where: { $0.kind != .queued && $0.kind != .queuedLossy }) { audioRefresh.signal() }
+        if look { audioRefresh.signal() }
     }
 
     private var decoderFeedDescription: String {
@@ -306,16 +356,23 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let starts = [estimatedStart(of: playback, trackID: trackID)]
             + (playback.position.map { [observedAt.addingTimeInterval(-max(0, $0))] } ?? [])
         guard let evidence = starts.lazy.compactMap({
-            self.decoderTracker.evidence(trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt)
+            self.decoderTracker.evidence(
+                trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt, now: Date()
+            )
         }).first else { return nil }
         return (trackID, reportedRate, evidence)
     }
 
     /// The report shown as confirmed: it agrees with the variant Music buffered and with Music's track rate.
+    /// Music's track rate is asked once for each item. A later change of format inside that item is
+    /// confirmed by the variant Music switched it to.
     private func decoderConfirmation() -> DecoderConfirmation? {
         guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
-              evidence.corroborated, evidence.report.rate == reportedRate else { return nil }
-        return DecoderConfirmation(trackID: trackID, rate: evidence.report.rate, depth: evidence.report.depth)
+              evidence.corroborated, evidence.agrees(withTrackRate: reportedRate) else { return nil }
+        return DecoderConfirmation(
+            trackID: trackID, rate: evidence.report.rate, depth: evidence.report.depth,
+            followsConfirmedItem: evidence.report.rate != reportedRate
+        )
     }
 
     /// Publishes Music's decoder report for the track now showing as soon as the tracker holds it.
@@ -325,15 +382,21 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if evidence.attributable { decoderTracker.attribute(evidence.lifecycle, to: trackID) }
         let applied = AppliedDecoderEvidence(context: context, lifecycle: evidence.lifecycle, report: evidence.report)
         guard applied != appliedDecoderEvidence else { return }
-        guard evidence.report.rate == reportedRate else {
+        guard evidence.agrees(withTrackRate: reportedRate) else {
             // Music can show the rate of a rendition it is still buffering; its report follows.
             logEvidenceStatus = "Decoder reports \(evidence.report.rate) Hz; Music's track rate is \(reportedRate) Hz."
             return
+        }
+        // Music's track rate vouches for an item once, when the item is confirmed for the track.
+        let followsItem = evidence.report.rate != reportedRate
+        if !followsItem, evidence.corroborated {
+            decoderTracker.noteRateAgreement(evidence.lifecycle, trackID: trackID)
         }
         appliedDecoderEvidence = applied
         logEvidenceBackfilledEpoch = epoch
         let now = ProcessInfo.processInfo.systemUptime
         let time = evidence.report.at.formatted(date: .omitted, time: .standard)
+            + (followsItem ? "; Music's track rate reads \(reportedRate) Hz" : "")
         if let depth = evidence.report.depth, let candidate = DepthCandidate(rawValue: depth) {
             depthCorrelation.observe(
                 DepthObservation(
@@ -351,7 +414,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         considerMIDISetupSwitch(
             rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
             boundary: now - max(0, Date().timeIntervalSince(evidence.since)),
-            trackID: trackID, observedSample: previous
+            trackID: trackID, observedSample: previous, trackRate: reportedRate
         )
     }
 
@@ -490,6 +553,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             PlaybackSample.collect(pid: pid, automation: enabled, folder: folder, includeRateEstimate: true)
         }.value
         let sampleAvailableAt = ProcessInfo.processInfo.systemUptime
+        if observedSample.playback?.state == .playing { sampleCost = sampleAvailableAt - observedSample.at }
         guard !Task.isCancelled, reloadSettings(), generation == preferenceGeneration, audioVersion == audioRefresh.version else {
             traceSample(
                 observedSample, availableAt: sampleAvailableAt, disposition: .discarded,
@@ -504,9 +568,15 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         let changeHold: TrackChangeHold = holdPlayback
             ? .none : trackChangeHold(observedSample, pid: pid, at: sampleAvailableAt)
+        // RateCue itself pauses Music for a moment around a held write. That is not a change of playback.
+        let switchHold = midiSetupSwitchHoldsPlayback && midiSetupSwitchTask != nil
+            && pid != nil && pid == previousMusicPID
+            && previous?.playback?.state == .playing && observedSample.playback?.state == .paused
         let sample: PlaybackSample
         if holdPlayback, let previous {
             appendLog("Holding current playback through transient Music observation failure")
+            sample = previous
+        } else if switchHold, let previous {
             sample = previous
         } else if changeHold == .holding, let previous {
             sample = previous
@@ -585,8 +655,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             depthDetectionMilliseconds = nil
         }
         traceSample(
-            observedSample, availableAt: sampleAvailableAt, disposition: holdPlayback || changeHold == .holding ? .retainedPrevious : .used,
-            trackChanged: !holdPlayback && changeHold != .holding && previous?.playback?.trackID != nil
+            observedSample, availableAt: sampleAvailableAt,
+            disposition: holdPlayback || switchHold || changeHold == .holding ? .retainedPrevious : .used,
+            trackChanged: !holdPlayback && !switchHold && changeHold != .holding && previous?.playback?.trackID != nil
                 && sample.playback?.trackID != nil && previous?.playback?.trackID != sample.playback?.trackID,
             processChanged: pid != previousMusicPID
         )
@@ -724,6 +795,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 midiSetupStatus = nil
                 midiSetupWritten = nil
                 predictiveSwitch = nil
+                settlePredictedSwitch("cancelled")
                 predictiveAttemptLifecycle = nil
                 predictiveWakeAt = nil
                 // Let the current evidence be weighed again under the new options.
@@ -984,7 +1056,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             displayRateHz: display.format.rate,
             displayBitDepth: display.format.depth,
             displayLossy: display.lossy,
-            certaintyLevel: display.certainty.level
+            certaintyLevel: display.certainty.level,
+            predictedSwitch: predictedSwitchRecord?.timing
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(snapshot.evidenceAvailable)|\(snapshot.correlationConflict)|\(snapshot.publicationStatus)|"
@@ -995,6 +1068,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + "\(snapshot.decoderFeed ?? "")|\(snapshot.upcoming?.stage ?? "")|\(snapshot.upcoming?.rateHz ?? 0)|"
             + "\(snapshot.upcoming?.bitDepth ?? 0)|\(snapshot.deviceRateHz ?? 0)|\(snapshot.deviceBitDepth ?? 0)|"
             + "\(snapshot.midiSetupStatus ?? "")|"
+            + "\(snapshot.predictedSwitch.map { "\($0.decidedAt.timeIntervalSince1970):\($0.timingText)" } ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }
         do {
@@ -1075,6 +1149,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 entry.tag = choice ?? -1
                 entry.state = choice == lead ? .on : .off
             }
+            predictive.addItem(.separator())
+            append(
+                "Pause Music While the Device Switches (Experimental)",
+                action: #selector(togglePauseDuringSwitch), to: predictive
+            ).state = settings.midiSetupPauseDuringSwitch ? .on : .off
             let parent = append("Switch Ahead of Track Change (Experimental)")
             parent.indentationLevel = 1
             parent.submenu = predictive
@@ -1571,7 +1650,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let prompt = NSAlert()
             prompt.messageText = "Switch ahead of the track change?"
             prompt.informativeText = """
-                Music buffers the next track several seconds early and logs the format it chose. With this option RateCue writes that format to the selected device at, or slightly before, the moment the current track is predicted to end, so the device is ready when the next track starts.
+                Music buffers the next track several seconds early and logs the format it chose. With this option RateCue writes that format to the selected device at, or slightly before, the moment the current track is predicted to end, so the device is ready when the next track starts. When Music is told to skip to the next track, or to go back to the one before, RateCue writes the format Music queued for it at once.
 
                 The write happens before Music shows the next track. An early write cuts into the end of the current track. If the track change does not happen, RateCue restores the previous format. This option has not been qualified on any hardware.
                 """
@@ -1581,6 +1660,25 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard prompt.runModal() == .alertFirstButtonReturn else { return }
         }
         updatePreference(.midiSetupPredictiveLead(sender.tag))
+    }
+
+    @objc private func togglePauseDuringSwitch() {
+        guard !settings.midiSetupPauseDuringSwitch else {
+            updatePreference(.midiSetupPauseDuringSwitch(false))
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Pause Music while the device switches?"
+        prompt.informativeText = """
+            With this option, a write made just before a track ends pauses Music first and starts it again when the device reports the new format. Nothing is skipped, but there is a short silence, and Music shows as paused for that moment. A write made when you skip to the next track or go back to the one before does not pause Music.
+
+            It applies only while Switch Ahead of Track Change is on. If Music does not start again, press Play. If you pause Music yourself in that moment, RateCue will start it again. This option has not been qualified on any hardware.
+            """
+        prompt.addButton(withTitle: "Enable")
+        prompt.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        updatePreference(.midiSetupPauseDuringSwitch(true))
     }
 
     @objc private func toggleMIDISetupSwitcher() {
@@ -1672,7 +1770,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func considerMIDISetupSwitch(
         rate: Int, depth: Int?, source: MIDISetupEvidenceSource, boundary: TimeInterval,
-        trackID: String, observedSample: PlaybackSample?
+        trackID: String, observedSample: PlaybackSample?, trackRate: Int? = nil
     ) {
         let attempt = MIDISetupAttempt(epoch: epoch, rate: rate, depth: depth)
         // While a predicted write stands, the device is deliberately ahead of the track that is ending.
@@ -1690,7 +1788,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             epoch: epoch, trackID: trackID, rate: rate, depth: depth, source: source,
             playbackBoundary: boundary,
             observedAt: ProcessInfo.processInfo.systemUptime,
-            endpoint: preferred.endpoint
+            endpoint: preferred.endpoint, trackRate: trackRate
         )
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate,
@@ -1759,13 +1857,16 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Runs one guarded write off the main actor. `completion` runs only if the switcher is still enabled.
+    /// With `lastPlayback`, the check before the write does not ask Music anything.
     private func startMIDISetupSwitch(
         _ request: MIDISetupSwitchRequest, candidate: MIDISetupSwitchCandidate, device preferred: OutputDevice,
-        pid: pid_t, status: String, completion: @escaping @MainActor (MIDISetupSwitcher.Outcome) -> Void
+        pid: pid_t, status: String, holdPlayback: Bool = false, lastPlayback: Playback? = nil,
+        completion: @escaping @MainActor (MIDISetupSwitcher.Outcome) -> Void
     ) {
         midiSetupSwitchToken += 1
         let token = midiSetupSwitchToken
         midiSetupSwitchIsPredictive = candidate.source.precedesPlayback
+        midiSetupSwitchHoldsPlayback = holdPlayback
         midiSetupStatus = status
         appendLog("MIDI Setup Switcher: \(status)")
         updateButton()
@@ -1779,15 +1880,22 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     musicPID: pid,
                     settings: activeSettings,
                     observe: {
-                        PlaybackSample.collect(
-                            pid: pid, automation: true, folder: nil, includeRateEstimate: true
-                        )
+                        if let lastPlayback {
+                            return PlaybackSample.collectForSkipWrite(pid: pid, lastPlayback: lastPlayback)
+                        }
+                        // A write made ahead of the track change has no time for a full sample.
+                        return candidate.source.precedesPlayback
+                            ? PlaybackSample.collectForPredictedWrite(pid: pid, endingTrackID: candidate.trackID)
+                            : PlaybackSample.collect(
+                                pid: pid, automation: true, folder: nil, includeRateEstimate: true
+                            )
                     },
                     stillEnabled: {
                         guard let current = try? SettingsStore().read() else { return false }
                         return current.midiSetupSwitcher && current.monitorMusic
                             && current.preferredOutputUID == preferred.uid
-                    }
+                    },
+                    hold: holdPlayback ? .music(pid: pid, device: preferred) : nil
                 )
             }
             let outcome = await withTaskCancellationHandler {
@@ -1799,6 +1907,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if midiSetupSwitchToken == token {
                 midiSetupSwitchTask = nil
                 midiSetupSwitchIsPredictive = false
+                midiSetupSwitchHoldsPlayback = false
+            }
+            if outcome.pausedAt != nil, outcome.resumedAt == nil {
+                appendLog("MIDI Setup Switcher: Music was paused for the switch and did not start again; press Play.")
             }
             guard !Task.isCancelled, settings.midiSetupSwitcher else { return }
             completion(outcome)
@@ -1838,48 +1950,148 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             predictiveAttemptLifecycle = upcoming.lifecycle
             return
         case let .fire(boundary):
-            predictiveAttemptLifecycle = upcoming.lifecycle
-            let candidate = MIDISetupSwitchCandidate(
-                epoch: epoch, trackID: trackID, rate: upcoming.rate, depth: upcoming.depth, source: .prebuffer,
-                playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
+            startPredictedWrite(
+                of: upcoming, endingTrackID: trackID, sample: sample, preferred: preferred, pid: pid,
+                leadMilliseconds: leadMilliseconds, boundary: boundary, now: now
             )
-            let decision = MIDISetupSwitcher.decide(
-                candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
-                playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now
-            )
-            // Nothing to do when the next track plays in the format the device already has.
-            guard decision.reason == .ready, let request = decision.request,
-                  let previousRate = preferred.nominalRate else { return }
-            let lifecycle = upcoming.lifecycle
-            let early = Int(((boundary - now) * 1_000).rounded())
-            startMIDISetupSwitch(
-                request, candidate: candidate, device: preferred, pid: pid,
-                status: "Preparing \(request.summary) for the next track, \(early) ms before its predicted start…"
-            ) { [weak self] outcome in
-                guard let self else { return }
-                if outcome.disposition == .submitted, outcome.warning == nil {
-                    self.predictiveSwitch = PredictiveSwitch(
-                        lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
-                        previousRate: previousRate, previousDepth: preferred.physicalFormat?.bitDepth,
-                        summary: request.summary
-                    )
-                    self.midiSetupStatus = "Prepared \(request.summary) ahead of the next track; awaiting its decoder report."
-                } else {
-                    self.midiSetupStatus = "Predicted switch did not complete: "
-                        + (outcome.warning ?? "the write was not accepted.")
-                }
-                self.appendLog("MIDI Setup Switcher: \(self.midiSetupStatus!)")
-            }
         }
+    }
+
+    /// Music logs a skip to the next item about 200 ms before that item starts. With Switch Ahead on, the
+    /// format Music queued or buffered for the item is written at once, so the device changes as the
+    /// item starts. A decoder report would change it half a second into the track.
+    private func considerSkipSwitch(requestedAt: Date) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let commandAge = Date().timeIntervalSince(requestedAt)
+        guard let context = commandWriteContext(recordAge: commandAge, now: now),
+              let upcoming = decoderTracker.upcoming(now: Date()), !upcoming.changesCurrentItem,
+              predictiveAttemptLifecycle != upcoming.lifecycle else { return }
+        let skipAt = now - max(0, commandAge)
+        startPredictedWrite(
+            of: upcoming, endingTrackID: context.trackID, sample: context.sample, preferred: context.preferred,
+            pid: context.pid, leadMilliseconds: context.leadMilliseconds,
+            boundary: skipAt + SkipSwitch.expectedStartDelay, now: now, command: (.skip, skipAt)
+        )
+    }
+
+    /// Music logs a step back. When that goes to the item before, and not to the start of the item
+    /// playing, Music makes a new item, logs the variant it queues for it about 400 ms after the command,
+    /// and starts it some 300 ms after that. With Switch Ahead on, that format is written as soon as it
+    /// is logged, so the device changes before the item starts.
+    private func considerBackSwitch(queued event: MusicDecoderEvent, requestedAt backAt: TimeInterval) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let queueingAge = Date().timeIntervalSince(event.at)
+        guard let context = commandWriteContext(recordAge: queueingAge, now: now),
+              decoderTracker.isNewlyQueued(event.lifecycle),
+              let upcoming = decoderTracker.upcoming(now: Date()), upcoming.stage == .queued,
+              upcoming.lifecycle == event.lifecycle, predictiveAttemptLifecycle != upcoming.lifecycle else { return }
+        let queuedAt = now - max(0, queueingAge)
+        startPredictedWrite(
+            of: upcoming, endingTrackID: context.trackID, sample: context.sample, preferred: context.preferred,
+            pid: context.pid, leadMilliseconds: context.leadMilliseconds,
+            boundary: queuedAt + SkipSwitch.expectedStartDelayAfterQueueing, now: now, command: (.back, backAt)
+        )
+    }
+
+    /// What a write made on one of Music's transport commands needs: Switch Ahead on, no other write in
+    /// flight or standing, a record that arrived in time, and a recent sample of Music playing.
+    private func commandWriteContext(recordAge: TimeInterval, now: TimeInterval) -> (
+        sample: PlaybackSample, trackID: String, pid: pid_t, preferred: OutputDevice, leadMilliseconds: Int
+    )? {
+        guard settings.midiSetupSwitcher, let leadMilliseconds = settings.midiSetupPredictiveLeadMilliseconds,
+              automation, decoderFeedState.isRunning, midiSetupSwitchTask == nil, predictiveSwitch == nil,
+              let sample = previous, sample.format == nil,
+              let playback = sample.playback, playback.state == .playing, let trackID = playback.trackID,
+              let pid = previousMusicPID, let preferred = sample.preferredOutput(uid: preferredUID),
+              SkipSwitch.isActionable(commandAge: recordAge, sampleAge: now - sample.at) else { return nil }
+        return (sample, trackID, pid, preferred, leadMilliseconds)
+    }
+
+    private enum TransportCommand { case skip, back }
+
+    /// Starts a write of the format expected for the next item, before that item plays: at the predicted
+    /// end of the current track, or, with `command`, when Music was told to skip or to go back. Returns
+    /// whether a write was started; none is needed when the device already has the format.
+    @discardableResult
+    private func startPredictedWrite(
+        of upcoming: DecoderLifecycleTracker.Upcoming, endingTrackID trackID: String, sample: PlaybackSample,
+        preferred: OutputDevice, pid: pid_t, leadMilliseconds: Int, boundary: TimeInterval, now: TimeInterval,
+        command: (kind: TransportCommand, at: TimeInterval)? = nil
+    ) -> Bool {
+        predictiveAttemptLifecycle = upcoming.lifecycle
+        let candidate = MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: trackID, rate: upcoming.rate, depth: upcoming.depth, source: .prebuffer,
+            playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
+        )
+        let decision = MIDISetupSwitcher.decide(
+            candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
+            playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now
+        )
+        // Nothing to do when the next track plays in the format the device already has.
+        guard decision.reason == .ready, let request = decision.request,
+              let previousRate = preferred.nominalRate else { return false }
+        let lifecycle = upcoming.lifecycle
+        let early = Int(((boundary - now) * 1_000).rounded())
+        var timing = MenuDiagnosticsSnapshot.PredictedSwitch(
+            decidedAt: Date(), leadMilliseconds: leadMilliseconds,
+            predictedRateHz: upcoming.rate, predictedBitDepth: upcoming.depth,
+            deviceRateHzBefore: previousRate, deviceBitDepthBefore: preferred.physicalFormat?.bitDepth,
+            sampleAgeMilliseconds: MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: sample.at, to: now),
+            predictedBoundaryMilliseconds: early
+        )
+        let status: String
+        switch command {
+        case let (.skip, at)?:
+            timing.skipMilliseconds = MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: now, to: at)
+            status = "Preparing \(request.summary) for the track skipped to, "
+                + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the skip…"
+        case let (.back, at)?:
+            timing.backMilliseconds = MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: now, to: at)
+            status = "Preparing \(request.summary) for the track gone back to, "
+                + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the step back…"
+        case nil:
+            status = "Preparing \(request.summary) for the next track, \(early) ms before its predicted start…"
+        }
+        predictedSwitchRecord = PredictedSwitchRecord(timing: timing, lifecycle: lifecycle, decidedUptime: now)
+        // Music answers nothing between a skip or a step back and the start of the item it goes to: asked
+        // to pause, it pauses that item a tenth of a second in. Such a write therefore neither pauses Music
+        // nor reads it again.
+        startMIDISetupSwitch(
+            request, candidate: candidate, device: preferred, pid: pid, status: status,
+            holdPlayback: command == nil && settings.midiSetupPauseDuringSwitch,
+            lastPlayback: command == nil ? nil : sample.playback
+        ) { [weak self] outcome in
+            guard let self else { return }
+            if self.predictedSwitchRecord?.decidedUptime == now {
+                self.predictedSwitchRecord?.timing.note(outcome, decidedUptime: now)
+                // A write that completed is logged once the next track settles it.
+                if self.predictedSwitchRecord?.timing.isPending == false { self.logPredictedSwitchTiming() }
+            }
+            if outcome.disposition == .submitted, outcome.warning == nil {
+                self.predictiveSwitch = PredictiveSwitch(
+                    lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
+                    previousRate: previousRate, previousDepth: preferred.physicalFormat?.bitDepth,
+                    summary: request.summary
+                )
+                self.midiSetupStatus = "Prepared \(request.summary) ahead of the next track; awaiting its decoder report."
+            } else {
+                self.midiSetupStatus = "Predicted switch did not complete: "
+                    + (outcome.warning ?? "the write was not accepted.")
+            }
+            self.appendLog("MIDI Setup Switcher: \(self.midiSetupStatus!)")
+        }
+        return true
     }
 
     /// Settles a predicted write: the predicted item began, another track took over, or the current
     /// track kept playing and the device goes back to what it was.
     private func resolvePredictiveSwitch() {
+        notePredictedDecoderReport()
         guard let pending = predictiveSwitch, midiSetupSwitchTask == nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard settings.midiSetupSwitcher, automation else {
             predictiveSwitch = nil
+            settlePredictedSwitch("cancelled")
             return
         }
         if let report = decoderTracker.firstReport(of: pending.lifecycle) {
@@ -1888,9 +2100,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let offset = Int(((now - max(0, Date().timeIntervalSince(report.at)) - pending.firedAt) * 1_000).rounded())
             let reported = FormatText.format(rate: report.rate, depth: report.depth)
             appendLog(
-                "MIDI Setup Switcher: predicted track began \(offset) ms after the write; "
+                "MIDI Setup Switcher: predicted track began \(offset) ms after the decision to write; "
                     + "decoder reports \(reported), prepared \(pending.summary)"
             )
+            if let timing = predictedSwitchRecord?.timing {
+                settlePredictedSwitch(predictedOutcome(of: report, for: timing))
+            }
             return
         }
         guard let sample = previous, let playback = sample.playback, playback.state == .playing,
@@ -1898,12 +2113,14 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard trackID == pending.endingTrackID else {
             // Another track is showing; its own decoder report decides what the device needs.
             predictiveSwitch = nil
+            settlePredictedSwitch("superseded")
             return
         }
         let farFromEnd = now > pending.firedAt + 1
             && (playback.finish.flatMap { finish in playback.position.map { finish - $0 > 1.5 } } ?? false)
         guard farFromEnd || now > pending.boundary + 4 else { return }
         predictiveSwitch = nil
+        settlePredictedSwitch("trackChangeDidNotHappen")
         guard let pid = previousMusicPID, let preferred = sample.preferredOutput(uid: preferredUID) else { return }
         let candidate = MIDISetupSwitchCandidate(
             epoch: epoch, trackID: trackID, rate: pending.previousRate, depth: pending.previousDepth,
@@ -1928,6 +2145,41 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 : "Could not restore \(request.summary): " + (outcome.warning ?? "the write was not accepted.")
             self.appendLog("MIDI Setup Switcher: \(self.midiSetupStatus!)")
         }
+    }
+
+    /// Adds the next track's decoder report to the timing record, whether or not the write completed.
+    private func notePredictedDecoderReport() {
+        guard let record = predictedSwitchRecord, record.timing.decoderReportMilliseconds == nil,
+              let report = decoderTracker.firstReport(of: record.lifecycle) else { return }
+        let reportUptime = ProcessInfo.processInfo.systemUptime - max(0, Date().timeIntervalSince(report.at))
+        predictedSwitchRecord?.timing.decoderReportMilliseconds =
+            MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: record.decidedUptime, to: reportUptime)
+        guard !record.timing.isPending else { return }
+        // Music can show the next track before its decoder report arrives; the report still settles it.
+        if record.timing.outcome == "superseded" {
+            predictedSwitchRecord?.timing.outcome = predictedOutcome(of: report, for: record.timing)
+        }
+        // A write that did not complete has no later moment at which to log its timing.
+        logPredictedSwitchTiming()
+    }
+
+    private func predictedOutcome(
+        of report: DecoderLifecycleTracker.Stamp, for timing: MenuDiagnosticsSnapshot.PredictedSwitch
+    ) -> String {
+        report.rate == timing.predictedRateHz && report.depth == timing.predictedBitDepth
+            ? "confirmed" : "differentFormat"
+    }
+
+    /// Closes the timing record of a predicted write that is still open.
+    private func settlePredictedSwitch(_ outcome: String) {
+        guard predictedSwitchRecord?.timing.isPending == true else { return }
+        predictedSwitchRecord?.timing.outcome = outcome
+        logPredictedSwitchTiming()
+    }
+
+    private func logPredictedSwitchTiming() {
+        guard let timing = predictedSwitchRecord?.timing else { return }
+        appendLog("MIDI Setup Switcher: predicted switch timing: \(timing.timingText)")
     }
 
     @objc private func showLogs() {
@@ -2066,6 +2318,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MIDI Setup Switcher: \(settings.midiSetupSwitcher ? "on" : "off")\(midiSetupStatus.map { "; \($0)" } ?? "")
             Match bit depth: \(settings.midiSetupMatchBitDepth ? "on" : "off")
             Switch ahead of track change: \(settings.midiSetupPredictiveLeadMilliseconds.map { "\($0) ms early" } ?? "off")
+            Pause Music while the device switches: \(settings.midiSetupPauseDuringSwitch ? "on" : "off")
+            Last predicted switch: \(predictedSwitchRecord?.timing.timingText ?? "none")
             Preferred device format: \(deviceFormatText(previousDevice))
             Decoder feed: \(decoderFeedDescription)
             Up next: \(decoderTracker.upcoming(now: Date()).map(upcomingText) ?? "unknown")
@@ -2436,7 +2690,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Music buffers the next track early. Up Next shows the format it has chosen (buffered) or the best one on offer (queued) before the track starts.
 
             Matching your DAC
-            MIDI Setup Switcher (Experimental) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track.
+            MIDI Setup Switcher (Experimental) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track, or as soon as Music is told to skip to the next one or go back to the one before, and Pause Music While the Device Switches holds Music still for the change made before a track ends.
 
             Diagnostics
             Advanced Diagnostics holds the evidence behind the display, the device's formats, session logs, and tools for local test files. Copy Diagnostics puts a summary on the clipboard.

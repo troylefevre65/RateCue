@@ -68,4 +68,28 @@ public struct PlaybackSample: Sendable {
             return unavailable(message)
         }
     }
+
+    /// What the check before a write made ahead of a track change needs, and no more: whether Music is
+    /// playing, which track, and to which device. `collect` reads Music at more length than that check
+    /// has time for.
+    public static func collectForPredictedWrite(pid: pid_t, endingTrackID: String) -> PlaybackSample {
+        let at = ProcessInfo.processInfo.systemUptime
+        let playback = try? MusicObserver.observeForPredictedWrite(pid: pid, endingTrackID: endingTrackID)
+        let route = playback?.state == .playing ? AudioHardware.confirmedMusicOutputs(pid: pid) : nil
+        return PlaybackSample(
+            outputs: AudioHardware.outputs(), playback: playback, format: nil, route: route,
+            message: playback == nil ? "Music could not be read before the predicted write" : "", at: at
+        )
+    }
+
+    /// The check before a write made when Music is told to skip. Music answers no question until the
+    /// item skipped to has started, so what it last reported stands in for asking it again. The devices
+    /// and the route are read from Core Audio as they are now.
+    public static func collectForSkipWrite(pid: pid_t, lastPlayback: Playback) -> PlaybackSample {
+        let at = ProcessInfo.processInfo.systemUptime
+        let route = lastPlayback.state == .playing ? AudioHardware.confirmedMusicOutputs(pid: pid) : nil
+        return PlaybackSample(
+            outputs: AudioHardware.outputs(), playback: lastPlayback, format: nil, route: route, message: "", at: at
+        )
+    }
 }
