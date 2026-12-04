@@ -24,6 +24,8 @@ public enum DamonCLI {
                                                (default off).
         --show-rate <on|off>
         --show-depth <on|off>
+        --automatic-update-check <on|off>      Ask GitHub once a day whether a newer release is published
+                                               (default off).
     --auto-read-panel <on|off>                 Experimental: lets the menu app operate Music's Lossless panel.
     --camera-verification <on|off>             Does not request camera access; grant it in the menu first.
     --relay-verification <on|off>              Does not request microphone access; grant it in the menu first.
@@ -31,6 +33,8 @@ public enum DamonCLI {
       authorize-music                              Request Music Automation access explicitly.
       status                                       Read a fresh Music and device snapshot as JSON.
       menu-status                                  Read the running menu app's latest diagnostics.
+      check-for-updates                            Ask GitHub for the newest release and compare it with this
+                                                    version. Installs nothing.
       assess-first-track <trace.json> [--deadline-ms <N>] [--timeline]
                                                     Assess an exported trace offline; no live collection.
       first-track-trace restart                    Restart capture in a trace-enabled menu app.
@@ -173,6 +177,28 @@ public enum DamonCLI {
         }
     }
 
+    struct UpdateReport: Encodable, Equatable {
+        let currentVersion: String
+        let newestVersion: String?
+        let updateAvailable: Bool
+        let page: String
+
+        init(_ outcome: UpdateCheck.Outcome) {
+            switch outcome {
+            case let .available(release, current):
+                currentVersion = current.description
+                newestVersion = release.version.description
+                updateAvailable = true
+                page = release.page.absoluteString
+            case let .current(current, newest):
+                currentVersion = current.description
+                newestVersion = newest?.version.description
+                updateAvailable = false
+                page = (newest?.page ?? UpdateCheck.releasesPage).absoluteString
+            }
+        }
+    }
+
     private struct CheckResult: Encodable {
         let passed: Bool
         let issues: [String]
@@ -230,6 +256,12 @@ public enum DamonCLI {
                     throw CommandError("Menu diagnostics are stale or no longer belong to a running RateCue app.", exitCode: 1)
                 }
                 try printJSON(snapshot, dateEncodingStrategy: .iso8601)
+            case "check-for-updates":
+                try requireArgumentCount(args, 1)
+                switch UpdateCheck.run(currentVersion: try AppInformation().version) {
+                case let .success(outcome): try printJSON(UpdateReport(outcome))
+                case let .failure(failure): throw CommandError(failure.localizedDescription, exitCode: 1)
+                }
             case "assess-first-track":
                 let usage = "Use assess-first-track <trace.json> [--deadline-ms <1...120000>] [--timeline]."
                 guard args.count >= 2 else { throw CommandError(usage) }
@@ -687,7 +719,7 @@ public enum DamonCLI {
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
                             "--auto-read-panel", "--camera-verification", "--relay-verification",
                             "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
-                            "--midi-switch-ahead", "--midi-switch-pause"],
+                            "--midi-switch-ahead", "--midi-switch-pause", "--automatic-update-check"],
             flags: ["--clear-local-audio"]
         )
         guard !options.isEmpty else { throw CommandError("Provide at least one option to 'config set'.") }
@@ -706,7 +738,8 @@ public enum DamonCLI {
             ("--developer-mode", SettingEdit.developerMode),
             ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher),
             ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth),
-            ("--midi-switch-pause", SettingEdit.midiSetupPauseDuringSwitch)
+            ("--midi-switch-pause", SettingEdit.midiSetupPauseDuringSwitch),
+            ("--automatic-update-check", SettingEdit.automaticUpdateCheck)
         ] {
             if let value = options[key] {
                 guard value == "on" || value == "off" else { throw CommandError("\(key) expects 'on' or 'off'.") }

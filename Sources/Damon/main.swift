@@ -64,6 +64,13 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private let store = SettingsStore()
     private var settings = DamonSettings()
+    /// What GitHub answered the last time it was asked for the releases.
+    private var updateOutcome: UpdateCheck.Outcome?
+    private var updateCheckInFlight = false
+    /// True when the listener asked for the check in flight, so its result is shown and not only logged.
+    private var updateCheckAnnounces = false
+    private var updateCheckFailedAt: Date?
+    private var automaticUpdateTask: Task<Void, Never>?
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private var refresh: Task<Void, Never>?
@@ -254,6 +261,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         refresh?.cancel()
+        automaticUpdateTask?.cancel()
         panelTask?.cancel()
         automaticPanelTask?.cancel()
         logEvidenceTask?.cancel()
@@ -811,8 +819,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     lastDeveloperRefreshAt = 0
                 }
             }
+            let updateOptionChanged = next.automaticUpdateCheck != settings.automaticUpdateCheck
             settings = next
             settingsError = nil
+            if updateOptionChanged { scheduleAutomaticUpdateCheck() }
             return true
         } catch {
             automaticPanelTask?.cancel()
@@ -1335,9 +1345,19 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         append("About RateCue…", action: #selector(showAbout))
+        if case let .available(release, _) = updateOutcome {
+            append(UpdateCheck.menuTitle(for: release), action: #selector(showAvailableUpdate))
+        }
+        if updateCheckInFlight {
+            append("Checking for Updates…")
+        } else {
+            append("Check for Updates…", action: #selector(checkForUpdates))
+        }
         append("Help…", action: #selector(showHelp))
         append("Credits…", action: #selector(showCredits))
         menu.addItem(.separator())
+        append("Check for Updates Automatically", action: #selector(toggleAutomaticUpdateCheck)).state =
+            settings.automaticUpdateCheck ? .on : .off
         let login = SMAppService.mainApp.status
         append("Launch at Login", action: #selector(toggleLogin)).state =
             login == .enabled ? .on : login == .requiresApproval ? .mixed : .off
@@ -2678,6 +2698,107 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func checkForUpdates() {
+        Task { [weak self] in await self?.runUpdateCheck(announce: true) }
+    }
+
+    @objc private func showAvailableUpdate() {
+        guard let updateOutcome else { return }
+        show(UpdateCheck.notice(for: .success(updateOutcome)))
+    }
+
+    /// Asks GitHub for the releases. A check the listener asked for reports whatever comes back. The daily
+    /// one only adds a line to the menu when there is a newer release.
+    private func runUpdateCheck(announce: Bool) async {
+        if announce { updateCheckAnnounces = true }
+        guard !updateCheckInFlight else { return }
+        updateCheckInFlight = true
+        let version = (try? AppInformation().version) ?? ""
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<UpdateCheck.Outcome, UpdateCheck.Failure>, Never>) in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: UpdateCheck.run(currentVersion: version))
+            }
+        }
+        updateCheckInFlight = false
+        appendLog(UpdateCheck.summary(of: result))
+        switch result {
+        case let .success(outcome):
+            updateOutcome = outcome
+            updateCheckFailedAt = nil
+            defaults.set(Date().timeIntervalSince1970, forKey: "updateCheckedAt")
+        case .failure:
+            updateCheckFailedAt = Date()
+        }
+        guard updateCheckAnnounces else { return }
+        updateCheckAnnounces = false
+        show(UpdateCheck.notice(for: result))
+    }
+
+    /// When GitHub last answered a check, by hand or automatic. It is kept across launches.
+    private var updateAnsweredAt: Date? {
+        let answered = defaults.double(forKey: "updateCheckedAt")
+        return answered > 0 ? Date(timeIntervalSince1970: answered) : nil
+    }
+
+    private func show(_ notice: UpdateNotice) {
+        let prompt = NSAlert()
+        prompt.messageText = notice.title
+        prompt.informativeText = notice.detail
+        let pageButton: NSApplication.ModalResponse = notice.offersDownload ? .alertFirstButtonReturn : .alertSecondButtonReturn
+        if notice.offersDownload {
+            prompt.addButton(withTitle: notice.pageButton)
+            prompt.addButton(withTitle: "Not Now")
+        } else {
+            prompt.addButton(withTitle: "OK")
+            prompt.addButton(withTitle: notice.pageButton)
+        }
+        NSApp.activate()
+        guard prompt.runModal() == pageButton else { return }
+        if !NSWorkspace.shared.open(notice.page) {
+            alert("The page could not be opened", detail: notice.page.absoluteString)
+        }
+    }
+
+    /// Starts or stops the daily check to match the option. A check made by hand counts as that day's.
+    private func scheduleAutomaticUpdateCheck() {
+        automaticUpdateTask?.cancel()
+        automaticUpdateTask = nil
+        guard settings.automaticUpdateCheck else { return }
+        automaticUpdateTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                let delay = UpdateCheck.automaticDelay(
+                    lastAnswered: self.updateAnsweredAt, lastFailed: self.updateCheckFailedAt, now: Date()
+                )
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled else { return }
+                // A check made by hand while this one waited puts it off.
+                guard UpdateCheck.automaticCheckIsDue(
+                    lastAnswered: self.updateAnsweredAt, lastFailed: self.updateCheckFailedAt, now: Date()
+                ) else { continue }
+                await self.runUpdateCheck(announce: false)
+            }
+        }
+    }
+
+    @objc private func toggleAutomaticUpdateCheck() {
+        guard !settings.automaticUpdateCheck else {
+            updatePreference(.automaticUpdateCheck(false))
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Check for updates automatically?"
+        prompt.informativeText = """
+            Once a day, RateCue will ask GitHub for the list of its releases and add a line to this menu when there is a newer one. It downloads and installs nothing.
+
+            The request shows GitHub this Mac's network address, as any visit to a website does, and the version of RateCue you have. It carries nothing about you, your library or what you play. With this option off, RateCue contacts GitHub only when you choose Check for Updates.
+            """
+        prompt.addButton(withTitle: "Check Automatically")
+        prompt.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        updatePreference(.automaticUpdateCheck(true))
+    }
+
     @objc private func showHelp() {
         alert("RateCue Help", detail: """
             Getting started
@@ -2691,6 +2812,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             Matching your DAC
             MIDI Setup Switcher (Experimental) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track, or as soon as Music is told to skip to the next one or go back to the one before, and Pause Music While the Device Switches holds Music still for the change made before a track ends.
+
+            Updates
+            Check for Updates asks GitHub for RateCue's releases and tells you whether there is a newer one. It installs nothing: the new version is a download that replaces the app in Applications. Check for Updates Automatically does the same once a day and adds a line to this menu when there is one.
 
             Diagnostics
             Advanced Diagnostics holds the evidence behind the display, the device's formats, session logs, and tools for local test files. Copy Diagnostics puts a summary on the clipboard.

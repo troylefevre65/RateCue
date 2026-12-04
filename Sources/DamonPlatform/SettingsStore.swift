@@ -20,6 +20,8 @@ public struct DamonSettings: Encodable, Equatable, Sendable {
     public var midiSetupPredictiveLeadMilliseconds: Int?
     /// Pauses Music while a write made ahead of the track change takes effect, and starts it again after.
     public var midiSetupPauseDuringSwitch = false
+    /// Asks GitHub once a day whether a newer release is published. Off, RateCue asks only when told to.
+    public var automaticUpdateCheck = false
 
     public static let predictiveLeadChoices = [0, 150, 300, 500]
 
@@ -47,6 +49,7 @@ public enum SettingEdit: Sendable {
     case midiSetupMatchBitDepth(Bool)
     case midiSetupPredictiveLead(Int?)
     case midiSetupPauseDuringSwitch(Bool)
+    case automaticUpdateCheck(Bool)
 }
 
 public struct SettingsStore: Sendable {
@@ -65,7 +68,7 @@ public struct SettingsStore: Sendable {
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
                     "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification",
                     "developerMode", "midiSetupSwitcher", "midiSetupMatchBitDepth", "midiSetupPredictiveLeadMs",
-                    "midiSetupPauseDuringSwitch"]
+                    "midiSetupPauseDuringSwitch", "automaticUpdateCheck"]
         let values = CFPreferencesCopyMultiple(keys as CFArray, domain as CFString,
                                                kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
         var settings = DamonSettings()
@@ -88,6 +91,7 @@ public struct SettingsStore: Sendable {
         settings.midiSetupPredictiveLeadMilliseconds = (values["midiSetupPredictiveLeadMs"] as? Int)
             .flatMap { (0...1_000).contains($0) ? $0 : nil }
         settings.midiSetupPauseDuringSwitch = values["midiSetupPauseDuringSwitch"] as? Bool ?? false
+        settings.automaticUpdateCheck = values["automaticUpdateCheck"] as? Bool ?? false
         return settings
     }
 
@@ -122,6 +126,7 @@ public struct SettingsStore: Sendable {
             case let .midiSetupPredictiveLead(milliseconds):
                 set("midiSetupPredictiveLeadMs", milliseconds.map { max(0, min(1_000, $0)) })
             case let .midiSetupPauseDuringSwitch(on): set("midiSetupPauseDuringSwitch", on)
+            case let .automaticUpdateCheck(on): set("automaticUpdateCheck", on)
             }
         }
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }
