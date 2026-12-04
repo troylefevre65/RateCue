@@ -18,6 +18,8 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 - [Core Audio: what RateCue reads and writes](#core-audio-what-ratecue-reads-and-writes)
 - [Command line](#command-line)
 - [Checking for updates](#checking-for-updates)
+- [Presentation Mode](#presentation-mode)
+- [Other rate switchers](#other-rate-switchers)
 - [Developer Mode](#developer-mode)
 - [Experimental MCP adapter](#experimental-mcp-adapter)
 - [Build, test and package](#build-test-and-package)
@@ -60,6 +62,8 @@ RateCue menu app
 - **Core Audio.** Property reads and listeners on the system, device, stream and process objects. Two properties are ever written, both behind the guards in [Writing a format](#writing-a-format). RateCue does no audio input or output.
 - **The snapshot.** The app writes `menu-status.json` atomically. `menu-status`, the MCP helper and [StreamWatch](https://github.com/troylefevre65/StreamWatch) read it.
 - **The request channel.** A client posts a distributed notification naming an allowlisted action, and the app answers in one owner-only file. See [How the channels work](#how-the-channels-work).
+- **Other apps.** RateCue reads the list of running apps to see whether LosslessSwitcher is among them, and only reports it. See [Other rate switchers](#other-rate-switchers).
+- **The display.** With **Presentation Mode** on, one power assertion against display sleep while Music plays. See [Presentation Mode](#presentation-mode).
 - **The network.** One request, to GitHub, for the list of RateCue's releases, and only when the listener asks or has turned on the daily check. See [Checking for updates](#checking-for-updates). Developer Mode's model checks are the only other use.
 
 ### The refresh loop
@@ -101,6 +105,7 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 | [`Sources/DamonPlatform/FirstTrackDiagnostics.swift`](Sources/DamonPlatform/FirstTrackDiagnostics.swift) | The first-track trace recorder, its assessment and timeline. |
 | [`Sources/DamonPlatform/SettingsStore.swift`](Sources/DamonPlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/DamonPlatform/AppInformation.swift) | Preferences, in the `org.damon.BitStreamManager` domain; version and build. |
 | [`Sources/DamonPlatform/UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift) | The check for a newer release: the request to GitHub, version comparison, the daily schedule and the wording of the result. |
+| [`Sources/DamonPlatform/PresentationMode.swift`](Sources/DamonPlatform/PresentationMode.swift), [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift) | Keeping the display awake while Music plays; recognising LosslessSwitcher among the running apps and wording the warning. |
 | [`Sources/DamonPlatform/DamonCLI.swift`](Sources/DamonPlatform/DamonCLI.swift) | Every CLI command. |
 | [`Sources/DamonPlatform/StreamWatchDeveloper.swift`](Sources/DamonPlatform/StreamWatchDeveloper.swift), [`StreamWatchModels.swift`](Sources/DamonPlatform/StreamWatchModels.swift) | Developer Mode: LaunchAgent status and control, saved models, keys in the Keychain. |
 | [`Sources/Damon/main.swift`](Sources/Damon/main.swift) | `DamonApp`: the menu, the refresh loop, and the wiring between evidence, display and switching. |
@@ -764,6 +769,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --midi-switch-ahead off\|<0...1000>` | Experimental: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `config set --midi-switch-pause on\|off` | Experimental: pause Music while that early write takes effect, and start it again afterwards (default off). |
 | `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
+| `config set --presentation-mode on\|off` | Keep the display awake, and the screen saver away, while Music is playing (default off). It needs `--monitor-music on`. |
 | `check-for-updates` | Ask GitHub for RateCue's releases and compare the newest with this version. Returns JSON. It makes one network request, and downloads and installs nothing. See [Checking for updates](#checking-for-updates). |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
@@ -783,7 +789,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, and `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running. Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -959,6 +965,61 @@ GitHub allows 60 requests an hour from one network address without an account. O
 It exits 0 when GitHub answered, whether or not there is an update, and 1 with a message when the check failed. It does not need the menu app to be running.
 
 **What a release must do to be found.** Be published, not a draft, with a tag of the form `vX.Y.Z` that matches `CFBundleShortVersionString` in that build. Marking it a pre-release is fine.
+
+## Presentation Mode
+
+**Presentation Mode** keeps the display awake while Music is playing. With the display kept awake, macOS does not start the screen saver, and so the screen does not lock on its own. It is off by default, the menu asks before turning it on, and it is not in 0.3.0. The code is [`PresentationMode.swift`](Sources/DamonPlatform/PresentationMode.swift).
+
+**What it holds.** One power assertion, taken with `ProcessInfo.beginActivity(options: .idleDisplaySleepDisabled)`. `pmset -g assertions` lists it as:
+
+```
+PreventUserIdleDisplaySleep named: "RateCue Presentation Mode: Music is playing"
+```
+
+That is the assertion a video player holds. RateCue changes no system setting and sends no input events.
+
+**When it holds it.** After every refresh, RateCue holds the assertion if all of these are true, and gives it up otherwise:
+
+| Condition | Why |
+| --- | --- |
+| **Presentation Mode** is on | The listener's choice |
+| **Monitor Apple Music** is on | It is how RateCue knows what Music is doing |
+| Music is playing, or was seen playing less than 60 seconds ago | The 60 seconds cover a track change, a short pause, the pause RateCue makes around an early write, and a reading of Music that failed |
+
+So when an album ends, or Music is paused for more than a minute, the display follows the system's settings again. The assertion is also given up when RateCue quits.
+
+**Why the screen saver stays away.** The screen saver is started by `loginwindow`. Its program on macOS 27.2 carries the name `PreventUserIdleDisplaySleep` and the log message `PMNoDisplaySleepEnabled so do not launch screen saver`, beside `PMDisplaySleepIsBlocked IS blocked`. It also carries a managed setting, `DisableDisplaySleepBlockedForScreensaverLaunch`, by which an administrator can make the screen saver start anyway. That setting is not present on the development Mac.
+
+**What has been checked, and what has not.** The assertion is taken and given back, once, and `pmset` lists it as a display-sleep assertion: a test does this for real ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). The Mac has not yet been left idle for its screen saver delay (20 minutes on the development Mac) with Presentation Mode on, so the screen saver staying away is read from `loginwindow`, not yet watched. A report from macOS 12.1 on Apple's developer forum says a display-sleep assertion did not hold the screen saver off there.
+
+**What it does not do.** It does not stop a screen lock the listener asks for, a hot corner, or sleep from closing a lid. It does not keep the Mac awake when Music is not playing.
+
+`menu-status` carries `displayKeptAwake`, true while the assertion is held. The session log notes each time it is taken and given up.
+
+## Other rate switchers
+
+Two apps that each set the device's sample rate to follow Music will undo each other's work. RateCue looks for one it knows of and says so. It does nothing else about it: it does not quit, pause or change the other app, and its own switching carries on as set. The code is [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift). It is not in 0.3.0.
+
+**What is looked for.** The list holds one app:
+
+| App | Recognised by |
+| --- | --- |
+| [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher) | Bundle identifier `com.vincent-neo.LosslessSwitcher`, in any letter case, or an executable named `LosslessSwitcher` |
+
+Both were read from LosslessSwitcher 3.0 as installed. The executable name is there for a copy built from source under another identifier. A name that only begins the same way, such as `LosslessSwitcherHelper`, is not a match.
+
+**How.** Every five seconds, and each time the menu opens, RateCue reads the list of running apps from `NSWorkspace` and compares it with the list above. It reads only each app's bundle identifier and executable name.
+
+**What the listener sees.**
+
+- A line in the menu under **Status**: **⚠ LosslessSwitcher Is Running…**. Choosing it explains the conflict and what to do. The wording depends on whether RateCue is itself set to switch.
+- The warning mark `⚠` in the menu bar, only while **MIDI Setup Switcher** or **Auto Switch Sample Rate** is on. With RateCue only showing the format there is no conflict, and no mark.
+- A paragraph in the confirmation for **MIDI Setup Switcher**, if LosslessSwitcher is running when it is turned on.
+- A line in the session log when it starts and when it quits.
+
+`menu-status` carries `otherRateSwitchers`, the names of those running, and **Copy Diagnostics** has the same.
+
+**What has been checked, and what has not.** Matching is tested against LosslessSwitcher's identifiers ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). It has not been run with LosslessSwitcher open, because that would have set it switching the DAC under a listening session. What the two apps do to a device when both switch has not been measured.
 
 ## Developer Mode
 
@@ -1247,6 +1308,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`AudioChangeMonitorTests.swift`](Tests/DamonTests/AudioChangeMonitorTests.swift) | Listener bookkeeping and the refresh gate, with a substitute driver. |
 | [`FirstTrackDiagnosticsTests.swift`](Tests/DamonTests/FirstTrackDiagnosticsTests.swift) | The trace recorder and its assessment. |
 | [`MCPAdapterTests.swift`](Tests/DamonTests/MCPAdapterTests.swift) | The MCP server and tools. |
+| [`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
 | [`UpdateCheckTests.swift`](Tests/DamonTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/DamonTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/DamonTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |

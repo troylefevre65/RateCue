@@ -21,7 +21,13 @@ Play something. The menu bar shows the format, for example `44.1 kHz / 24-bit`. 
 
 From then on, when a track's sample rate or bit depth differs from the DAC's current setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup. Turn the switcher off to stop. Nothing is changed while it is off.
 
+**If you use LosslessSwitcher, quit it first.** It changes the device's sample rate too, and with both switching, each can undo the other's change. RateCue shows **⚠ LosslessSwitcher Is Running…** in its menu while it is open, and does not quit it for you.
+
 To have RateCue start with your Mac, turn on **Launch at Login** in its menu.
+
+## Keep the screen on while you listen (optional)
+
+Turn on **Presentation Mode** in the RateCue menu. While Music is playing, the display stays awake, the screen saver does not start, and the Mac does not lock its screen on its own. A minute after Music stops or is paused, your usual settings apply again. It needs **Monitor Apple Music** to be on, and it is off until you turn it on. Lock the screen yourself if you leave the Mac with others around.
 
 ## What macOS will ask for
 
@@ -81,6 +87,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 
 - **There is no "Open Anyway" button.** Try to open RateCue once more so that macOS records the block, then look again in **Privacy & Security**. Or remove the download flag in Terminal: `xattr -dr com.apple.quarantine /Applications/RateCue.app`
 - **No format appears.** Check that **Monitor Apple Music** is on and that Music is playing. Then check **System Settings → Privacy & Security → Automation** and make sure Music is enabled under RateCue.
+- **The DAC changes twice, or ends on the wrong rate.** Another app may be switching it as well. If the RateCue menu shows **⚠ LosslessSwitcher Is Running…**, quit LosslessSwitcher, or turn off **MIDI Setup Switcher** and let RateCue only show the format.
 - **The DAC does not change.** Check that your DAC is the one selected under **Select Output Device**, and that Music is playing through it. RateCue does not reroute audio.
 - **Something else.** See [Troubleshooting](README.md#troubleshooting) in the README, or [open an issue](https://github.com/troylefevre65/RateCue/issues).
 

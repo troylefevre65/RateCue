@@ -9,6 +9,9 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - **Check for Updates…** in the menu. RateCue asks GitHub for its published releases and says whether there is one newer than the version you have. If there is, it offers to open that release's page. It downloads and installs nothing. Also `check-for-updates` on the command line, with JSON output.
 - **Check for Updates Automatically** (off by default). Once a day RateCue makes the same check and adds a line to its menu when a newer release is out. Turning it on asks first and says what the request shows GitHub: your network address and the version of RateCue, and nothing about you or what you play. Also `config set --automatic-update-check`.
 
+- **Presentation Mode** (off by default). While Music is playing, RateCue keeps the display awake, so the screen saver does not start and the Mac does not lock its screen on its own. It lets go a minute after Music stops or is paused. It needs **Monitor Apple Music**. Also `config set --presentation-mode`, and `displayKeptAwake` in `menu-status`.
+- A warning when LosslessSwitcher is running. It changes the device's sample rate too, and with RateCue's switching on as well, each can undo the other's change. The menu shows **⚠ LosslessSwitcher Is Running…**, which explains what to do, the menu bar shows the warning mark while RateCue's own switching is on, and the session log notes when LosslessSwitcher starts and quits. RateCue does not quit it. `menu-status` carries `otherRateSwitchers`.
+
 ### Changed
 
 - RateCue now uses the network outside Developer Mode, for the update check and for nothing else, and only when you choose **Check for Updates…** or have turned the automatic check on. The specification's rule against shipping an updater command is replaced by one that allows a check and forbids downloading or installing.

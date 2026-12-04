@@ -124,6 +124,7 @@ Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the
 - **Music Automation denied:** grant access under **Privacy & Security → Automation**. The bundled app and terminal-launched CLI may require separate grants; `authorize-music` requests access for the CLI.
 - **Accessibility enabled but RateCue reports denied:** check **Music Evidence → Accessibility Access…** for the running build. Development builds should use the persistent `RateCue Local Development` signing identity; if a different identity was used, restore that identity before reauthorizing the exact `RateCue.app`.
 - **Automatic depth waits or shows `—`:** Music must be playing with Now Playing available. The automatic reader can reopen an open panel or briefly open a closed panel, even while Music is active. Check **Advanced Diagnostics** for failures.
+- **`⚠ LosslessSwitcher Is Running…` in the menu:** LosslessSwitcher changes the device's sample rate too. With RateCue's MIDI Setup Switcher on as well, each can undo the other's change. Use one of them. RateCue does not quit other apps.
 - **Preferred device unavailable or route unconfirmed:** reconnect or select the intended device and check Music's actual output. RateCue does not silently select a replacement or reroute audio.
 - **Sensors unavailable:** camera and microphone verification requires a valid calibrated profile and separate permission; the packaged profile list is empty.
 
