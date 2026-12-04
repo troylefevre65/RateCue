@@ -17,6 +17,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 - [How a format is confirmed](#how-a-format-is-confirmed)
 - [Core Audio: what RateCue reads and writes](#core-audio-what-ratecue-reads-and-writes)
 - [Command line](#command-line)
+- [Checking for updates](#checking-for-updates)
 - [Developer Mode](#developer-mode)
 - [Experimental MCP adapter](#experimental-mcp-adapter)
 - [Build, test and package](#build-test-and-package)
@@ -59,6 +60,7 @@ RateCue menu app
 - **Core Audio.** Property reads and listeners on the system, device, stream and process objects. Two properties are ever written, both behind the guards in [Writing a format](#writing-a-format). RateCue does no audio input or output.
 - **The snapshot.** The app writes `menu-status.json` atomically. `menu-status`, the MCP helper and [StreamWatch](https://github.com/troylefevre65/StreamWatch) read it.
 - **The request channel.** A client posts a distributed notification naming an allowlisted action, and the app answers in one owner-only file. See [How the channels work](#how-the-channels-work).
+- **The network.** One request, to GitHub, for the list of RateCue's releases, and only when the listener asks or has turned on the daily check. See [Checking for updates](#checking-for-updates). Developer Mode's model checks are the only other use.
 
 ### The refresh loop
 
@@ -98,6 +100,7 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 | [`Sources/DamonPlatform/MenuDiagnostics.swift`](Sources/DamonPlatform/MenuDiagnostics.swift), [`AppExchange.swift`](Sources/DamonPlatform/AppExchange.swift) | The `menu-status.json` snapshot and the request and response channel. |
 | [`Sources/DamonPlatform/FirstTrackDiagnostics.swift`](Sources/DamonPlatform/FirstTrackDiagnostics.swift) | The first-track trace recorder, its assessment and timeline. |
 | [`Sources/DamonPlatform/SettingsStore.swift`](Sources/DamonPlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/DamonPlatform/AppInformation.swift) | Preferences, in the `org.damon.BitStreamManager` domain; version and build. |
+| [`Sources/DamonPlatform/UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift) | The check for a newer release: the request to GitHub, version comparison, the daily schedule and the wording of the result. |
 | [`Sources/DamonPlatform/DamonCLI.swift`](Sources/DamonPlatform/DamonCLI.swift) | Every CLI command. |
 | [`Sources/DamonPlatform/StreamWatchDeveloper.swift`](Sources/DamonPlatform/StreamWatchDeveloper.swift), [`StreamWatchModels.swift`](Sources/DamonPlatform/StreamWatchModels.swift) | Developer Mode: LaunchAgent status and control, saved models, keys in the Keychain. |
 | [`Sources/Damon/main.swift`](Sources/Damon/main.swift) | `DamonApp`: the menu, the refresh loop, and the wiring between evidence, display and switching. |
@@ -760,6 +763,8 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Experimental: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `config set --midi-switch-pause on\|off` | Experimental: pause Music while that early write takes effect, and start it again afterwards (default off). |
+| `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
+| `check-for-updates` | Ask GitHub for RateCue's releases and compare the newest with this version. Returns JSON. It makes one network request, and downloads and installs nothing. See [Checking for updates](#checking-for-updates). |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, automatic-panel status, and the timing of the last predicted switch (`predictedSwitch`) from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
@@ -886,6 +891,74 @@ For reproducible local input, generate the kit in a **new** directory:
   dist/QualificationKit/PCM/Damon-96000Hz-24bit.wav \
   dist/QualificationKit/ALAC/Damon-96000Hz-24bit.m4a
 ```
+
+## Checking for updates
+
+RateCue can say whether a newer release is published. It cannot update itself: nothing is downloaded and nothing is installed. The code is [`UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift). It is not in 0.3.0.
+
+**When it runs.** When the listener chooses **Check for Updates…**, when a script runs `check-for-updates`, and once a day while **Check for Updates Automatically** is on. That option is off by default, and the menu asks for confirmation before turning it on.
+
+**The request.** One `GET` to GitHub's public API:
+
+```
+https://api.github.com/repos/troylefevre65/RateCue/releases?per_page=20
+Accept: application/vnd.github+json
+User-Agent: RateCue/<version>
+```
+
+It is sent in an ephemeral `URLSession` with no cookie store, cache or credential store, and it times out after 15 seconds. GitHub sees the network address the request comes from and the running version. Nothing about the listener, Music, the library or the device is sent, and nothing but this request is sent to anyone. Outside Developer Mode it is the only network request RateCue makes.
+
+**Why the list and not `releases/latest`.** GitHub's `releases/latest` leaves out pre-releases, and every RateCue preview is published as one. On December 4, 2026, with 0.2.1 and 0.3.0 published, it answered 404. So RateCue reads the list and chooses for itself.
+
+**Choosing the newest.** From the list, RateCue keeps each entry that is not a draft and whose tag is a version: an optional `v`, then one to four whole numbers separated by dots, such as `v0.3.0`. A tag such as `nightly` or `v0.4.0-rc1` is passed over. The newest is the one with the highest version, compared number by number, so 0.10.0 is newer than 0.9.9 and 0.3 equals 0.3.0. The position of an entry in the list does not matter.
+
+| Running version against the newest | Result |
+| --- | --- |
+| Older | A newer release is available |
+| The same, or newer (a build from source ahead of the releases) | Up to date |
+| No entry with a version for a tag | Up to date; no release is listed |
+
+**The page it offers.** The address is built from the tag: `https://github.com/troylefevre65/RateCue/releases/tag/<tag>`. A tag that passed the test above holds only digits, dots and a leading `v`. The `html_url` in GitHub's answer is not used, so no address from the network is ever opened.
+
+**Failures.** A check that fails says why and changes nothing.
+
+| What happened | What RateCue reports |
+| --- | --- |
+| No connection, or no answer within 15 seconds | GitHub could not be reached, with the system's reason |
+| HTTP 429, or 403 with `x-ratelimit-remaining: 0` | GitHub is limiting requests from this network |
+| Any other status but 200 | The status |
+| A 200 whose body is not a JSON list, or is over 4 MB | The answer was not a list of releases |
+| A running version that is not a version, as in a bundle with an edited `Info.plist` | No request is made |
+
+GitHub allows 60 requests an hour from one network address without an account. One check is one request.
+
+**The automatic check.** It first runs 30 seconds after the option is turned on or the app starts, if a day has passed since the last answer. After an answer it waits 24 hours; after a failure, one hour. A check made by hand counts, so choosing **Check for Updates…** puts the next automatic one a day off, including one that was already waiting. The time of the last answer is kept in the app's preferences as `updateCheckedAt`. The time of the last failure is kept in memory only.
+
+**What the listener sees.**
+
+- After **Check for Updates…**: an alert with the result. When a newer release exists, its first button opens the release's page.
+- After an automatic check: no alert. When a newer release exists, the menu gains a line, **RateCue <version> Is Available…**, which opens the same alert. The line stays until the app is quit.
+- While a check is in flight, the menu shows **Checking for Updates…**.
+- Every check adds one line to the session log, such as `Update check: 0.3.0 is up to date; the newest release is 0.3.0.`
+
+**From the command line.**
+
+```sh
+"$ratecue" check-for-updates
+```
+
+```json
+{
+  "currentVersion" : "0.3.0",
+  "newestVersion" : "0.3.0",
+  "page" : "https:\/\/github.com\/troylefevre65\/RateCue\/releases\/tag\/v0.3.0",
+  "updateAvailable" : false
+}
+```
+
+It exits 0 when GitHub answered, whether or not there is an update, and 1 with a message when the check failed. It does not need the menu app to be running.
+
+**What a release must do to be found.** Be published, not a draft, with a tag of the form `vX.Y.Z` that matches `CFBundleShortVersionString` in that build. Marking it a pre-release is fine.
 
 ## Developer Mode
 
@@ -1174,12 +1247,13 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`AudioChangeMonitorTests.swift`](Tests/DamonTests/AudioChangeMonitorTests.swift) | Listener bookkeeping and the refresh gate, with a substitute driver. |
 | [`FirstTrackDiagnosticsTests.swift`](Tests/DamonTests/FirstTrackDiagnosticsTests.swift) | The trace recorder and its assessment. |
 | [`MCPAdapterTests.swift`](Tests/DamonTests/MCPAdapterTests.swift) | The MCP server and tools. |
+| [`UpdateCheckTests.swift`](Tests/DamonTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/DamonTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/DamonTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |
 
 ### Versions
 
-The app and bundled CLI use `CFBundleShortVersionString` and `CFBundleVersion` in [`Packaging/Info.plist`](Packaging/Info.plist). About and `"$ratecue" --version` read the same values. Update both deliberately for a release; the build scripts do not increment them and have no independent version numbers. Script changes are tracked with the project revision.
+The app and bundled CLI use `CFBundleShortVersionString` and `CFBundleVersion` in [`Packaging/Info.plist`](Packaging/Info.plist). About and `"$ratecue" --version` read the same values. Update both deliberately for a release; the build scripts do not increment them and have no independent version numbers. The release's tag must be `v` followed by the same version, or [the update check](#checking-for-updates) will not find it. Script changes are tracked with the project revision.
 
 The menu's **About RateCue**, **Help**, and **Credits** entries show the installed version and build, usage and build guidance, and project attribution.
 

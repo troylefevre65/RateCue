@@ -2,6 +2,17 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- **Check for Updates…** in the menu. RateCue asks GitHub for its published releases and says whether there is one newer than the version you have. If there is, it offers to open that release's page. It downloads and installs nothing. Also `check-for-updates` on the command line, with JSON output.
+- **Check for Updates Automatically** (off by default). Once a day RateCue makes the same check and adds a line to its menu when a newer release is out. Turning it on asks first and says what the request shows GitHub: your network address and the version of RateCue, and nothing about you or what you play. Also `config set --automatic-update-check`.
+
+### Changed
+
+- RateCue now uses the network outside Developer Mode, for the update check and for nothing else, and only when you choose **Check for Updates…** or have turned the automatic check on. The specification's rule against shipping an updater command is replaced by one that allows a check and forbids downloading or installing.
+
 ## [0.3.0] - 2026-12-04
 
 The device now changes format before the next track starts, not after, when **Switch Ahead of Track Change** is on: at a natural track change, on a skip and on going back. All of it was measured on one interface, a Schiit Eitr 2, in one day's listening.
@@ -78,6 +89,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[Unreleased]: https://github.com/troylefevre65/RateCue/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.3.0
 [0.2.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.1
 [0.2.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.0
