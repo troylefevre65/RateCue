@@ -26,6 +26,8 @@ public enum DamonCLI {
         --show-depth <on|off>
         --automatic-update-check <on|off>      Ask GitHub once a day whether a newer release is published
                                                (default off).
+        --presentation-mode <on|off>           Keep the display awake, and the screen saver away, while
+                                               Music is playing (default off). Needs --monitor-music on.
     --auto-read-panel <on|off>                 Experimental: lets the menu app operate Music's Lossless panel.
     --camera-verification <on|off>             Does not request camera access; grant it in the menu first.
     --relay-verification <on|off>              Does not request microphone access; grant it in the menu first.
@@ -719,7 +721,8 @@ public enum DamonCLI {
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
                             "--auto-read-panel", "--camera-verification", "--relay-verification",
                             "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
-                            "--midi-switch-ahead", "--midi-switch-pause", "--automatic-update-check"],
+                            "--midi-switch-ahead", "--midi-switch-pause", "--automatic-update-check",
+                            "--presentation-mode"],
             flags: ["--clear-local-audio"]
         )
         guard !options.isEmpty else { throw CommandError("Provide at least one option to 'config set'.") }
@@ -739,7 +742,8 @@ public enum DamonCLI {
             ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher),
             ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth),
             ("--midi-switch-pause", SettingEdit.midiSetupPauseDuringSwitch),
-            ("--automatic-update-check", SettingEdit.automaticUpdateCheck)
+            ("--automatic-update-check", SettingEdit.automaticUpdateCheck),
+            ("--presentation-mode", SettingEdit.presentationMode)
         ] {
             if let value = options[key] {
                 guard value == "on" || value == "off" else { throw CommandError("\(key) expects 'on' or 'off'.") }

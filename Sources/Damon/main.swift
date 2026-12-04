@@ -71,6 +71,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var updateCheckAnnounces = false
     private var updateCheckFailedAt: Date?
     private var automaticUpdateTask: Task<Void, Never>?
+    private let displayWake = DisplayWake()
+    /// When Music was last seen playing, for Presentation Mode.
+    private var lastPlayingAt: TimeInterval?
+    /// Other apps running that change the device's sample rate, by name.
+    private var otherSwitchers: [String] = []
+    private var otherSwitchersCheckedAt = -Double.infinity
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private var refresh: Task<Void, Never>?
@@ -164,6 +170,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var showDepth: Bool { settings.showBitDepth }
     private var automatic: Bool { settings.autoSwitch }
     private var automation: Bool { settings.monitorMusic }
+    /// True when RateCue is set to change the device's format itself.
+    private var rateCueSwitches: Bool { settings.midiSetupSwitcher || settings.autoSwitch }
     private var preferredUID: String? { settings.preferredOutputUID }
     private var approvedFolder: URL? { settings.authorizedAudio }
     private let qualifiedConfigurations = Bundle.main.object(forInfoDictionaryKey: "DamonQualifiedLocalOutputs") as? [[String: String]] ?? []
@@ -201,6 +209,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             while let self, !Task.isCancelled {
                 let version = self.audioRefresh.version
                 await self.tick()
+                self.updatePresentationMode()
+                self.refreshOtherSwitchers()
                 let pendingLogEvidence = self.automation
                     && self.previous?.playback?.state == .playing
                     && self.previous?.playback?.reportedRate != nil
@@ -262,6 +272,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         refresh?.cancel()
         automaticUpdateTask?.cancel()
+        displayWake.hold(false)
         panelTask?.cancel()
         automaticPanelTask?.cancel()
         logEvidenceTask?.cancel()
@@ -907,6 +918,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let warning = [.unavailable, .failed, .drift, .unsupportedRate, .unsupportedRoute, .unavailableReadback].contains(model.state)
             || writeWarning != nil || verifier.outcome == .failed
+            // Another app switching the same device is a conflict only while RateCue switches too.
+            || (rateCueSwitches && !otherSwitchers.isEmpty)
         let title = if let panelPrompt {
             NSAttributedString(string: panelPrompt)
         } else {
@@ -920,6 +933,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let statusText = status(sample: previous)
         button.toolTip = display.certainty.rawValue
             + (statusText == display.certainty.rawValue ? "" : " • \(statusText)") + correlation
+            + (OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
         button.setAccessibilityLabel("RateCue: \(title.string). \(display.certainty.rawValue).")
         publishMenuDiagnostics(display: display, title: title.string)
         if firstTrackTrace != nil {
@@ -1067,9 +1081,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             displayBitDepth: display.format.depth,
             displayLossy: display.lossy,
             certaintyLevel: display.certainty.level,
-            predictedSwitch: predictedSwitchRecord?.timing
+            predictedSwitch: predictedSwitchRecord?.timing,
+            displayKeptAwake: displayWake.isHeld,
+            otherRateSwitchers: otherSwitchers
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
+            + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
             + "\(snapshot.evidenceAvailable)|\(snapshot.correlationConflict)|\(snapshot.publicationStatus)|"
             + "\(snapshot.correlationProvenance.joined(separator: ","))|"
             + "\(snapshot.automaticPanelStatus ?? "")|\(snapshot.logEvidenceStatus)|"
@@ -1096,6 +1113,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshOtherSwitchers(force: true)
         let sample = previous
         let preferred = previousDevice
         let display = formatDisplay()
@@ -1115,6 +1133,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             append("Up Next: \(upcomingText(upcoming))")
         }
         append("Status: \(status(sample: sample))")
+        if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers) {
+            append(title, action: #selector(showOtherSwitcherWarning))
+        }
         append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
         let active = sample?.activeOutputs ?? []
         append("Active Output: " + (active.isEmpty ? "Unconfirmed" : active.map(\.name).joined(separator: ", ")))
@@ -1358,6 +1379,13 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         append("Check for Updates Automatically", action: #selector(toggleAutomaticUpdateCheck)).state =
             settings.automaticUpdateCheck ? .on : .off
+        let presentation = append(
+            "Presentation Mode (Keep Display Awake While Music Plays)", action: #selector(togglePresentationMode)
+        )
+        presentation.state = settings.presentationMode ? .on : .off
+        presentation.toolTip = !settings.presentationMode ? nil
+            : !automation ? "Waiting for Monitor Apple Music to be turned on."
+            : displayWake.isHeld ? "Keeping the display awake." : "Music is not playing."
         let login = SMAppService.mainApp.status
         append("Launch at Login", action: #selector(toggleLogin)).state =
             login == .enabled ? .on : login == .requiresApproval ? .mixed : .off
@@ -1712,7 +1740,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             This experimental module consumes only current RateCue decoder or freshly observed panel evidence for the active track. It may change the selected Core Audio device's sample rate and, with Match Bit Depth on, its output bit depth before the short switch deadline. Late evidence never triggers a write.
 
             A missed deadline leaves the current track unchanged. The current device, route, and playback context must remain stable for a write.
-            """
+            """ + OtherRateSwitchers.enablingNote(for: otherSwitchers)
         prompt.addButton(withTitle: "Enable Experimental Switching")
         prompt.addButton(withTitle: "Cancel")
         NSApp.activate()
@@ -2344,6 +2372,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Decoder feed: \(decoderFeedDescription)
             Up next: \(decoderTracker.upcoming(now: Date()).map(upcomingText) ?? "unknown")
             Decoder evidence: \(logEvidenceStatus)
+            Presentation Mode: \(settings.presentationMode ? "on" : "off")\(displayWake.isHeld ? "; keeping the display awake" : "")
+            Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))
             Status: \(status(sample: previous))
             """
     }
@@ -2698,6 +2728,59 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Takes or releases the display assertion to match the option and what Music is doing.
+    private func updatePresentationMode() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let playing = automation && previous?.playback?.state == .playing
+        if playing { lastPlayingAt = now }
+        let keep = PresentationMode.keepsDisplayAwake(
+            enabled: settings.presentationMode && automation, playing: playing, lastPlayingAt: lastPlayingAt, now: now
+        )
+        guard displayWake.hold(keep) else { return }
+        appendLog(PresentationMode.logLine(keepingAwake: keep))
+        updateButton()
+    }
+
+    @objc private func togglePresentationMode() {
+        guard !settings.presentationMode else {
+            updatePreference(.presentationMode(false))
+            updatePresentationMode()
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Turn on Presentation Mode?"
+        prompt.informativeText = """
+            While Music is playing, RateCue will keep the display awake. The screen saver will not start, and the Mac will not lock its screen on its own. A minute after Music stops or is paused, the display follows your usual settings again.
+
+            It works only while Monitor Apple Music is on, because that is how RateCue knows Music is playing. Lock the screen yourself when you leave the Mac with others around.
+            """
+        prompt.addButton(withTitle: "Turn On")
+        prompt.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        updatePreference(.presentationMode(true))
+        updatePresentationMode()
+    }
+
+    /// Looks for other apps that change the device's sample rate. It only reports them.
+    private func refreshOtherSwitchers(force: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard force || now - otherSwitchersCheckedAt >= 5 else { return }
+        otherSwitchersCheckedAt = now
+        let found = OtherRateSwitchers.running(among: NSWorkspace.shared.runningApplications.map {
+            RunningAppIdentity(bundleIdentifier: $0.bundleIdentifier, executableName: $0.executableURL?.lastPathComponent)
+        })
+        guard found != otherSwitchers else { return }
+        OtherRateSwitchers.logLines(from: otherSwitchers, to: found).forEach(appendLog)
+        otherSwitchers = found
+        updateButton()
+    }
+
+    @objc private func showOtherSwitcherWarning() {
+        guard let warning = OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches) else { return }
+        alert(warning.title, detail: warning.detail)
+    }
+
     @objc private func checkForUpdates() {
         Task { [weak self] in await self?.runUpdateCheck(announce: true) }
     }
@@ -2812,6 +2895,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             Matching your DAC
             MIDI Setup Switcher (Experimental) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track, or as soon as Music is told to skip to the next one or go back to the one before, and Pause Music While the Device Switches holds Music still for the change made before a track ends.
+
+            Other switchers
+            If LosslessSwitcher is running, the menu says so. It changes the device's sample rate too, and with RateCue's switching on as well, each can undo the other's change. Use one of them. RateCue does not quit other apps.
+
+            Presentation Mode
+            Keeps the display awake while Music is playing, so the screen saver does not start and the screen does not lock on its own. It needs Monitor Apple Music.
 
             Updates
             Check for Updates asks GitHub for RateCue's releases and tells you whether there is a newer one. It installs nothing: the new version is a download that replaces the app in Applications. Check for Updates Automatically does the same once a day and adds a line to this menu when there is one.
