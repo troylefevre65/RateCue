@@ -205,15 +205,16 @@ public struct DecoderLifecycleTracker: Sendable {
         /// one that counts. Music names no variant when it buffers about one item in six; the variant it
         /// logged when it queued the item then stands in. Nil when neither was seen.
         public var variantAgreesWithReport: Bool? {
-            guard let last = reports.last, let since = formatSince else { return nil }
-            let limit = since.addingTimeInterval(0.25)
-            if let chosen = bufferings.last(where: { $0.at <= limit }) {
-                guard let variant = chosen.format else { return last.depth == nil }
-                return variant.rate == last.rate && variant.depth == last.depth
-            }
-            guard let selected = queueings.last(where: { $0.at <= limit }) else { return nil }
-            guard let variant = selected.format else { return last.depth == nil }
+            guard let last = reports.last, let selection = comparedSelection else { return nil }
+            guard let variant = selection.format else { return last.depth == nil }
             return variant.rate == last.rate && variant.depth == last.depth
+        }
+
+        /// The selection the report now rendering is held against. Nil when Music's record of it was not seen.
+        fileprivate var comparedSelection: Buffering? {
+            guard let since = formatSince else { return nil }
+            let limit = since.addingTimeInterval(0.25)
+            return bufferings.last(where: { $0.at <= limit }) ?? queueings.last(where: { $0.at <= limit })
         }
 
         /// When the format now rendering began: the first report of the latest run of identical reports.
@@ -231,6 +232,16 @@ public struct DecoderLifecycleTracker: Sendable {
     }
 
     public struct Evidence: Equatable, Sendable {
+        /// The variant Music selected for the item, which a report is held against.
+        public enum Selection: Equatable, Sendable {
+            /// A lossless variant, by the rate and depth in its label.
+            case variant(rate: Int, depth: Int?)
+            /// A variant that is not lossless.
+            case lossy
+            /// Music's record of the selection was not seen.
+            case unseen
+        }
+
         public let lifecycle: String
         /// The most recent report: the format rendering now.
         public let report: Stamp
@@ -240,6 +251,8 @@ public struct DecoderLifecycleTracker: Sendable {
         public let attributable: Bool
         /// True when the variant Music selected for the item agrees with this report.
         public let corroborated: Bool
+        /// What the report was held against. It says why a report is not corroborated.
+        public let selection: Selection
         /// True when an earlier report of this item was confirmed for this track with Music's track rate in
         /// agreement. Music's track rate does not always follow a later change of format inside the item.
         public let rateAgreed: Bool
@@ -459,6 +472,9 @@ public struct DecoderLifecycleTracker: Sendable {
         return Evidence(
             lifecycle: selected.lifecycle.tag, report: report, since: since, attributable: selected.attributable,
             corroborated: selected.lifecycle.variantAgreesWithReport == true,
+            selection: selected.lifecycle.comparedSelection.map {
+                $0.format.map { .variant(rate: $0.rate, depth: $0.depth) } ?? .lossy
+            } ?? .unseen,
             rateAgreed: selected.lifecycle.rateAgreed && selected.lifecycle.trackID == trackID
         )
     }

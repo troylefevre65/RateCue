@@ -397,6 +397,13 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     }
 
+    /// A report the stream's label does not back, and that the bit-depth model has no place for. It is
+    /// shown as an estimate: when cues disagree, the display gives the best information in amber.
+    private func unconfirmedDecoderReport() -> UnconfirmedDecoderReport? {
+        guard let (trackID, reportedRate, evidence) = currentDecoderEvidence() else { return nil }
+        return UnconfirmedDecoderReport(trackID: trackID, trackRate: reportedRate, evidence: evidence)
+    }
+
     /// Publishes Music's decoder report for the track now showing as soon as the tracker holds it.
     private func applyDecoderEvidence() {
         guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
@@ -426,12 +433,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     strength: .direct, persistsForContext: true
                 )
             )
-            logEvidenceStatus = "decoder \(evidence.report.rate) Hz / \(depth)-bit at \(time)"
-        } else if let depth = evidence.report.depth {
-            logEvidenceStatus = "decoder \(evidence.report.rate) Hz / \(depth)-bit at \(time) (depth not displayed)"
-        } else {
-            logEvidenceStatus = "decoder \(evidence.report.rate) Hz, not lossless, at \(time)"
         }
+        logEvidenceStatus = evidence.statusText(time: time)
         // The report time, not the moment Music's scripting interface caught up, bounds a switch.
         considerMIDISetupSwitch(
             rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
@@ -888,7 +891,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func formatDisplay() -> FormatDisplay {
         return FormatDisplay(
             verified: currentFormat, playback: previous?.playback, panel: panelSnapshot, epoch: epoch,
-            depthEstimate: depthResolution(for: previous), decoder: decoderConfirmation()
+            depthEstimate: depthResolution(for: previous), decoder: decoderConfirmation(),
+            decoderReport: unconfirmedDecoderReport()
         )
     }
 
@@ -930,7 +934,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
         // The model's scores explain an estimate; a confirmed format does not need them.
-        let correlation = display.certainty.isConfirmed ? "" : depthResolution(for: previous).map {
+        // Nor does a decoder report shown as an estimate: its depth is one the model does not weigh.
+        let correlation = display.certainty.isConfirmed || display.certainty == .decoderReported
+            ? "" : depthResolution(for: previous).map {
             " • Bit depth: 16-bit \($0.posterior16)% / 24-bit \($0.posterior24)%"
         } ?? ""
         let statusText = status(sample: previous)

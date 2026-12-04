@@ -168,7 +168,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let displayRateHz: Int?
     public let displayBitDepth: Int?
     public let displayLossy: Bool?
-    /// `verified`, `decoderConfirmed`, `panelSnapshot`, `correlated`, `estimated` or `unknown`.
+    /// `verified`, `decoderConfirmed`, `decoderReported`, `panelSnapshot`, `correlated`, `estimated` or `unknown`.
     public let certaintyLevel: String?
     public let predictedSwitch: PredictedSwitch?
     /// True while Presentation Mode is keeping the display awake.
