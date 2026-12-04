@@ -993,7 +993,7 @@ So when an album ends, or Music is paused for more than a minute, the display fo
 
 **Why the screen saver stays away.** The screen saver is started by `loginwindow`. Its program on macOS 27.2 carries the name `PreventUserIdleDisplaySleep` and the log message `PMNoDisplaySleepEnabled so do not launch screen saver`, beside `PMDisplaySleepIsBlocked IS blocked`. It also carries a managed setting, `DisableDisplaySleepBlockedForScreensaverLaunch`, by which an administrator can make the screen saver start anyway. That setting is not present on the development Mac.
 
-**What has been checked, and what has not.** The assertion is taken and given back, once, and `pmset` lists it as a display-sleep assertion: a test does this for real ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). The Mac has not yet been left idle for its screen saver delay (20 minutes on the development Mac) with Presentation Mode on, so the screen saver staying away is read from `loginwindow`, not yet watched. A report from macOS 12.1 on Apple's developer forum says a display-sleep assertion did not hold the screen saver off there.
+**What has been checked, and what has not.** The assertion is taken and given back, once, and `pmset` lists it as a display-sleep assertion: a test does this for real ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). In the running app on Dec 4, 2026, with the option turned on from the menu while Music played, `pmset -g assertions` listed `PreventUserIdleDisplaySleep` against RateCue with the reason above. The Mac has not yet been left idle for its screen saver delay (20 minutes on the development Mac) with Presentation Mode on, so the screen saver staying away is read from `loginwindow`, not yet watched. A report from macOS 12.1 on Apple's developer forum says a display-sleep assertion did not hold the screen saver off there.
 
 **What it does not do.** It does not stop a screen lock the listener asks for, a hot corner, or sleep from closing a lid. It does not keep the Mac awake when Music is not playing.
 
@@ -1022,7 +1022,7 @@ Both were read from LosslessSwitcher 3.0 as installed. The executable name is th
 
 `menu-status` carries `otherRateSwitchers`, the names of those running, and **Copy Diagnostics** has the same.
 
-**What has been checked, and what has not.** Matching is tested against LosslessSwitcher's identifiers ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). It has not been run with LosslessSwitcher open, because that would have set it switching the DAC under a listening session. What the two apps do to a device when both switch has not been measured.
+**What has been checked, and what has not.** Matching is tested against LosslessSwitcher's identifiers ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). It was run with LosslessSwitcher 3.0 open on Dec 4, 2026: RateCue was started while LosslessSwitcher ran, logged that it was running one second after launch, showed the warning mark and carried the name in `menu-status`, and logged that it was no longer running when it was quit 20 seconds later. What the two apps do to a device when both switch has not been measured.
 
 ## Processor and memory use
 
