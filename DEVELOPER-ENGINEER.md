@@ -352,27 +352,42 @@ switcher writes the buffered format at the predicted boundary, or 150, 300 or
 "$ratecue" config set --midi-switch-ahead 300
 ```
 
-A write before the boundary cuts into the end of the current track by the
-lead plus the device's own switching time. The write happens before Music
-shows the next track, so it is confirmed afterwards by that track's decoder
-report; a different report leads to a normal corrective write. If the track
-change does not happen, because the listener seeks back for example, RateCue
-restores the previous format. A skip is never predicted: its buffering record
-arrives with its decoder report. In the recorded data the boundary fell within
-0.25 s of the prediction for 251 of 259 uninterrupted natural transitions.
-In a first informal run against a DAC with a 150 ms lead, the switch landed
-inside the next track instead of before it. That observation has not been
-measured or explained, and the longer leads have not been run.
+A write before the boundary starts the device's own switching that long
+before the track ends. The end of the current track loses at most the lead,
+and any switching time beyond the lead falls in the next track. The write
+happens before Music shows the next track, so it is confirmed afterwards by
+that track's decoder report; a different report leads to a normal corrective
+write. If the track change does not happen, because the listener seeks back
+for example, RateCue restores the previous format. A skip is never predicted:
+its buffering record arrives with its decoder report. In the recorded data the
+boundary fell within 0.25 s of the prediction for 251 of 259 uninterrupted
+natural transitions. In a first informal run against a DAC with a 150 ms lead,
+the switch landed inside the next track instead of before it. That observation
+has not been measured or explained, and the longer leads have not been run.
+
+One predicted write was recorded by chance, on the Schiit Eitr 2 on
+November 29, 2026 (local times). The device was at 96 kHz / 24-bit and the
+next track was 44.1 kHz / 16-bit. Music's decoder reported the next track at
+22:31:00.576. The snapshot StreamWatch saved at 22:31:01.208 already showed
+that track in the menu, the device still at 96 kHz / 24-bit, and the status
+"Preparing 44.1 kHz / 16-bit for the next track, -114 ms before its predicted
+start…": RateCue decided to write 114 ms after the boundary it had predicted.
+The row saved at 22:31:02.242 showed the device at 44.1 kHz / 16-bit. The lead
+setting at the time was not recorded. The 114 ms is taken when RateCue decides
+to write. Before the write itself the switcher reads Music and the device
+again, so the write is later still, by a time that is not recorded.
 
 Measuring it needs changes on both sides first. StreamWatch reads the device's
-sample rate every 10 seconds and saves a RateCue snapshot only when the
-displayed format changes, so it records neither when the device switched nor
-the switcher's status. RateCue's snapshot carries neither the lead setting nor
-the time of a write ahead of the boundary. Until the snapshot states the lead,
-the time of the write, the predicted boundary and the time of the readback,
-and the collector saves a row when the switcher's status or the device's rate
-changes, a collector run cannot show which side of the boundary a switch
-landed on.
+sample rate every 10 seconds. It reads RateCue's snapshot every second and
+saves a row only when one of the fields it tabulates changes, and the device's
+format and the switcher's status are not among those fields. A saved row holds
+the whole snapshot, so both are recorded, but only when something else changed
+and no more often than once a second. RateCue's snapshot carries neither the
+lead setting nor the time of a write ahead of the boundary. Until the snapshot
+states the lead, the time of the write, the predicted boundary and the time of
+the readback, and the collector saves a row when the switcher's status or the
+device's rate changes, a collector run shows which side of the boundary a
+switch landed on only by chance.
 
 This module does not qualify catalog source format.
 
