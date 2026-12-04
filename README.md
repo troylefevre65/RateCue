@@ -49,12 +49,13 @@ RateCue is for listeners who want to know what they are hearing, and for develop
 | Green `96 kHz / 24-bit` | **Confirmed.** For a streamed track, Music's decoder reported this format for the track, it matches the variant Music selected for the track, and its rate matches the one Music's scripting interface gives. For an authorized local file, the file header agrees with Music's track rate. |
 | Green `44.1 kHz / lossy` | Confirmed in the same way, for a lossy stream. There is a rate and no source bit depth. |
 | Amber `≈96 kHz / 24-bit` | **Estimate.** A decoder report RateCue could not corroborate, usually because the track was already playing when RateCue started, or a snapshot of Music's Lossless panel. |
+| Amber `≈44.1 kHz / 32-bit` | **Estimate, because Music's own records disagree.** The decoder reports one format and the label of the stream Music selected says another. RateCue shows what the decoder reports, in amber, and **Copy Diagnostics** gives both. |
 | Amber `≈96 kHz / —` | Only Music's reported sample rate is available. The bit depth is unknown and is not guessed. |
 | Neutral `— / —` | No current source format is available. |
 
 Green describes the format Music is decoding. It is Music's own account, cross-checked between separate parts of Music. It is not an independent measurement, and no color says anything about the samples that reach the DAC.
 
-A reading turns green only when separate parts of Music agree on it: the stream Music selected for the item, the format its decoder then reported, and the track's sample rate. Anything less stays amber, and a bit depth RateCue does not know is not guessed. [How a format is confirmed](DEVELOPER-ENGINEER.md#how-a-format-is-confirmed) gives the cross-check, the counts behind it, and the bit-depth model that produces the amber estimates.
+A reading turns green only when separate parts of Music agree on it: the stream Music selected for the item, the format its decoder then reported, and the track's sample rate. Anything less stays amber, and a bit depth RateCue does not know is not guessed. When the cues disagree, RateCue shows the best information it has, as an estimate. [How a format is confirmed](DEVELOPER-ENGINEER.md#how-a-format-is-confirmed) gives the cross-check, the counts behind it, and the bit-depth model that produces the amber estimates.
 
 The menu's **Status** line says how the selected device relates to a confirmed track format: **Device matches the track format**, or the two formats when they differ. For an estimate it says **Track format estimated**. Neither a device's configured rate nor a DAC LED establishes source bit depth.
 

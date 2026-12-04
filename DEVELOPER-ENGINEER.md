@@ -300,6 +300,28 @@ There are two layers. A **confirmation** is what turns the reading green: Music'
 
 The cross-check is what earns the green. Stream selection and rendering are separate parts of Music, and each logs the format on its own. In two days of collected records (macOS 27.2), the variant chosen at buffering matched the format the decoder then reported for all 346 items that had both. The ALAC codec's own description of the stream was logged alongside 173 of them and included the same format each time. A lossy report was never preceded by a lossless variant. Music logs no record naming the variant at buffering for about one item in six; the variant it logged when it queued the item then stands in, and it agreed with the report on all 69 such items. Those are observations on one Mac and one listener's catalog. A track for which RateCue saw neither record stays amber.
 
+**When the cross-check fails.** The first item for which the two records disagreed was seen on Dec 4, 2026. Music selected the variant labelled `audio-alac-stereo-44100-16`, and the decoder reported 44.1 kHz / 32-bit. Its bit rate says the label is the one that is wrong. Apple's published ALAC encoder compresses the top 16 bits of a sample and writes the rest as they are: one byte for a 24-bit stream, two for a 32-bit one ([`ALACEncoder.cpp`](https://github.com/macosforge/alac/blob/master/codec/ALACEncoder.cpp), `bytesShifted`). At 44.1 kHz stereo each such byte costs 705,600 bits per second. Against the average bit rates Music logged on this Mac from Nov 27 to Dec 4, 2026:
+
+| Stream | Streams | Predicted, bits per second | Logged |
+| --- | --- | --- | --- |
+| Labelled 44.1 kHz / 16-bit | 539 | — | 897,603 (median) |
+| Labelled 44.1 kHz / 24-bit | 115 | 1,603,203 | 1,600,878 (median) |
+| That item, as 32-bit | 1 | 2,308,803 | 2,307,880 |
+
+So the stream holds 32 bits a sample. Whether the low 16 hold music, noise or zeros cannot be told from a bit rate, because they are stored as they are in every case. Of 1,330 decoder reports with a depth, 867 were 16-bit, 459 were 24-bit, and 4 were 32-bit, all four for that item.
+
+The rule for a disagreement is that **the best information is shown as an estimate**. Nothing is confirmed, and nothing known is left out:
+
+- A report the label does not back is never green. That is unchanged.
+- A 16- or 24-bit report goes to the bit-depth model below as direct evidence, and is shown in amber as the model's estimate. That is unchanged too.
+- A report at a depth the model does not weigh, such as 32-bit, or of a rendition that is not lossless, is shown from the report itself: `≈44.1 kHz / 32-bit`, with the certainty **Music's decoder report, unconfirmed** (`decoderReported` in `menu-status`). Until this change the depth was left out, and the menu read `≈44.1 kHz / —`. The code is `UnconfirmedDecoderReport` in [`FormatDisplay.swift`](Sources/DamonPlatform/FormatDisplay.swift).
+- It ranks below a confirmed format and above a panel snapshot and the model's estimate. Music's track rate must agree with it, as for a confirmation.
+- The decoder evidence line in **Copy Diagnostics** and `menu-status` gives both cues: `decoder 44100 Hz / 32-bit at 2:01:00 PM; shown as an estimate: the stream's label says 44.1 kHz / 16-bit`. When no label was seen it says so.
+
+**MIDI Setup Switcher** acts on the decoder's report whether or not the label backs it, as before, so the device was and is set to 32-bit for that item where the device offers it.
+
+One kind of disagreement still leaves the depth out: when accepted evidence inside the bit-depth model points both ways, 16-bit and 24-bit, the model publishes no candidate. See [The bit-depth model](#the-bit-depth-model).
+
 ### The bit-depth model
 
 Under the green there is still the correlated bit-depth model, which you see when a reading is amber. It starts from provisional, uncalibrated rate-conditioned priors (44.1 kHz: 70% 16-bit / 30% 24-bit; 88.2/96/176.4 kHz: 30% / 70%; 192 kHz: 5% / 95%; otherwise 50% / 50%), then updates the candidate probabilities with bounded evidence likelihood weights. Music panel and Music log/decoder observations share one independence family, so only the strongest non-conflicting weight from that family is multiplied; duplicate influences remain visible with zero log-odds effect. Accepted observations persist only within the unchanged playback context. A candidate is published only when accepted evidence exists, its posterior is at least 90%, and no conflict exists. These model outputs are not calibrated confidence claims.

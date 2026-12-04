@@ -15,6 +15,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Changed
 
+- When Music's decoder and the label of the stream it selected disagree, RateCue shows the best information as an amber estimate. A report at a depth the bit-depth model does not weigh, such as 32-bit, or of a rendition that is not lossless, is now shown from the report: `≈44.1 kHz / 32-bit`, **Music's decoder report, unconfirmed** (`decoderReported` in `menu-status`). Before, the depth was left out and the menu read `≈44.1 kHz / —`. The decoder evidence line now says what the label says. Nothing that was amber turns green.
 - RateCue now uses the network outside Developer Mode, for the update check and for nothing else, and only when you choose **Check for Updates…** or have turned the automatic check on. The specification's rule against shipping an updater command is replaced by one that allows a check and forbids downloading or installing.
 
 ## [0.3.0] - 2026-12-04
