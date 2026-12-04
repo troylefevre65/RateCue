@@ -312,8 +312,12 @@ public enum AudioHardware {
         return matches.isEmpty ? nil : Array(Set(matches)).sorted()
     }
 
-    static func musicHasExclusiveOutput(pid: pid_t, deviceID: AudioObjectID) -> Bool {
-        guard confirmedMusicOutputs(pid: pid) == [deviceID],
+    /// True when Music is the only process playing to the device. While RateCue holds Music paused for a
+    /// write (`musicHeld`), Music may have stopped its own output, so it is then enough that Music plays
+    /// nowhere else; the caller confirmed the route before pausing. No other process may play to the device.
+    static func musicHasExclusiveOutput(pid: pid_t, deviceID: AudioObjectID, musicHeld: Bool = false) -> Bool {
+        let outputs = confirmedMusicOutputs(pid: pid)
+        guard outputs == [deviceID] || (musicHeld && outputs == nil),
               let processes = array(system, kAudioHardwarePropertyProcessObjectList, zero: AudioObjectID(0)) else { return false }
         for process in processes {
             var running: UInt32 = 0
@@ -328,8 +332,10 @@ public enum AudioHardware {
         return true
     }
 
-    public static func setRate(_ rate: Int, device: OutputDevice, musicPID: pid_t, deadline: TimeInterval) -> OSStatus {
-        guard musicHasExclusiveOutput(pid: musicPID, deviceID: device.objectID),
+    public static func setRate(
+        _ rate: Int, device: OutputDevice, musicPID: pid_t, deadline: TimeInterval, musicHeld: Bool = false
+    ) -> OSStatus {
+        guard musicHasExclusiveOutput(pid: musicPID, deviceID: device.objectID, musicHeld: musicHeld),
               string(device.objectID, kAudioDevicePropertyDeviceUID) == device.uid,
               device.isWiredExternal, device.supports(rate) else { return kAudioHardwareIllegalOperationError }
         guard let current = nominalRate(device.objectID), current == device.nominalRate,
@@ -345,9 +351,10 @@ public enum AudioHardware {
     /// Writes one advertised physical format to the device's single output stream, which sets the bit depth and
     /// the sample rate in one reconfiguration. The same route, identity and staleness guards as `setRate` apply.
     public static func setPhysicalFormat(
-        _ plan: PhysicalFormatPlan, device: OutputDevice, musicPID: pid_t, deadline: TimeInterval
+        _ plan: PhysicalFormatPlan, device: OutputDevice, musicPID: pid_t, deadline: TimeInterval,
+        musicHeld: Bool = false
     ) -> OSStatus {
-        guard musicHasExclusiveOutput(pid: musicPID, deviceID: device.objectID),
+        guard musicHasExclusiveOutput(pid: musicPID, deviceID: device.objectID, musicHeld: musicHeld),
               string(device.objectID, kAudioDevicePropertyDeviceUID) == device.uid,
               device.isWiredExternal, device.supports(plan.rate), device.isPhysicalFormatSettable,
               let stream = device.outputStream, singleOutputStream(device.objectID) == stream,

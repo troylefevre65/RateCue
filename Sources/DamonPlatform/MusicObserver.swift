@@ -118,6 +118,26 @@ public enum MusicObserver {
         return Playback(state: .playing, trackID: id, position: position, file: file, reportedRate: rate, finish: finish)
     }
 
+    /// The least that tells a write made ahead of a track change whether to go on: Music is playing, and
+    /// which track. That is two Apple Events where `observe` sends seven, each about one display frame.
+    /// The sample rate is read only when the ending track is no longer the current one.
+    public static func observeForPredictedWrite(pid: pid_t, endingTrackID: String) throws -> Playback {
+        let state = try playbackState(pid: pid)
+        guard state == .playing else {
+            return Playback(state: state, trackID: nil, position: nil, file: nil, reportedRate: nil)
+        }
+        let track = try property("pTrk")
+        guard let id = try get(property("pPIS", in: track), pid: pid).stringValue, !id.isEmpty else {
+            throw MusicObservationError.unexpectedResponse
+        }
+        var rate: Int?
+        if id != endingTrackID,
+           let sampleRate = try? get(property("pSRt", in: track), pid: pid).int32Value, sampleRate > 0 {
+            rate = Int(sampleRate)
+        }
+        return Playback(state: .playing, trackID: id, position: nil, file: nil, reportedRate: rate)
+    }
+
     struct FormatProbe: Encodable {
         struct TrackRate: Encodable {
             let status: String
@@ -336,6 +356,87 @@ public enum MusicObserver {
         var errorDescription: String? { "Music rejected \(action.rawValue) (Apple event \(code))." }
     }
 
+    static func send(_ action: TransportAction, pid: pid_t) throws {
+        let event = Descriptor(eventClass: code("hook"), eventID: code(action.eventID),
+                               targetDescriptor: Descriptor(processIdentifier: pid), returnID: -1, transactionID: 0)
+        let reply = try event.sendEvent(options: [.waitForReply, .neverInteract], timeout: 2)
+        if let error = reply.paramDescriptor(forKeyword: code("errn")), error.int32Value != 0 {
+            throw TransportError(action: action, code: error.int32Value)
+        }
+    }
+
+    /// Starts Music again after RateCue paused it for a device switch. Returns whether Music is playing.
+    public static func resumeAfterHold(pid: pid_t) -> Bool {
+        resumeAfterHold(
+            state: { try playbackState(pid: pid) },
+            position: { try get(property("pPos"), pid: pid).doubleValue },
+            play: { try send(.play, pid: pid) },
+            sleep: Thread.sleep(forTimeInterval:)
+        )
+    }
+
+    /// Music answers `player state` from a value that trails its player. After a pause that landed on a
+    /// track change it went on answering playing for some 400 ms, so a playing answer proves nothing
+    /// until Music has shown the pause. This waits for that, sends `play` once, and reads the state until
+    /// Music reports playing. Music that was stopped meanwhile is left stopped. Music that never shows
+    /// the pause is judged by its position instead: one that moves is playing and is sent nothing.
+    /// A failed read or command is tried again.
+    static func resumeAfterHold(
+        state: () throws -> Playback.State, position: () throws -> Double, play: () throws -> Void,
+        sleep: (TimeInterval) -> Void
+    ) -> Bool {
+        func moving() -> Bool {
+            guard let before = try? position() else { return false }
+            sleep(0.1)
+            guard let after = try? position() else { return false }
+            return after > before
+        }
+
+        var shown = false
+        var early = 0
+        var unanswered = 0
+        while !shown, early < 30, unanswered < 8 {
+            do {
+                switch try state() {
+                case .stopped: return false
+                case .paused: shown = true
+                case .playing:
+                    early += 1
+                    sleep(0.02)
+                }
+            } catch {
+                unanswered += 1
+                sleep(0.05)
+            }
+        }
+        if !shown, moving() { return true }
+
+        // RateCue paused Music, so `play` goes out once whatever Music has answered so far.
+        var sent = false
+        var waits = 0
+        var rejected = 0
+        while waits < 60, rejected < 8 {
+            do {
+                guard sent else {
+                    try play()
+                    sent = true
+                    continue
+                }
+                switch try state() {
+                case .stopped: return false
+                case .playing: if shown || moving() { return true }
+                case .paused: break
+                }
+                waits += 1
+                sleep(0.03)
+            } catch {
+                rejected += 1
+                sleep(0.05)
+            }
+        }
+        return false
+    }
+
     static func control(_ action: TransportAction, pid: pid_t) throws -> TransportResult {
         try runTransport(action, read: {
             let state = try playbackState(pid: pid)
@@ -348,12 +449,7 @@ public enum MusicObserver {
                 return TransportSnapshot(state: state)
             }
         }, send: {
-            let event = Descriptor(eventClass: code("hook"), eventID: code(action.eventID),
-                                   targetDescriptor: Descriptor(processIdentifier: pid), returnID: -1, transactionID: 0)
-            let reply = try event.sendEvent(options: [.waitForReply, .neverInteract], timeout: 2)
-            if let error = reply.paramDescriptor(forKeyword: code("errn")), error.int32Value != 0 {
-                throw TransportError(action: action, code: error.int32Value)
-            }
+            try send(action, pid: pid)
         }, now: { ProcessInfo.processInfo.systemUptime }, sleep: Thread.sleep(forTimeInterval:))
     }
 

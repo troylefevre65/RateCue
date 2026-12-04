@@ -419,6 +419,20 @@ struct DamonTests {
         let paused = Playback(state: .paused, trackID: nil, position: nil, file: nil, reportedRate: nil)
         #expect(FormatDisplay(verified: Format(), playback: paused, decoder: confirmation).certainty == .unknown)
 
+        // An item already confirmed for the track that then changed format is shown at the format it
+        // renders, whatever Music's track rate still reads. Another track's is not.
+        let steppedUp = FormatDisplay(
+            verified: Format(), playback: playback,
+            decoder: DecoderConfirmation(trackID: "catalog", rate: 192_000, depth: 24, followsConfirmedItem: true)
+        )
+        #expect(steppedUp.certainty == .decoderConfirmed)
+        #expect(steppedUp.text() == "192 kHz / 24-bit")
+        let foreign = FormatDisplay(
+            verified: Format(), playback: playback,
+            decoder: DecoderConfirmation(trackID: "previous", rate: 192_000, depth: 24, followsConfirmedItem: true)
+        )
+        #expect(foreign.certainty == .estimated)
+
         // A lossy stream has a confirmed rate and no source depth.
         let lossy = FormatDisplay(
             verified: Format(),
@@ -1128,6 +1142,40 @@ struct DamonTests {
         #expect(cancelledWrites == 0)
         #expect(changed.disposition == .failed)
 
+        // A change of format inside a confirmed item: Music's track rate may still read what it did. The
+        // write goes ahead while it reads that or the new rate, and not when it reads anything else.
+        let followed = MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: "current", rate: 96_000, source: .decoder,
+            playbackBoundary: 100, observedAt: 101, endpoint: dac.endpoint, trackRate: 48_000
+        )
+        #expect(followed.trackRate == 48_000)
+        #expect(candidate.trackRate == nil)
+        #expect(MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: "current", rate: 96_000, source: .decoder,
+            playbackBoundary: 100, observedAt: 101, endpoint: dac.endpoint, trackRate: 96_000
+        ).trackRate == nil)
+        func followedWrites(musicRate: Int, candidate: MIDISetupSwitchCandidate) -> Int {
+            var writes = 0
+            let stale = PlaybackSample(
+                outputs: [alignedDevice],
+                playback: Playback(state: .playing, trackID: "current", position: 9, file: nil, reportedRate: musicRate),
+                format: nil, route: [17], message: "catalog playback", at: 102
+            )
+            _ = MIDISetupSwitcher.applyForTesting(
+                request, candidate: candidate, device: dac, musicPID: 1234,
+                settings: settings, observe: { stale },
+                write: { _, _, _ in writes += 1; return noErr },
+                read: { _ in RateReadback(rate: 96_000, at: clock) }, now: { clock }, sleep: { _ in },
+                stillEnabled: { true }
+            )
+            return writes
+        }
+        clock = 101.2
+        #expect(followedWrites(musicRate: 48_000, candidate: followed) == 1)
+        #expect(followedWrites(musicRate: 96_000, candidate: followed) == 1)
+        #expect(followedWrites(musicRate: 44_100, candidate: followed) == 0)
+        #expect(followedWrites(musicRate: 48_000, candidate: candidate) == 0)
+
         let disabled = MIDISetupSwitcher.applyForTesting(
             request, candidate: candidate, device: dac, musicPID: 1234,
             settings: settings, observe: { sample },
@@ -1316,6 +1364,30 @@ struct DamonTests {
         #expect(drifted.warning?.contains("changed after readback") == true)
     }
 
+    @Test func predictedWriteIsDecidedOnTheSampleInHandWhenItIsDue() {
+        // A sample taken at 1 000.00 s that took 140 ms to collect, as on hardware.
+        func plan(wake: TimeInterval, cost: TimeInterval = 0.14) -> PredictiveSwitchApproach {
+            PredictiveSwitchApproach.plan(wake: wake, sampleAt: 1_000, sampleCost: cost)
+        }
+        func isSample(_ approach: PredictiveSwitchApproach, by expected: TimeInterval) -> Bool {
+            if case let .sample(by) = approach { return abs(by - expected) < 0.001 }
+            return false
+        }
+        // The write is due while the sample is still fresh: decide then, without reading Music again.
+        #expect(plan(wake: 1_000.2) == .decide(at: 1_000.2))
+        #expect(plan(wake: 1_000.44) == .decide(at: 1_000.44))
+        // The sample would be too old by then, so another is begun in time to be in hand 30 ms before
+        // the write is due. That one is then fresh enough to decide on.
+        #expect(isSample(plan(wake: 1_000.6), by: 1_000.43))
+        #expect(PredictiveSwitchApproach.plan(wake: 1_000.6, sampleAt: 1_000.43, sampleCost: 0.14)
+            == .decide(at: 1_000.6))
+        // The decision itself still accepts a sample of that age.
+        #expect(PredictiveSwitchApproach.maximumDecisionSampleAge < PredictiveSwitchTiming.maximumSampleAge)
+        // A sample time that is wildly off does not move the next one out of reach.
+        #expect(isSample(plan(wake: 1_010, cost: 5), by: 1_009.67))
+        #expect(isSample(plan(wake: 1_010, cost: 0), by: 1_009.92))
+    }
+
     @Test func predictedSwitchIsTimedFromTheRemainingTrackAndWrittenBeforeTheNextTrackShows() throws {
         // 12 s remain at the sample; with a 300 ms lead the write is due 11.7 s later.
         func timing(now: TimeInterval, lead: TimeInterval = 0.3, prebufferAge: TimeInterval = 15) -> PredictiveSwitchTiming {
@@ -1393,6 +1465,318 @@ struct DamonTests {
         let other = outcome(trackID: "other", reportedRate: 44_100)
         #expect(other.1 == 0)
         #expect(other.0.disposition == .failed)
+    }
+
+    @Test func predictedWriteIsTimedFromTheWriteItselfNotTheDecision() throws {
+        let device = Self.dac()
+        let decided = 1_011.7
+        let prediction = MIDISetupSwitchCandidate(
+            epoch: epoch, trackID: "ending", rate: 96_000, depth: 24, source: .prebuffer,
+            playbackBoundary: decided, observedAt: decided, endpoint: device.endpoint
+        )
+        let request = try #require(MIDISetupSwitcher.decide(
+            candidate: prediction, enabled: true, playing: true, routeConfirmed: true, device: device, now: decided
+        ).request)
+        var settings = DamonSettings()
+        settings.preferredOutputUID = "dac"
+        // Reading Music again before the write takes 120 ms, the write call 30 ms and the readback 50 ms.
+        func apply(trackID: String) -> MIDISetupSwitcher.Outcome {
+            var clock = decided
+            let playback = Playback(state: .playing, trackID: trackID, position: 199.7, file: nil, reportedRate: 44_100)
+            return MIDISetupSwitcher.applyForTesting(
+                request, candidate: prediction, device: device, musicPID: 1, settings: settings,
+                observe: {
+                    clock += 0.12
+                    return PlaybackSample(outputs: [device], playback: playback, format: nil, route: [17],
+                                          message: "catalog", at: clock)
+                },
+                write: { _, _, _ in clock += 0.03; return noErr },
+                read: { _ in clock += 0.05; return RateReadback(rate: 96_000, at: clock, depth: 24) },
+                now: { clock }, sleep: { clock += $0 }, stillEnabled: { true }
+            )
+        }
+        func record() -> MenuDiagnosticsSnapshot.PredictedSwitch {
+            .init(
+                decidedAt: Date(timeIntervalSince1970: 1_800_000_000), leadMilliseconds: 150,
+                predictedRateHz: 96_000, predictedBitDepth: 24, deviceRateHzBefore: 44_100, deviceBitDepthBefore: 16,
+                sampleAgeMilliseconds: 210, predictedBoundaryMilliseconds: -114
+            )
+        }
+
+        let written = apply(trackID: "ending")
+        #expect(abs(try #require(written.writeStartedAt) - (decided + 0.12)) < 0.000_001)
+        #expect(abs(try #require(written.writeReturnedAt) - (decided + 0.15)) < 0.000_001)
+        var timing = record()
+        #expect(timing.isPending)
+        timing.note(written, decidedUptime: decided)
+        #expect(timing.writeStartedMilliseconds == 120)
+        #expect(timing.writeReturnedMilliseconds == 150)
+        #expect(timing.readbackMilliseconds == 200)
+        #expect(timing.outcome == "awaitingDecoderReport")
+        #expect(timing.isPending)
+        timing.decoderReportMilliseconds = -60
+        #expect(timing.timingText == "lead setting 150 ms; decided 114 ms after the predicted boundary "
+            + "from a sample 210 ms old; write started +120 ms, returned +150 ms; readback +200 ms; "
+            + "decoder report -60 ms; awaitingDecoderReport")
+
+        // A track that is not the predicted one stops the attempt before any write.
+        let blocked = apply(trackID: "other")
+        #expect(blocked.writeStartedAt == nil)
+        #expect(blocked.writeReturnedAt == nil)
+        var stopped = record()
+        stopped.note(blocked, decidedUptime: decided)
+        #expect(stopped.writeStartedMilliseconds == nil)
+        #expect(stopped.readbackMilliseconds == nil)
+        #expect(stopped.outcome == "notCompleted")
+        #expect(!stopped.isPending)
+    }
+
+    @Test func skipIsActedOnOnlyWhileTheNextItemHasNotBegun() {
+        // The log stream delivers the record within a few milliseconds, and the item starts 200 ms after it.
+        #expect(SkipSwitch.isActionable(commandAge: 0.004, sampleAge: 0.25))
+        #expect(SkipSwitch.isActionable(commandAge: SkipSwitch.maximumCommandAge, sampleAge: 0))
+        #expect(SkipSwitch.maximumCommandAge < SkipSwitch.expectedStartDelay)
+        // Delivered late, the item has all but begun: its decoder report decides.
+        #expect(!SkipSwitch.isActionable(commandAge: 0.15, sampleAge: 0.25))
+        #expect(!SkipSwitch.isActionable(commandAge: 3, sampleAge: 0.25))
+        // The log's clock may run a little ahead of the app's, but a record from the future is not a skip.
+        #expect(SkipSwitch.isActionable(commandAge: -0.02, sampleAge: 0.25))
+        #expect(!SkipSwitch.isActionable(commandAge: -0.5, sampleAge: 0.25))
+        // What RateCue last saw of Music has to be recent.
+        #expect(SkipSwitch.isActionable(commandAge: 0.004, sampleAge: SkipSwitch.maximumSampleAge))
+        #expect(!SkipSwitch.isActionable(commandAge: 0.004, sampleAge: 5))
+        #expect(!SkipSwitch.isActionable(commandAge: 0.004, sampleAge: -1))
+        #expect(!SkipSwitch.isActionable(commandAge: .nan, sampleAge: 0.25))
+        #expect(!SkipSwitch.isActionable(commandAge: 0.004, sampleAge: .infinity))
+
+        // Its timing record says it was a skip, and reads from the moment Music logged it.
+        var timing = MenuDiagnosticsSnapshot.PredictedSwitch(
+            decidedAt: Date(timeIntervalSince1970: 1_796_000_000), leadMilliseconds: 150,
+            predictedRateHz: 44_100, predictedBitDepth: 16, deviceRateHzBefore: 44_100, deviceBitDepthBefore: 24,
+            sampleAgeMilliseconds: 180, predictedBoundaryMilliseconds: 194
+        )
+        #expect(timing.timingText.hasPrefix("lead setting 150 ms; decided 194 ms before the predicted boundary "))
+        timing.skipMilliseconds = -6
+        #expect(timing.timingText.hasPrefix(
+            "on a skip; decided 6 ms after Music logged it, 194 ms before the expected start, from a sample 180 ms old; "
+        ))
+        // A step back is written on the item Music queues after it, which it starts later still.
+        timing.skipMilliseconds = nil
+        timing.backMilliseconds = -402
+        #expect(timing.timingText.hasPrefix(
+            "on a step back; decided 402 ms after Music logged it, 194 ms before the expected start, "
+        ))
+        #expect(SkipSwitch.isFresh(0.004))
+        #expect(!SkipSwitch.isFresh(0.15))
+        #expect(!SkipSwitch.isFresh(.nan))
+        // Music queued the item gone back to within half a second of the command on every step measured.
+        #expect(SkipSwitch.maximumQueueingDelay >= 0.5)
+        #expect(SkipSwitch.expectedStartDelayAfterQueueing > SkipSwitch.maximumCommandAge)
+    }
+
+    @Test func pauseDuringSwitchIsOptInAndPersists() throws {
+        let domain = "org.damon.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let store = SettingsStore(domain: domain)
+        #expect(try !store.read().midiSetupPauseDuringSwitch)
+        try store.apply([.midiSetupPauseDuringSwitch(true)])
+        #expect(try store.read().midiSetupPauseDuringSwitch)
+        try store.apply([.midiSetupPauseDuringSwitch(false)])
+        #expect(try !store.read().midiSetupPauseDuringSwitch)
+    }
+
+    @Test func predictedWritePausesMusicAroundTheWriteAndAlwaysStartsItAgain() throws {
+        let device = Self.dac()
+        let decided = 1_011.7
+        var settings = DamonSettings()
+        settings.preferredOutputUID = "dac"
+        // Pausing takes 17 ms, the write call 20 ms, the readback 80 ms and starting Music again 50 ms.
+        func run(
+            _ source: MIDISetupEvidenceSource = .prebuffer, pauses: Bool = true, resumes: Bool = true,
+            status: OSStatus = noErr
+        ) throws -> (outcome: MIDISetupSwitcher.Outcome, events: [String], held: [Bool]) {
+            let candidate = MIDISetupSwitchCandidate(
+                epoch: epoch, trackID: "ending", rate: 96_000, depth: 24, source: source,
+                playbackBoundary: decided, observedAt: decided, endpoint: device.endpoint
+            )
+            let request = try #require(MIDISetupSwitcher.decide(
+                candidate: candidate, enabled: true, playing: true, routeConfirmed: true, device: device, now: decided
+            ).request)
+            #expect(!request.musicHeld)
+            var clock = decided
+            var events: [String] = []
+            var held: [Bool] = []
+            let playback = Playback(
+                state: .playing, trackID: "ending", position: 199.7, file: nil,
+                reportedRate: source == .prebuffer ? 44_100 : 96_000
+            )
+            let outcome = MIDISetupSwitcher.applyForTesting(
+                request, candidate: candidate, device: device, musicPID: 1, settings: settings,
+                observe: {
+                    events.append("observe")
+                    return PlaybackSample(outputs: [device], playback: playback, format: nil, route: [17],
+                                          message: "catalog", at: clock)
+                },
+                write: { request, _, _ in
+                    events.append("write")
+                    held.append(request.musicHeld)
+                    clock += 0.02
+                    return status
+                },
+                read: { _ in
+                    events.append("read")
+                    clock += 0.08
+                    return RateReadback(rate: 96_000, at: clock, depth: 24)
+                },
+                now: { clock }, sleep: { clock += $0 }, stillEnabled: { true },
+                hold: .init(
+                    pause: { events.append("pause"); clock += 0.017; return pauses },
+                    resume: { events.append("resume"); clock += 0.05; return resumes }
+                )
+            )
+            return (outcome, events, held)
+        }
+        func record() -> MenuDiagnosticsSnapshot.PredictedSwitch {
+            .init(
+                decidedAt: Date(timeIntervalSince1970: 1_800_000_000), leadMilliseconds: 0,
+                predictedRateHz: 96_000, predictedBitDepth: 24, deviceRateHzBefore: 44_100, deviceBitDepthBefore: 16,
+                sampleAgeMilliseconds: 120, predictedBoundaryMilliseconds: 20
+            )
+        }
+
+        // Music is paused after the last guard and before the write, and started again after the readback.
+        let held = try run()
+        #expect(held.events == ["observe", "pause", "write", "read", "resume"])
+        #expect(held.held == [true])
+        #expect(held.outcome.warning == nil)
+        var timing = record()
+        timing.note(held.outcome, decidedUptime: decided)
+        #expect(timing.pausedMilliseconds == 17)
+        #expect(timing.writeStartedMilliseconds == 17)
+        #expect(timing.writeReturnedMilliseconds == 37)
+        #expect(timing.readbackMilliseconds == 117)
+        #expect(timing.resumedMilliseconds == 167)
+        #expect(timing.timingText == "lead setting 0 ms; decided 20 ms before the predicted boundary "
+            + "from a sample 120 ms old; Music paused +17 ms; write started +17 ms, returned +37 ms; "
+            + "readback +117 ms; Music resumed +167 ms; decoder report not recorded; awaitingDecoderReport")
+
+        // A write Core Audio refuses still lets Music go.
+        let refused = try run(status: kAudioHardwareIllegalOperationError)
+        #expect(refused.events == ["observe", "pause", "write", "resume"])
+        #expect(refused.outcome.disposition == .failed)
+        #expect(refused.outcome.pausedAt != nil)
+        #expect(refused.outcome.resumedAt != nil)
+
+        // When Music cannot be paused, the write goes ahead as it would without the option.
+        let unheld = try run(pauses: false)
+        #expect(unheld.events == ["observe", "pause", "write", "read"])
+        #expect(unheld.held == [false])
+        #expect(unheld.outcome.pausedAt == nil)
+        #expect(unheld.outcome.warning == nil)
+
+        // Music that does not start again is reported, not hidden.
+        let stuck = try run(resumes: false)
+        #expect(stuck.outcome.pausedAt != nil)
+        #expect(stuck.outcome.resumedAt == nil)
+        var left = record()
+        left.note(stuck.outcome, decidedUptime: decided)
+        #expect(left.timingText.contains("Music not resumed"))
+
+        // A write that follows a decoder report is confirmed against playing music, so it is never held.
+        let reactive = try run(.decoder)
+        #expect(!reactive.events.contains("pause"))
+        #expect(!reactive.events.contains("resume"))
+        #expect(reactive.held == [false])
+        #expect(reactive.outcome.pausedAt == nil)
+    }
+
+    @Test func musicIsStartedAgainOnceAndOnlyAfterItShowsThePause() {
+        struct Unanswered: Error {}
+        // A nil state is a read Music did not answer, and so is a nil `positionMoves`. The last state repeats.
+        func resume(
+            _ states: [Playback.State?], rejectedPlays: Int = 0, positionMoves: Bool? = true
+        ) -> (resumed: Bool, plays: Int) {
+            var reads = 0
+            var plays = 0
+            var rejections = rejectedPlays
+            var position = 12.0
+            let resumed = MusicObserver.resumeAfterHold(
+                state: {
+                    defer { reads += 1 }
+                    guard let state = states[min(reads, states.count - 1)] else { throw Unanswered() }
+                    return state
+                },
+                position: {
+                    guard let positionMoves else { throw Unanswered() }
+                    if positionMoves { position += 0.1 }
+                    return position
+                },
+                play: {
+                    guard rejections == 0 else {
+                        rejections -= 1
+                        throw Unanswered()
+                    }
+                    plays += 1
+                },
+                sleep: { _ in }
+            )
+            return (resumed, plays)
+        }
+        #expect(resume([.paused, .playing]) == (true, 1))
+        // Music still answers playing after RateCue's own pause, as it did on hardware: the stale
+        // answers are waited out and play is still sent.
+        #expect(resume([.playing, .playing, .playing, .paused, .paused, .playing]) == (true, 1))
+        // Music never shows the pause and its position moves: it is playing, and nothing is sent.
+        #expect(resume([.playing]) == (true, 0))
+        // Music never shows the pause and its position stands still: play is sent, and it is not
+        // reported as playing on the word of a state that has already been wrong.
+        #expect(resume([.playing], positionMoves: false) == (false, 1))
+        // The listener stopped Music: nothing is sent.
+        #expect(resume([.stopped]) == (false, 0))
+        #expect(resume([.playing, .stopped]) == (false, 0))
+        // Music is slow to report that it is playing: play is not sent twice.
+        #expect(resume([.paused, .paused, .paused, .playing]) == (true, 1))
+        // A read without an answer and a rejected command are tried again.
+        #expect(resume([nil, .paused, .paused, .playing], rejectedPlays: 1) == (true, 1))
+        // Music that stays paused is reported as not resumed.
+        #expect(resume([.paused]) == (false, 1))
+        // Music that answers nothing is still sent play once.
+        #expect(resume([nil], positionMoves: nil) == (false, 1))
+    }
+
+    @Test func menuDiagnosticsCarryTheLastPredictedSwitch() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func snapshot(_ predicted: MenuDiagnosticsSnapshot.PredictedSwitch?) -> MenuDiagnosticsSnapshot {
+            MenuDiagnosticsSnapshot(
+                snapshotAt: Date(timeIntervalSince1970: 1_800_000_000), processIdentifier: 123,
+                menuTitle: "44.1 kHz / 16-bit", certainty: "Decoder confirmed", correlationScore: 0,
+                correlatedDepth: nil, correlationConflict: false, usedHighRatePrior: false,
+                correlationProvenance: [], playbackState: "playing", automaticPanelStatus: nil,
+                predictedSwitch: predicted
+            )
+        }
+        var predicted = MenuDiagnosticsSnapshot.PredictedSwitch(
+            decidedAt: Date(timeIntervalSince1970: 1_799_999_990), leadMilliseconds: 150,
+            predictedRateHz: 44_100, predictedBitDepth: 16, deviceRateHzBefore: 96_000, deviceBitDepthBefore: 24,
+            sampleAgeMilliseconds: 210, predictedBoundaryMilliseconds: -114
+        )
+        predicted.writeStartedMilliseconds = 120
+        predicted.outcome = "confirmed"
+        let store = MenuDiagnosticsStore(directory: directory)
+        try store.write(snapshot(predicted))
+        #expect(try store.read().predictedSwitch == predicted)
+        let json = try #require(String(data: Data(contentsOf: store.url), encoding: .utf8))
+        #expect(json.contains("\"leadMilliseconds\" : 150"))
+        #expect(json.contains("\"predictedBoundaryMilliseconds\" : -114"))
+        #expect(json.contains("\"writeStartedMilliseconds\" : 120"))
+        #expect(!json.contains("readbackMilliseconds"))
+
+        // A snapshot from before any predicted write, or from an earlier build, has no such field.
+        try store.write(snapshot(nil))
+        #expect(try store.read().predictedSwitch == nil)
+        #expect(try !#require(String(data: Data(contentsOf: store.url), encoding: .utf8)).contains("predictedSwitch"))
     }
 
     @Test func cliCheckRequiresPlayingSourceAndAnExactRouteNotJustMatchingOutputRate() {

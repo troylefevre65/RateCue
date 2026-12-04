@@ -73,7 +73,8 @@ The menu app runs one loop on the main actor: observe, decide, wait. How long it
 | A log backfill probe is due within 300 ms | Until the probe, and at least 20 ms |
 | Playing, and a track change is being held or a decoder item began in the last 2 s that no track has claimed | At most 40 ms |
 | A predictive switch is active | At most 100 ms |
-| A predicted write time is set | Until that time, and at least 15 ms |
+| A predicted write time is set, and the sample in hand will be no older than 0.45 s by then | Until that time. The write is then decided on that sample, without reading Music again |
+| A predicted write time is set further off | Until a sample begun then would be in hand 30 ms before that time, and at least 15 ms |
 
 The wait ends at once when a Core Audio property listener fires or a decoder record other than a queueing record arrives. Calls that can block (Apple Events, log reads, device writes, panel reads) run in detached tasks, and their results are applied back on the main actor.
 
@@ -134,18 +135,63 @@ writes to the unified log for each queue item, through one long-running
 | Record | When Music writes it | What RateCue takes from it |
 | --- | --- | --- |
 | Variant selection | About a second after the previous track starts | The lossless format Music selected for the next item (**Up Next**, "queued") |
-| Buffering start | Typically 11–24 seconds before a natural track change; at the boundary for a skip | The variant Music actually chose (**Up Next**, "buffered") |
+| Buffering start | Typically 11–24 seconds before a natural track change; at the boundary for a skip | The variant Music actually chose (**Up Next**, "buffered"). When Music's record names none, the variant it last chose for the item |
 | Decoder report | At the audible boundary, and again on resume, restart or a change of rendition | The rendered rate and bit depth. Shown in green once it agrees with the variant above and with Music's track rate |
+| Skip command | When Music is told to skip to the next item, about 200 ms before that item starts | Nothing about a format: the moment to write the format already queued for the next item, with **Switch Ahead of Track Change** on |
+| Step back command | When Music is told to go back, before it restarts the item playing or queues the item before it | Nothing about a format: the variant selection that follows it within a second is for the item about to play |
 
 A decoder report belongs to the track Music's scripting interface shows when
 the item's first report coincides with that track's estimated start, or when
 the item was already recorded as that track's. An item recorded for one track
 is never evidence for another. Two unclaimed items too close to tell apart are
-withheld when they disagree. A report whose rate differs from Music's track
-rate is not published; Music can show the rate of a rendition it is still
-buffering. A zero-depth report marks a lossy rendition and leaves depth
-unknown. All of this is unverified correlation evidence, not source-format
-proof.
+withheld when they disagree, with one exception. Pausing Music just before a
+track change makes the ending track report again about a quarter of a second
+before the next one, and a RateCue that was restarted during that next track
+did not see the ending track begin, so it cannot set it aside. Once the track
+has been showing for 5 s, the item that was buffered at least a second before
+it reported, in the variant it then reported, and whose first report follows
+every report of the others, is taken as the track's. An item started on the
+spot, as in a skip, never qualifies. A zero-depth report marks a lossy
+rendition and leaves depth unknown. All of this is unverified correlation
+evidence, not source-format proof.
+
+Music writes two records when it starts to buffer an item, in the same
+millisecond or two: one that names the variant (`playback switches`) and one
+that orders the item's rendering (`ordered rendering for track N`). It does
+not always write the first. Of the 71 items that played on December 4, 2026,
+63 had both before their first report, 7 had the second alone and 1 had
+neither. Four of the 7 were started by a skip. The other three were buffered
+16 to 24 s ahead, two after a seek to near the end of the track before and
+one before a natural change, and all three were items Music had queued again
+after the listener went back a track. The tracker used to ignore the second
+record, so those three never counted as buffered, **Switch Ahead of Track
+Change** did not arm, and the device changed after each had begun: on the two
+looked at, Core Audio logged RateCue's request 438 ms and 706 ms after the
+decoder report. The second record is now read. Before an item's first report
+it marks the start of buffering, and when no record naming a variant comes
+within a quarter of a second of it, the variant Music last chose for the
+item stands in: the one named at an earlier buffering start, or else the one
+logged at queueing. A lossy choice is left as it is. After the first report
+the same record marks a seek, a pause or a restart, and is set aside. Video
+items write it too, every few seconds; an item Music never queued with an
+audio variant is not followed.
+
+Music's track rate is asked once for each item, when the item is first
+confirmed for a track. Until then a report whose rate differs from it is not
+published. After that, a report of the same item at another rate is followed
+when it agrees with the variant Music switched the item to, because Music's
+track rate is not a reliable sign of a change inside an item. On November 27
+and 29, 2026 it moved to the new rate about 12 s and 7 s before the decoder
+reported it, so for those seconds it named a rendition that was still
+buffering. On
+December 4, 2026, on the first two tracks after a restart of the Mac, it did
+not move at all. Music began the first track as lossy AAC at 48 kHz and
+rendered 192 kHz / 24-bit eight seconds in; it began the second at
+48 kHz / 24-bit and rendered 96 kHz / 24-bit 18 s in. Its track rate read
+48 kHz for as long as each track played, 21 s and 13 s after those reports.
+RateCue as it then was showed an amber estimate and left the device at 48 kHz.
+A new play of the same track is a new item, and Music's track rate is asked
+again.
 
 Replaying two days of this build's own collected records (398 track starts,
 macOS 27.2) through the tracker: it gave the same depth as the previous build
@@ -189,25 +235,30 @@ or switching path.
 
 ### The parser
 
-The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/DamonPlatform/DecoderLifecycle.swift), version 2. The stream is started with this predicate and nothing wider:
+The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/DamonPlatform/DecoderLifecycle.swift), version 5. The stream is started with this predicate and nothing wider:
 
 ```
 process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
     OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog"
-    OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart")
+    OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart"
+    OR eventMessage == "play> cmd> skipNext command"
+    OR eventMessage == "play> cmd> goBack command")
 ```
 
 | Record | Recognized by | What is extracted |
 | --- | --- | --- |
 | Variant selection | `fpfs_ReportVariantSwitchStart` | The item, written `<0x…> I/XXX.NN:`, and the variant after `] to [`, written `AudioGroup audio-alac-stereo-<rate>-<depth>]`. Any other `audio-` group is a lossy selection. |
 | Buffering start | `fpfs_StartTrackPlaying` together with `playback switches` | The lifecycle tag `<0x…\|I/XXX.NN>` and the same `AudioGroup` variant. |
+| Ordered rendering | `fpfs_StartTrackPlaying` together with `ordered rendering for track`, and without `playback switches` | The lifecycle tag only. It names no variant. |
 | Decoder report | `fpfs_ReportAudioPlaybackThroughFigLog` | The lifecycle tag, and `[SampleRate N] [BitDepth N]`. |
+| Skip command | The whole message `play> cmd> skipNext command` | Only its time. It names no item and carries no track metadata. |
+| Step back command | The whole message `play> cmd> goBack command` | Only its time, likewise. |
 
 - **The lifecycle tag** identifies one play of one queue item in this run of Music. It is not a track identifier, which is why a record has to be tied to a track by time.
 - **Bounds.** A rate outside 8,000–768,000 Hz is rejected. The lossless depths are 16, 20, 24 and 32. A report with any other depth, in practice zero, is a lossy rendition: the rate stands and the depth is unknown. A video item has no audio group, and a lossless group the parser does not recognize is unknown, not lossy.
 - **Sizes.** A message longer than 8,192 bytes is ignored, and a stream line longer than 256 KiB is discarded.
 - **Why this selection record.** A neighbouring "highest eligible alternate" record carries the same information for most items, but Music logs its variant as a private field. The one RateCue reads is logged as public.
-- **The corroborating variant** is the last one chosen no later than a quarter of a second after the current format began rendering: the buffering record when there is one, and the queueing record otherwise.
+- **The corroborating variant** is the last one chosen no later than a quarter of a second after the current format began rendering: the buffering record when there is one, and the queueing record otherwise. A buffering start that named no variant carries the variant chosen before it, so it corroborates no more than the queueing record did.
 - **Restarts.** If the stream child exits it is restarted after 2 seconds, doubling to 32. A stream that ran for more than 30 seconds starts again from 2.
 
 To rely on a new record, add it to the [specification](SPECIFICATION.md#5-privacy-and-clean-room-boundaries) first, with a captured example in a test, as [CONTRIBUTING](CONTRIBUTING.md#evidence-and-reporting) asks.
@@ -236,7 +287,7 @@ There are two layers. A **confirmation** is what turns the reading green: Music'
 
 ### The cross-check
 
-The cross-check is what earns the green. Stream selection and rendering are separate parts of Music, and each logs the format on its own. In two days of collected records (macOS 27.2), the variant chosen at buffering matched the format the decoder then reported for all 346 items that had both. The ALAC codec's own description of the stream was logged alongside 173 of them and included the same format each time. A lossy report was never preceded by a lossless variant. Music logs no buffering record for about one item in six; the variant it logged when it queued the item then stands in, and it agreed with the report on all 69 such items. Those are observations on one Mac and one listener's catalog. A track for which RateCue saw neither record stays amber.
+The cross-check is what earns the green. Stream selection and rendering are separate parts of Music, and each logs the format on its own. In two days of collected records (macOS 27.2), the variant chosen at buffering matched the format the decoder then reported for all 346 items that had both. The ALAC codec's own description of the stream was logged alongside 173 of them and included the same format each time. A lossy report was never preceded by a lossless variant. Music logs no record naming the variant at buffering for about one item in six; the variant it logged when it queued the item then stands in, and it agreed with the report on all 69 such items. Those are observations on one Mac and one listener's catalog. A track for which RateCue saw neither record stays amber.
 
 ### The bit-depth model
 
@@ -337,7 +388,8 @@ decoder report that began the format, and half a second of RateCue seeing it;
 a panel candidate within four seconds of the playback boundary. Late candidates
 are recorded but do not write. Because a change of rendition inside a track has
 its own decoder report, a hi-res track that starts at 48 kHz and steps up to
-192 kHz a few seconds later is now followed. The selected device must be
+192 kHz a few seconds later is now followed, whether or not Music's track rate
+shows the change. The selected device must be
 stable, route-confirmed, writable and exclusive to Music, and the track, rate
 and route must remain unchanged through readback. A write is skipped when the
 device already has the requested format.
@@ -358,12 +410,12 @@ and any switching time beyond the lead falls in the next track. The write
 happens before Music shows the next track, so it is confirmed afterwards by
 that track's decoder report; a different report leads to a normal corrective
 write. If the track change does not happen, because the listener seeks back
-for example, RateCue restores the previous format. A skip is never predicted:
-its buffering record arrives with its decoder report. In the recorded data the
+for example, RateCue restores the previous format. In the recorded data the
 boundary fell within 0.25 s of the prediction for 251 of 259 uninterrupted
 natural transitions. In a first informal run against a DAC with a 150 ms lead,
-the switch landed inside the next track instead of before it. That observation
-has not been measured or explained, and the longer leads have not been run.
+the switch landed inside the next track instead of before it. The runs of
+Dec 4, 2026 below measured that and found the cause: the decision and the
+write were both late. The longer leads have not been run.
 
 One predicted write was recorded by chance, on the Schiit Eitr 2 on
 November 29, 2026 (local times). The device was at 96 kHz / 24-bit and the
@@ -377,17 +429,267 @@ setting at the time was not recorded. The 114 ms is taken when RateCue decides
 to write. Before the write itself the switcher reads Music and the device
 again, so the write is later still, by a time that is not recorded.
 
-Measuring it needs changes on both sides first. StreamWatch reads the device's
-sample rate every 10 seconds. It reads RateCue's snapshot every second and
-saves a row only when one of the fields it tabulates changes, and the device's
-format and the switcher's status are not among those fields. A saved row holds
-the whole snapshot, so both are recorded, but only when something else changed
-and no more often than once a second. RateCue's snapshot carries neither the
-lead setting nor the time of a write ahead of the boundary. Until the snapshot
-states the lead, the time of the write, the predicted boundary and the time of
-the readback, and the collector saves a row when the switcher's status or the
-device's rate changes, a collector run shows which side of the boundary a
-switch landed on only by chance.
+**Switching on a skip.** Part of the same option. A skip cannot be predicted
+from the track's position, and the buffering record of the track skipped to
+arrives with its decoder report, 32 to 43 ms before it over 16 skips. A
+switcher that waits for that report changes the device after the track has
+begun. On the three skips between 16-bit and 24-bit recorded on the Eitr 2 on
+Dec 4, 2026, Core Audio logged RateCue's request 352 to 531 ms after the
+decoder report and its call to the driver 568 to 751 ms after the report, so
+that much of the track played before the device changed under it.
+
+Music logs the command first: `play> cmd> skipNext command`, a whole record
+with nothing else in it. Over 18 skips on Dec 4, 2026 the next item's first
+decoder report followed it by 231 to 296 ms, and its buffering record, which
+Music logged for 16 of them, by 193 to 264 ms. Over 69 records the log stream
+delivered each within 9 ms of
+Music writing it, and half within 1 ms. So when that record arrives, and it
+is no more than 100 ms old, the switcher writes the format Music queued or
+buffered for the next item, through the same guards and confirmation as a
+write at a predicted boundary, with two differences described below: it does
+not pause Music, and it does not ask Music anything. The format Music logged at queueing was
+the format of the item's first report for all 46 items that had both on that
+day. If Music plays something else, that track's decoder report corrects the
+device as before; if the track does not change, the previous format is
+restored. A skip made before Music has queued anything after the current
+item, going back, and choosing another track are not covered: the decoder
+report decides.
+
+The first form of this write went through the pause and the check that a
+write at a predicted boundary uses, and ran three times on the Eitr 2 on
+Dec 4, 2026. RateCue decided 2 to 3 ms after Music logged each skip. Music
+then answered nothing until the item skipped to had started. It logged the
+pause RateCue had asked for 370, 371 and 730 ms after the skip, which was
+105 to 125 ms after that item's first decoder report. In the first two runs
+Core Audio logged the request 369 and 370 ms after the skip and called the
+driver 585 and 587 ms after it; the readback came after the half-second
+deadline, so the write was recorded as not completed although the device had
+changed. In the third the write itself was past the deadline and was
+refused, and the decoder report changed the device 1.5 s after the skip. In
+all three the new track started, was paused a tenth of a second in, and
+started again: worse than no write at all.
+
+So a write on a skip now waits for nothing from Music. It is not paused,
+whatever **Pause Music While the Device Switches** says. Its check takes
+Music's playback from the sample already in hand, which is no more than two
+seconds old and showed Music playing, and reads the devices and Music's
+route again from Core Audio, which answers at once. On the one skip looked
+at, Core Audio logged nothing for the device between the skip and RateCue's
+request, and Music's output was still running when Core Audio stopped it for
+the change, so the route should be confirmed at that moment. Core Audio
+called the driver 216 to 223 ms after each request on that day. A request
+made a few milliseconds after the skip should therefore reach the driver
+about when the next item starts, 200 to 300 ms after the skip as a rule,
+and not half a second into it.
+
+This form ran seven times on the Eitr 2 later on Dec 4, 2026, on skips between
+44.1 kHz / 16-bit and 48 kHz or 192 kHz / 24-bit, in both directions. RateCue
+decided 1 to 4 ms after Music logged the skip. The write started 8 to 11 ms
+after the decision in six runs and 24 ms after it in one, and returned at 16
+to 34 ms. The readback showed the new format at 309 to 360 ms. The item's
+first decoder report came 967 to 1,168 ms after the decision and confirmed
+all seven. Music logged the item's buffering at the usual time, 202 to 262 ms
+after the skip, so the item began to render only after the device had
+changed.
+
+A fifth skip in that session, from 48 kHz / 24-bit to 44.1 kHz / 16-bit, was
+not acted on. After a step back Music queues the two items that follow, not
+one, and when the nearer of them begins it queues nothing more. The item
+skipped to had been queued two minutes earlier, while the track before the
+current one was playing, and the tracker took a queued item for the next one
+only if Music queued it after the current item began. Now, when Music has
+queued nothing in the 2 s since the current item began, an item it queued
+while the item before was playing, and that has not played, is taken as next.
+
+**Switching on a step back.** Part of the same option. Music's Previous
+command restarts the item playing or, in its first seconds, goes to the item
+before it. Music logs the command either way: `play> cmd> goBack command`. Of
+the 19 logged on Dec 4, 2026, 11 restarted the item playing, which needs no
+change of format; one came while Music was paused and nothing followed it;
+and 7 went to the item before. For each of those 7 Music made a new item, and
+the first record after the command was that item's variant selection, 332 to
+492 ms after the command. The item's buffering record followed the selection
+by 283 to 423 ms, and its first decoder report by 320 to 394 ms in six and
+873 ms in one. Before this, the decoder report changed the device after the
+track had begun, as on a skip.
+
+So a step back record that arrives within 100 ms is remembered for one
+second. An item starting, or starting again, a skip, or a lossy selection
+cancels it. If the next record is the variant selection of an item Music has
+only just made, queued once and never buffered or played, and the tracker
+takes that item as next, its format is written at once, through the path a
+skip uses: no pause, and no question to Music. The same confirmation and
+correction follow. Going back in the last seconds of a track, when Music has
+already buffered the next one, is not covered: the tracker takes the buffered
+item as next, and the decoder report decides.
+
+This path ran twice on the Eitr 2 on Dec 4, 2026, once from 192 kHz / 24-bit
+to 44.1 kHz / 16-bit and once the other way. Music logged the selection 522
+and 417 ms after the command. Core Audio logged RateCue's request 18 and 13
+ms after the selection and called the driver 217 and 215 ms after the
+request, which was 84 and 78 ms before Music logged the item's buffering.
+Core Audio finished the change 280 ms after calling the driver in both runs,
+and the item's first decoder report came 456 and 452 ms after that and
+confirmed both. In RateCue's own record the write started 10 and 6 ms after
+the decision, and the readback showed the new format at 309 and 300 ms. The
+listener described the result as perfect.
+
+A step back also writes a line to the session log that reads worse than it
+is: "Switch deadline passed for …; late evidence was not applied." The track
+gone back to was played earlier in the session. Until its new item reports,
+the only decoder evidence recorded for it is its earlier item's, whose
+deadline is long past, and the switcher declines it, as it should.
+
+**Pausing Music while the device switches.** Off by default, and it applies
+only to a write made ahead of a predicted track change, not to one made on a
+skip:
+
+```sh
+"$ratecue" config set --midi-switch-pause on
+```
+
+Without it, Music keeps playing while the device changes format, so whatever
+plays in that time is lost. With it, the switcher pauses Music after the last
+guard has passed, makes the write, and starts Music again as soon as the
+readback shows the new format, or the write fails. Music resumes where it
+stopped, so nothing is skipped; the cost is a short silence, and Music shows
+as paused for that moment. Before pausing, the switcher confirms that Music is
+the only process playing to the device. A paused Music may stop its own
+output, so the write that follows requires only that Music plays nowhere else
+and that no other process plays to the device. Music answers `player state`
+from a value that trails its player, so RateCue first waits for Music to show
+the pause, then sends `play` once and reads the state until Music reports
+playing. Music that was stopped in the meantime is left stopped. RateCue
+cannot tell its own pause from one the listener makes in the same moment and
+will start Music again in that case. If Music does not answer, it stays
+paused, the session log says so, and pressing Play continues. Whether the DAC
+behind the interface has locked to the new rate by the time Music resumes is
+not known.
+
+The option ran four times on the Eitr 2 on Dec 4, 2026, before the change of
+scheduling described below: the first, third, fourth and fifth runs of the
+table there. In the first and third the pause reached Music after the next
+track had begun, 17 ms and 128 ms after its decoder report, so the opening of
+that track played before the silence. In the fourth and fifth it came before
+the track change. A pause that comes before the track change leaves the rest
+of the ending track to play after the silence. On the first run Music stayed
+paused until Play was pressed: about 400 ms after the pause it still answered
+playing, and the resume then in use took that answer and sent nothing. The
+wait described above was added before the third run. From then on Music
+started again by itself, and RateCue saw it playing 369 to 612 ms after the
+pause. For most of that time Music did not answer Apple Events while it
+followed the device's change of format at the track change. In the three runs
+since the change of scheduling the pause came about a quarter of a second
+before the track change, and Music was playing again 270 to 366 ms after it.
+
+RateCue now times each predicted write. The snapshot's `predictedSwitch` holds
+the last one until the next replaces it: the lead setting, the age of the
+playback sample the boundary was predicted from, and, in milliseconds after
+the decision to write, the predicted boundary, the start and the return of the
+write, the first readback that showed the new format, and the next track's
+decoder report, and with the pause option when Music paused and resumed. A
+write that started after the decoder report landed inside the next track. The
+same figures go to the session log as "predicted switch timing" and to **Copy
+Diagnostics** as "Last predicted switch".
+
+Five predicted writes were recorded on the Eitr 2 on Dec 4, 2026, with a
+150 ms lead, before the change of scheduling described below. Each changed
+only the bit depth at 44.1 kHz. Times are milliseconds after the decision to
+write.
+
+| Run | Predicted boundary | Write started | Readback | Decoder report | Music paused | Music resumed |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1: 16-bit to 24-bit, pause on | +14 | +169 | +243 | +152 | +169 | Not until Play was pressed |
+| 2: 16-bit to 24-bit, pause off | +184 | +115 | +220 | +350 | | |
+| 3: 24-bit to 16-bit, pause on | +17 | +329 | +418 | +201 | +329 | +846 |
+| 4: 16-bit to 24-bit, pause on | +76 | +139 | +231 | +306 | +139 | +508 |
+| 5: 24-bit to 16-bit, pause on | +159 | +156 | +264 | +765 | +156 | +768 |
+
+Where Music was not paused first, the next track's decoder report came 138 to
+184 ms after the predicted boundary, so the track begins later than the
+prediction says. Only the second write was complete before the next track
+began: its readback came 130 ms ahead of the decoder report. The first and
+third were decided 14 and 17 ms before the predicted boundary instead of 150,
+and their writes started 17 and 128 ms after the decoder report. In the fourth
+and fifth runs Music was paused before the next track began, which holds that
+track back.
+
+The lateness had two causes, and both were removed after these runs. The loop
+used to wake when the write was due and then read Music afresh, which took
+about 140 ms, so the decision was that much late unless a pass happened to end
+at the right moment. It now decides at that moment on the sample it already
+holds, and times the sample before so that it is in hand 30 ms earlier. And
+the check before the write took a full sample of seven Apple Events, each
+about one display frame, which came to between 115 and 329 ms. Before a
+predicted write the switcher now reads only the player state and the track's
+persistent ID, two Apple Events, and the track's sample rate when the ending
+track is no longer the current one. The route and the device are read from
+Core Audio as before.
+
+Three writes were recorded after the change, on the same hardware on Dec 4,
+2026, with the same lead and the pause on.
+
+| Run | Predicted boundary | Write started | Readback | Decoder report | Music paused | Music resumed |
+| --- | --- | --- | --- | --- | --- | --- |
+| 6: 16-bit to 24-bit | +164 | +41 | +134 | +616 | +41 | +311 |
+| 7: 24-bit to 16-bit | +168 | +69 | +169 | +660 | +69 | +420 |
+| 8: 16-bit to 24-bit | +168 | +67 | +184 | +675 | +67 | +433 |
+
+Each was decided 164 to 168 ms before the predicted boundary, and the check
+before the write took 41 to 69 ms. The readback showed the new format 134 to
+184 ms after the decision, and the next track's decoder report came 482 to 491
+ms after that readback. In the sixth run Music received `play` 247 ms after
+the pause, and its audio ran again about 0.3 s after it stopped. The last
+quarter of a second of the ending track then played before the next track
+began. No run has been made since the change with the pause off.
+
+Nine more were recorded in a listening session later that day, after a
+restart of the Mac, with the same settings. Four changed the sample rate
+between 44.1 kHz and 96 kHz and five changed only the bit depth. Each was
+decided 167 to 169 ms before the predicted boundary and confirmed by the next
+track's decoder report. Music was paused, and the write started, 29 to 76 ms
+after the decision. The readback showed the new format 355 to 397 ms after
+the decision, about 0.3 s after the write where it had been about 0.1 s
+before the restart; the cause is not known. Music was playing again 397 to
+425 ms after the decision in seven runs, and 658 and 1,048 ms after it in the
+other two. The next track's decoder report came 887 to 931 ms after the
+decision where only the bit depth changed, and 1,195 to 1,284 ms after it
+where the rate changed. The listener described these transitions as smooth.
+
+Two limits remain. The record ends at the readback, which is Core Audio
+reporting the new format; when the DAC behind the interface plays again is
+not visible to RateCue. And StreamWatch still reads the device's sample rate
+only every 10 seconds, and saves a row of RateCue's snapshot only when one of
+the fields it tabulates changes. The device's format, the switcher's status
+and `predictedSwitch` are not among those fields. A saved row holds the whole
+snapshot, so the record is kept whenever a row is saved after the write
+settles, which is usual in the seconds after a track change but not certain
+until the collector saves a row when `predictedSwitch` changes.
+
+**What the session of December 4, 2026 found.** Six things, in the order
+they came up. The detail of each is in the paragraphs above.
+
+| What was heard or seen | What the records showed | What changed |
+| --- | --- | --- |
+| Amber `≈` on the first two tracks after a restart of the Mac | Music began each on a lower variant and moved to 192 kHz and 96 kHz seconds in, while its scripting track rate stayed at 48 kHz | Music's track rate is asked once for each item. A later change inside the item is confirmed by the variant Music switched it to |
+| A brief stutter on a skip to a track of another format | The decoder report came first, and Core Audio called the driver 568 to 751 ms into the track | The format queued for the next item is written when Music logs the skip, about 200 ms before the item starts |
+| The first form of that write made skips worse | Music answered nothing until the item had started, and the pause reached it 105 to 125 ms into the track | A write made on one of Music's commands neither pauses Music nor asks it anything |
+| Natural and fast-forwarded changes were interrupted after going back a track | For an item it had queued again after a step back, Music logged the start of buffering without naming a variant, so **Switch Ahead of Track Change** never armed | The record that orders rendering is read, and the variant Music queued stands in |
+| In the log only: one skip after a step back changed the device late | Music had queued that item while the track before the current one played, and queued nothing after | Such an item is taken as next once 2 s have passed with nothing queued |
+| Going back to the previous track changed the device after the track began | Music logs the variant it selects for that track 283 to 423 ms before the track starts to buffer | That format is written as soon as it is logged |
+
+Each is replayed from the recorded log lines in
+[`TrackTransitionRegressionTests.swift`](Tests/DamonTests/TrackTransitionRegressionTests.swift),
+under "Captured 2026-12-04".
+
+Not settled by that session:
+
+- Core Audio called the driver 214 to 223 ms after each of the twelve requests looked at. That wait is not RateCue's, and it sets how early a write has to be.
+- Since the restart of the Mac the readback shows the new format about 0.3 s after the write, where it had been about 0.1 s. The cause is not known.
+- With the pause on, two changes from 96 kHz / 24-bit to 44.1 kHz / 16-bit at natural boundaries each took about 1.05 s to resume, where most took about 0.4 s. The cause is not known.
+- About 5 s after several track starts the session log shows "Holding current playback through transient Music observation failure". It predates this work and did not change the menu.
+- Choosing another track by hand, a skip made before Music has queued anything after the current track, and going back in the last seconds of a track are still followed by the decoder report, after the track begins.
+- No run has been made at a natural track change with **Switch Ahead of Track Change** on and the pause off since the change of scheduling.
 
 This module does not qualify catalog source format.
 
@@ -399,8 +701,16 @@ In code ([`MIDISetupSwitcher.swift`](Sources/DamonPlatform/MIDISetupSwitcher.swi
 | Continuity check | Playback, route and device format observed again every 20 ms, and confirmed within 2 s of the readback |
 | Youngest buffering record a prediction may use | 1 s; a younger one belongs to a skip |
 | Oldest playback sample a prediction may use | 0.5 s |
+| Oldest playback sample a predicted write is decided on without reading Music again | 0.45 s |
+| Time the last sample is in hand before a predicted write is due | 30 ms |
 | Longest lead before the predicted boundary | 1 s |
 | Grace after the predicted boundary | 0.25 s |
+| Oldest skip record a write is made on | 0.1 s |
+| Oldest playback sample a skip is acted on | 2 s |
+| Expected start of the track skipped to, after the skip record | 0.2 s |
+| Latest variant selection taken as the result of a step back, after the command | 1 s |
+| Expected start of the track gone back to, after its variant selection | 0.3 s |
+| How long nothing must have been queued since the current item began before an item queued earlier is taken as next | 2 s |
 
 The predicted boundary is the time of the playback sample plus what remains of the track, which is its finish position minus its player position.
 
@@ -449,9 +759,10 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --midi-setup-switcher on\|off` | Enable the separate experimental Core Audio format switcher for current RateCue decoder/panel candidates. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Experimental: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
+| `config set --midi-switch-pause on\|off` | Experimental: pause Music while that early write takes effect, and start it again afterwards (default off). |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
-| `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, and automatic-panel status from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
+| `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, automatic-panel status, and the timing of the last predicted switch (`predictedSwitch`) from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
 | `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
 | `developer control <collector\|agent> <start\|stop\|restart>` | Start, stop or restart an already-installed user StreamWatch LaunchAgent. Requires Developer Mode. |
 | `developer model list` | List the models saved for the StreamWatch agent, where each one runs, and which is in use. Never prints a key. |
@@ -857,7 +1168,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | --- | --- |
 | [`DamonTests.swift`](Tests/DamonTests/DamonTests.swift) | The broad suite: evidence ranking, the bit-depth model, alignment, the display, Apple Event construction, transport, fixtures, the switcher, the `check` command and switch trials. |
 | [`DecoderLifecycleTests.swift`](Tests/DamonTests/DecoderLifecycleTests.swift) | The parser and the lifecycle tracker. |
-| [`TrackTransitionRegressionTests.swift`](Tests/DamonTests/TrackTransitionRegressionTests.swift) | Track transitions (skips, replays, early buffering), replayed from log lines shaped like Music's. |
+| [`TrackTransitionRegressionTests.swift`](Tests/DamonTests/TrackTransitionRegressionTests.swift) | Track transitions (skips, steps back, replays, early buffering, a track that changes format after a cold start), replayed from log lines shaped like Music's. The sequences recorded on Dec 4, 2026 are under "Captured 2026-12-04". |
 | [`MusicLogEvidenceTests.swift`](Tests/DamonTests/MusicLogEvidenceTests.swift) | The `log show` backfill and its probe timing. |
 | [`MusicPanelTests.swift`](Tests/DamonTests/MusicPanelTests.swift) | The panel reader and automatic reads, without Music. |
 | [`AudioChangeMonitorTests.swift`](Tests/DamonTests/AudioChangeMonitorTests.swift) | Listener bookkeeping and the refresh gate, with a substitute driver. |

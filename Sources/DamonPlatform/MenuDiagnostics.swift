@@ -38,6 +38,101 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    /// The last write made ahead of a predicted track boundary, kept until the next one replaces it.
+    /// Every offset is in milliseconds after the decision to write, on one monotonic clock.
+    public struct PredictedSwitch: Codable, Equatable, Sendable {
+        /// When RateCue decided to write.
+        public let decidedAt: Date
+        /// The Switch Ahead setting in force.
+        public let leadMilliseconds: Int
+        /// The format Music buffered for the next track.
+        public let predictedRateHz: Int
+        public let predictedBitDepth: Int
+        public let deviceRateHzBefore: Int
+        public let deviceBitDepthBefore: Int?
+        /// The age of the playback sample the boundary was predicted from.
+        public let sampleAgeMilliseconds: Int
+        /// The predicted boundary. Negative when the decision came after it.
+        public let predictedBoundaryMilliseconds: Int
+        /// For a write made when Music was told to skip: when Music logged the skip, which is before the
+        /// decision and so negative. Nil for a write made at a predicted track boundary.
+        public var skipMilliseconds: Int?
+        /// For a write made when Music went back to the item before: when Music logged the step back,
+        /// likewise negative.
+        public var backMilliseconds: Int?
+        /// With Pause Music While the Device Switches: Music paused, and playing again.
+        public var pausedMilliseconds: Int?
+        public var resumedMilliseconds: Int?
+        /// The write itself: handed to Core Audio, and returned.
+        public var writeStartedMilliseconds: Int?
+        public var writeReturnedMilliseconds: Int?
+        /// The first read of the device that showed the written format.
+        public var readbackMilliseconds: Int?
+        /// The next track's first decoder report, which is the audible boundary.
+        public var decoderReportMilliseconds: Int?
+        /// `writing`, `awaitingDecoderReport`, `confirmed`, `differentFormat`, `notCompleted`, `superseded`,
+        /// `trackChangeDidNotHappen` or `cancelled`.
+        public var outcome: String
+
+        public init(
+            decidedAt: Date, leadMilliseconds: Int, predictedRateHz: Int, predictedBitDepth: Int,
+            deviceRateHzBefore: Int, deviceBitDepthBefore: Int?, sampleAgeMilliseconds: Int,
+            predictedBoundaryMilliseconds: Int, outcome: String = "writing"
+        ) {
+            self.decidedAt = decidedAt
+            self.leadMilliseconds = leadMilliseconds
+            self.predictedRateHz = predictedRateHz
+            self.predictedBitDepth = predictedBitDepth
+            self.deviceRateHzBefore = deviceRateHzBefore
+            self.deviceBitDepthBefore = deviceBitDepthBefore
+            self.sampleAgeMilliseconds = sampleAgeMilliseconds
+            self.predictedBoundaryMilliseconds = predictedBoundaryMilliseconds
+            self.outcome = outcome
+        }
+
+        /// True until the write fails or the next track settles it.
+        public var isPending: Bool { outcome == "writing" || outcome == "awaitingDecoderReport" }
+
+        public static func milliseconds(from start: TimeInterval, to end: TimeInterval) -> Int {
+            Int(((end - start) * 1_000).rounded())
+        }
+
+        /// Records the write and its readback. `decidedUptime` is the decision on the clock the switcher uses.
+        public mutating func note(_ result: MIDISetupSwitcher.Outcome, decidedUptime: TimeInterval) {
+            func offset(_ at: TimeInterval?) -> Int? { at.map { Self.milliseconds(from: decidedUptime, to: $0) } }
+            let completed = result.disposition == .submitted && result.warning == nil
+            pausedMilliseconds = offset(result.pausedAt)
+            resumedMilliseconds = offset(result.resumedAt)
+            writeStartedMilliseconds = offset(result.writeStartedAt)
+            writeReturnedMilliseconds = offset(result.writeReturnedAt)
+            // An unconfirmed readback is only the last poll before the deadline, not a switch time.
+            readbackMilliseconds = completed ? offset(result.readback?.at) : nil
+            outcome = completed ? "awaitingDecoderReport" : "notCompleted"
+        }
+
+        /// One line for the session log and Copy Diagnostics.
+        public var timingText: String {
+            func after(_ value: Int?) -> String { value.map { "\($0 < 0 ? "" : "+")\($0) ms" } ?? "not recorded" }
+            let decided = predictedBoundaryMilliseconds >= 0
+                ? "\(predictedBoundaryMilliseconds) ms before" : "\(-predictedBoundaryMilliseconds) ms after"
+            let paused = pausedMilliseconds.map { "Music paused \(after($0)); " } ?? ""
+            let resumed = pausedMilliseconds == nil ? ""
+                : resumedMilliseconds.map { "Music resumed \(after($0)); " } ?? "Music not resumed; "
+            let basis = if let skipMilliseconds {
+                "on a skip; decided \(-skipMilliseconds) ms after Music logged it, \(decided) the expected start, "
+            } else if let backMilliseconds {
+                "on a step back; decided \(-backMilliseconds) ms after Music logged it, "
+                    + "\(decided) the expected start, "
+            } else {
+                "lead setting \(leadMilliseconds) ms; decided \(decided) the predicted boundary "
+            }
+            return basis + "from a sample \(sampleAgeMilliseconds) ms old; \(paused)"
+                + "write started \(after(writeStartedMilliseconds)), "
+                + "returned \(after(writeReturnedMilliseconds)); readback \(after(readbackMilliseconds)); \(resumed)"
+                + "decoder report \(after(decoderReportMilliseconds)); \(outcome)"
+        }
+    }
+
     public let schemaVersion: Int
     public let correlationModelVersion: Int
     public let snapshotAt: Date
@@ -75,6 +170,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let displayLossy: Bool?
     /// `verified`, `decoderConfirmed`, `panelSnapshot`, `correlated`, `estimated` or `unknown`.
     public let certaintyLevel: String?
+    public let predictedSwitch: PredictedSwitch?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -88,7 +184,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         depthDetectionMilliseconds: Int? = nil, decoderFeed: String? = nil, upcoming: Upcoming? = nil,
         deviceRateHz: Int? = nil, deviceBitDepth: Int? = nil, midiSetupStatus: String? = nil,
         displayRateHz: Int? = nil, displayBitDepth: Int? = nil, displayLossy: Bool? = nil,
-        certaintyLevel: String? = nil
+        certaintyLevel: String? = nil, predictedSwitch: PredictedSwitch? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -124,6 +220,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.displayBitDepth = displayBitDepth
         self.displayLossy = displayLossy
         self.certaintyLevel = certaintyLevel
+        self.predictedSwitch = predictedSwitch
     }
 }
 
