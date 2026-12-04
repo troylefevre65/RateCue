@@ -1088,7 +1088,19 @@ The reader agrees with `top`. The app's resident memory was 41.7 MB at the end, 
 
 Tests check the units against `getrusage`, follow a real child process from start to end, and cover the meter and the wording ([`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift)).
 
-**The first reading in the app was higher.** The table counts the app and its `log` child, which is all the outside reader followed. The lines count every process the app starts. Loaded in the app later the same day, with a 48 kHz / 24-bit track playing, `menu-status` gave 5.96% of one core over 55 seconds (app 3.70%, helpers 2.26%) and 25.9 MB. Developer Mode was on. Its status refresh starts short-lived processes every five seconds: `sqlite3` and `curl` were seen among the app's children, and the code also runs `launchctl print`. They are in the helpers figure and were not in the table. That they make up the difference has not been tested by turning Developer Mode off. The two lines in the menu itself have not been compared with `menu-status`.
+**Readings in the app, and what Developer Mode costs.** The table above counts the app and its `log` child, which is all the outside reader followed. The lines count every process the app starts, so they read higher while Developer Mode is on: its status refresh starts short-lived processes every five seconds. `sqlite3` and `curl` were seen among the app's children, and the code also runs `launchctl print`. With the build loaded in the app the same day and a 44.1 kHz / 16-bit album playing, Developer Mode was turned off and on again from the command line, and `menu-status` gave these figures, each over the minute before:
+
+| Developer Mode | Window ending | App and helpers | App | Helpers |
+| --- | --- | --- | --- | --- |
+| On | 3:15:03 PM | 3.93% | 3.01% | 0.91% |
+| On | 3:16:14 PM | 3.65% | 2.69% | 0.96% |
+| Off | 3:17:22 PM | 2.50% | 2.27% | 0.23% |
+| Off, with a track change at 3:17:46 PM | 3:18:30 PM | 3.06% | 2.50% | 0.55% |
+| On | 3:19:38 PM | 3.68% | 2.70% | 0.98% |
+
+Without a track change in the window, Developer Mode on averaged 3.75% of one core and Developer Mode off read 2.50%, inside the 3% the specification allows during playback. The difference is about 1.2 points: 0.7 in the helpers and 0.5 in the app, which starts them and reads their output. That rests on one clean minute with Developer Mode off. With it off, only the `log` child was seen. Memory stayed between 25.8 and 28.0 MB throughout. The first minute after launch, which had a format switch in it, read 5.96%.
+
+The two lines in the menu itself have not been compared with `menu-status`.
 
 ## Developer Mode
 
