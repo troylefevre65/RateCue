@@ -20,6 +20,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 - [Checking for updates](#checking-for-updates)
 - [Presentation Mode](#presentation-mode)
 - [Other rate switchers](#other-rate-switchers)
+- [Processor and memory use](#processor-and-memory-use)
 - [Developer Mode](#developer-mode)
 - [Experimental MCP adapter](#experimental-mcp-adapter)
 - [Build, test and package](#build-test-and-package)
@@ -63,6 +64,7 @@ RateCue menu app
 - **The snapshot.** The app writes `menu-status.json` atomically. `menu-status`, the MCP helper and [StreamWatch](https://github.com/troylefevre65/StreamWatch) read it.
 - **The request channel.** A client posts a distributed notification naming an allowlisted action, and the app answers in one owner-only file. See [How the channels work](#how-the-channels-work).
 - **Other apps.** RateCue reads the list of running apps to see whether LosslessSwitcher is among them, and only reports it. See [Other rate switchers](#other-rate-switchers).
+- **Its own cost.** RateCue reads the system's accounting for itself and for the processes it started, and shows it in **Advanced Diagnostics**. See [Processor and memory use](#processor-and-memory-use).
 - **The display.** With **Presentation Mode** on, one power assertion against display sleep while Music plays. See [Presentation Mode](#presentation-mode).
 - **The network.** One request, to GitHub, for the list of RateCue's releases, and only when the listener asks or has turned on the daily check. See [Checking for updates](#checking-for-updates). Developer Mode's model checks are the only other use.
 
@@ -106,6 +108,7 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 | [`Sources/DamonPlatform/SettingsStore.swift`](Sources/DamonPlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/DamonPlatform/AppInformation.swift) | Preferences, in the `org.damon.BitStreamManager` domain; version and build. |
 | [`Sources/DamonPlatform/UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift) | The check for a newer release: the request to GitHub, version comparison, the daily schedule and the wording of the result. |
 | [`Sources/DamonPlatform/PresentationMode.swift`](Sources/DamonPlatform/PresentationMode.swift), [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift) | Keeping the display awake while Music plays; recognising LosslessSwitcher among the running apps and wording the warning. |
+| [`Sources/DamonPlatform/ResourceUse.swift`](Sources/DamonPlatform/ResourceUse.swift) | What RateCue and the processes it started use of the processor and of memory, for **Advanced Diagnostics**. |
 | [`Sources/DamonPlatform/DamonCLI.swift`](Sources/DamonPlatform/DamonCLI.swift) | Every CLI command. |
 | [`Sources/DamonPlatform/StreamWatchDeveloper.swift`](Sources/DamonPlatform/StreamWatchDeveloper.swift), [`StreamWatchModels.swift`](Sources/DamonPlatform/StreamWatchModels.swift) | Developer Mode: LaunchAgent status and control, saved models, keys in the Keychain. |
 | [`Sources/Damon/main.swift`](Sources/Damon/main.swift) | `DamonApp`: the menu, the refresh loop, and the wiring between evidence, display and switching. |
@@ -789,7 +792,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, and `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running. Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -1020,6 +1023,70 @@ Both were read from LosslessSwitcher 3.0 as installed. The executable name is th
 `menu-status` carries `otherRateSwitchers`, the names of those running, and **Copy Diagnostics** has the same.
 
 **What has been checked, and what has not.** Matching is tested against LosslessSwitcher's identifiers ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). It has not been run with LosslessSwitcher open, because that would have set it switching the DAC under a listening session. What the two apps do to a device when both switch has not been measured.
+
+## Processor and memory use
+
+**Advanced Diagnostics** has two lines for what RateCue itself costs the Mac. They are not in 0.3.0. The code is [`ResourceUse.swift`](Sources/DamonPlatform/ResourceUse.swift).
+
+```
+Processor: 2.9% of one core over the last minute (app 2.7%, helpers 0.2%); 3.1% since launch
+Memory: 29 MB (app 26 MB, helpers 3.1 MB)
+```
+
+**What is counted.**
+
+- **The app** is the RateCue process, the row named RateCue in Activity Monitor.
+- **Helpers** are the processes RateCue started. While **Monitor Apple Music** is on there is one that stays: the `log stream` child that reads Music's decoder records. A `log show` that fills a gap runs for a moment now and then. Activity Monitor lists them as `log`. With monitoring off there is no helper, and the lines leave the split out.
+- **Not counted:** work other processes do because RateCue asked. Music answers RateCue's Apple Events, the system's log service filters Music's records for the `log stream`, and `coreaudiod` carries out a format write. None of that can be told apart from the rest of what those processes do.
+
+**How to read the figures.**
+
+| Figure | Meaning |
+| --- | --- |
+| `2.9% of one core` | Processor time used, as a share of the time that passed. 100% is one core kept busy. It is the scale of **% CPU** in Activity Monitor and `top`. |
+| `over the last minute` | From the oldest sample in the last 60 seconds to the newest. In the first minute after launch the line says how long it covers, such as `over the last 25 seconds`. Before two samples three seconds apart it says `measuring`. |
+| `since launch` | All the processor time of the app and its helpers, over the time the Mac has been awake since the app started. Launch is in it. |
+| `Memory` | The memory charged to the process: the **Memory** column in Activity Monitor, MEM in `top`. A megabyte is 1,048,576 bytes, as in `top`. Helpers that have ended hold none. |
+
+Pointing at either line shows the app's resident memory and the most memory it has held. **Copy Diagnostics** has both lines with those two figures, and the names of the helpers.
+
+**How it is measured.** The refresh loop takes a sample every five seconds, and the menu takes one as it opens. A sample is three reads: `proc_pid_rusage` with `RUSAGE_INFO_V4` for the app, the same for each child that `proc_listchildpids` lists, and `getrusage(RUSAGE_CHILDREN)` for the children that have ended. The meter keeps the samples of the last minute.
+
+Two details matter:
+
+- `proc_pid_rusage` gives processor time in the units of the Mac's clock, not in nanoseconds. On Apple silicon a unit is 125/3 ns. Read as nanoseconds, the figure comes out some forty times too small. RateCue converts with `mach_timebase_info`, and a test compares the result with `getrusage`.
+- When a helper ends, there is a moment in which it is no longer listed and not yet counted among the ended. A sample taken then shows less helper time than the one before. The meter uses that sample's memory and leaves its processor time out, so nothing is lost or counted twice.
+
+Neither clock runs while the Mac sleeps.
+
+**`menu-status`** carries the same figures as `resourceUse`:
+
+| Field | Meaning |
+| --- | --- |
+| `processorPercent` | App and helpers, over the last `processorWindowSeconds`. Absent until measured. |
+| `appProcessorPercent`, `helperProcessorPercent` | The two parts of it. |
+| `processorPercentSinceLaunch` | App and helpers since the app started. |
+| `memoryBytes` | App and running helpers. |
+| `appMemoryBytes`, `helperMemoryBytes` | The two parts of it. |
+| `appResidentBytes`, `appPeakMemoryBytes` | The app's resident memory, and the most memory it has held. |
+| `helperProcesses` | The names of the helpers that are running. |
+
+The fields are not part of what makes RateCue rewrite the snapshot, so they change with it and do not cause a write of their own. The snapshot is rewritten at least every two seconds while the app runs.
+
+**Against the specification.** The [specification](SPECIFICATION.md#6-release-acceptance-criteria) limits RateCue to 1% of one core and 50 MB resident when idle, and 3% and 80 MB resident during normal playback. `processorPercent` and `appResidentBytes` are the figures to hold against those.
+
+**What has been checked, and what has not.** The reader was run from outside against the app on Dec 4, 2026, while it played a 44.1 kHz / 16-bit album with **MIDI Setup Switcher**, **Switch Ahead of Track Change** and Presentation Mode on:
+
+| Measure | RateCue | `log` |
+| --- | --- | --- |
+| This reader, over 25 s | 2.69% of one core, 25.8 MB | 0.25%, 3.1 MB |
+| `top`, over 5 s, straight after | 2.6%, 26M | 0.2%, 3136K |
+| This reader, over 90 s, six minutes later | 3.81%, 27.1 MB | 0.23%, 3.1 MB |
+| Since launch, 15 minutes | 3.30% | 0.30% |
+
+The reader agrees with `top`. The app's resident memory was 41.7 MB at the end, inside the 80 MB allowed during playback. The processor figures are another matter: with the helper, the 15 minutes since launch come to 3.6% of one core, which is over the 3% the specification allows during playback. These are spot samples on one Mac, taken while this session's own `menu-status` and `app logs` commands were being answered by the app, and they include launch and track changes. They are not a qualification run, and what the processor time goes on has not been looked into.
+
+Tests check the units against `getrusage`, follow a real child process from start to end, and cover the meter and the wording ([`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift)). The lines in the menu have not been looked at in a running app.
 
 ## Developer Mode
 
@@ -1309,6 +1376,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`FirstTrackDiagnosticsTests.swift`](Tests/DamonTests/FirstTrackDiagnosticsTests.swift) | The trace recorder and its assessment. |
 | [`MCPAdapterTests.swift`](Tests/DamonTests/MCPAdapterTests.swift) | The MCP server and tools. |
 | [`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
+| [`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`UpdateCheckTests.swift`](Tests/DamonTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/DamonTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/DamonTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |

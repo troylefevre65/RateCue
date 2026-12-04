@@ -11,6 +11,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 - **Presentation Mode** (off by default). While Music is playing, RateCue keeps the display awake, so the screen saver does not start and the Mac does not lock its screen on its own. It lets go a minute after Music stops or is paused. It needs **Monitor Apple Music**. Also `config set --presentation-mode`, and `displayKeptAwake` in `menu-status`.
 - A warning when LosslessSwitcher is running. It changes the device's sample rate too, and with RateCue's switching on as well, each can undo the other's change. The menu shows **⚠ LosslessSwitcher Is Running…**, which explains what to do, the menu bar shows the warning mark while RateCue's own switching is on, and the session log notes when LosslessSwitcher starts and quits. RateCue does not quit it. `menu-status` carries `otherRateSwitchers`.
+- **Processor** and **Memory** lines in **Advanced Diagnostics**: what RateCue itself is using, for the app and for the processes it starts (the `log` reader of Music's decoder records). Processor use is a percentage of one core over the last minute, with the average since launch. Memory is the figure Activity Monitor shows. Also in **Copy Diagnostics**, and as `resourceUse` in `menu-status`.
 
 ### Changed
 
