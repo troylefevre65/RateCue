@@ -148,6 +148,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastMenuDiagnosticsSignature: String?
     private var lastMenuDiagnosticsWriteAt = 0.0
     private var menuDiagnosticsError: String?
+    private var resourceMeter = ResourceMeter()
+    private var resourcesSampledAt = 0.0
     private let firstTrackTraceEnabled = ProcessInfo.processInfo.environment["RATECUE_FIRST_TRACK_TRACE"] == "1"
     private var firstTrackTrace: FirstTrackTraceRecorder?
     private var tracedDisplay: String?
@@ -211,6 +213,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await self.tick()
                 self.updatePresentationMode()
                 self.refreshOtherSwitchers()
+                self.sampleResources()
                 let pendingLogEvidence = self.automation
                     && self.previous?.playback?.state == .playing
                     && self.previous?.playback?.reportedRate != nil
@@ -1083,7 +1086,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             certaintyLevel: display.certainty.level,
             predictedSwitch: predictedSwitchRecord?.timing,
             displayKeptAwake: displayWake.isHeld,
-            otherRateSwitchers: otherSwitchers
+            otherRateSwitchers: otherSwitchers,
+            resourceUse: resourceMeter.report
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
@@ -1114,6 +1118,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshOtherSwitchers(force: true)
+        sampleResources(force: true)
         let sample = previous
         let preferred = previousDevice
         let display = formatDisplay()
@@ -1297,6 +1302,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let sample, sample.message != status(sample: sample) {
             append("Music: \(sample.message)", to: diagnostics)
+        }
+        if let resources = resourceMeter.report {
+            diagnostics.addItem(.separator())
+            append(resources.processorLine, to: diagnostics).toolTip = resources.explanation
+            append(resources.memoryLine, to: diagnostics).toolTip = resources.explanation
         }
         diagnostics.addItem(.separator())
         append("Logs…", action: #selector(showLogs), to: diagnostics)
@@ -2374,6 +2384,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Decoder evidence: \(logEvidenceStatus)
             Presentation Mode: \(settings.presentationMode ? "on" : "off")\(displayWake.isHeld ? "; keeping the display awake" : "")
             Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))
+            \((resourceMeter.report?.diagnosticsLines ?? ["Processor and memory: no reading"]).joined(separator: "\n"))
             Status: \(status(sample: previous))
             """
     }
@@ -2762,6 +2773,14 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updatePresentationMode()
     }
 
+    /// Reads what RateCue and the processes it started have used, for the Processor and Memory lines.
+    private func sampleResources(force: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard force || now - resourcesSampledAt >= ResourceMeter.interval else { return }
+        resourcesSampledAt = now
+        if let sample = ResourceSample.current() { resourceMeter.note(sample) }
+    }
+
     /// Looks for other apps that change the device's sample rate. It only reports them.
     private func refreshOtherSwitchers(force: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
@@ -2906,7 +2925,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Check for Updates asks GitHub for RateCue's releases and tells you whether there is a newer one. It installs nothing: the new version is a download that replaces the app in Applications. Check for Updates Automatically does the same once a day and adds a line to this menu when there is one.
 
             Diagnostics
-            Advanced Diagnostics holds the evidence behind the display, the device's formats, session logs, and tools for local test files. Copy Diagnostics puts a summary on the clipboard.
+            Advanced Diagnostics holds the evidence behind the display, the device's formats, how much of the processor and of memory RateCue is using, session logs, and tools for local test files. Copy Diagnostics puts a summary on the clipboard.
 
             Command line
             The app's executable is also a CLI. Run it with --help for the commands.

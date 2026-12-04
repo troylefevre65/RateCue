@@ -175,6 +175,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let displayKeptAwake: Bool?
     /// Other apps running that change the device's sample rate, by name. Empty when there is none.
     public let otherRateSwitchers: [String]?
+    /// What RateCue and the processes it started are using of the processor and of memory.
+    public let resourceUse: ResourceReport?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -189,7 +191,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         deviceRateHz: Int? = nil, deviceBitDepth: Int? = nil, midiSetupStatus: String? = nil,
         displayRateHz: Int? = nil, displayBitDepth: Int? = nil, displayLossy: Bool? = nil,
         certaintyLevel: String? = nil, predictedSwitch: PredictedSwitch? = nil,
-        displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil
+        displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil, resourceUse: ResourceReport? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -228,6 +230,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.predictedSwitch = predictedSwitch
         self.displayKeptAwake = displayKeptAwake
         self.otherRateSwitchers = otherRateSwitchers
+        self.resourceUse = resourceUse
     }
 }
 
