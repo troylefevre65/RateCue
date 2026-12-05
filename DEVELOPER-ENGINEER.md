@@ -306,6 +306,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
 - **Why this selection record.** A neighbouring "highest eligible alternate" record carries the same information for most items, but Music logs its variant as a private field. The one RateCue reads is logged as public.
 - **The corroborating variant** is the last one chosen no later than a quarter of a second after the current format began rendering: the buffering record when there is one, and the queueing record otherwise. A buffering start that named no variant carries the variant chosen before it, so it corroborates no more than the queueing record did.
 - **Restarts.** If the stream child exits it is restarted after 2 seconds, doubling to 32. A stream that ran for more than 30 seconds starts again from 2.
+- **Commands the stream does not carry.** Music logs the two command records for a command made in its own window. A skip or a step back made from the iTunes Remote app on iOS is logged only as a record from Music's player, `play> mpc> cmd> skipNext` or `play> mpc> cmd> skipPrevious`, which the predicate does not match. RateCue learns of such a track change from the item's own records. [MIDI Setup Switcher](#midi-setup-switcher) has what was measured, under **Commands from the iTunes Remote app**.
 
 To rely on a new record, add it to the [specification](SPECIFICATION.md#5-privacy-and-clean-room-boundaries) first, with a captured example in a test, as [CONTRIBUTING](CONTRIBUTING.md#evidence-and-reporting) asks.
 
@@ -666,6 +667,75 @@ gone back to was played earlier in the session. Until its new item reports,
 the only decoder evidence recorded for it is its earlier item's, whose
 deadline is long past, and the switcher declines it, as it should.
 
+**Commands from the iTunes Remote app.** Not covered. On Dec 5, 2026 the
+listener skipped forward and back from the iTunes Remote app on iOS, with
+**Switch Ahead of Track Change** on, and reported that playback stuttered
+where the sample rate changed. The records show why. Music logs a command
+made in its own window twice: the record RateCue reads, `play> cmd> skipNext
+command` or `play> cmd> goBack command`, and within a millisecond a record
+from its player. For a skip that is `play> mpc> cmd> skipNext`. For a step
+back it is `play> mpc> cmd> skipPrevious` when Music goes to the item before,
+and `play> mpc> cmd> setPosition` when it restarts the item playing. That
+held for all 29 skips and all 12 steps back made in the window between 09:34
+and 14:27 local time that day, which is what the log still held, 39 of them
+right after a record of Music's transport buttons. For a command from the
+Remote app Music logged the player's record alone, 11 times in the minute
+from 14:19:27: `skipNext` five times, `skipPrevious` four times and
+`setPosition` twice. RateCue's log stream asks for the window's record only,
+so it saw none of them, and each track was followed from its decoder report,
+after it had begun.
+
+Six of those commands led to a track of another format on the Eitr 2, three
+from 44.1 kHz / 16-bit to 96 kHz / 24-bit and three back. In the table, the
+decoder report is the item's first, in milliseconds after Music logged the
+command. The last three columns are Core Audio's records, in milliseconds
+after that report.
+
+| Music's record | To | Decoder report | RateCue's request | Driver called | Change finished |
+| --- | --- | --- | --- | --- | --- |
+| `skipNext` at 14:19:39 | 96 kHz / 24-bit | 230 | +434 | +652 | +947 |
+| `skipPrevious` at 14:19:45 | 44.1 kHz / 16-bit | 773 | +376 | +594 | +885 |
+| `skipNext` at 14:19:58 | 96 kHz / 24-bit | 289 | +612 | +830 | +1,132 |
+| `skipNext` at 14:20:05 | 44.1 kHz / 16-bit | 243 | +463 | +680 | +954 |
+| `skipPrevious` at 14:20:22 | 96 kHz / 24-bit | 838 | +289 | +504 | +798 |
+| `skipPrevious` at 14:20:26 | 44.1 kHz / 16-bit | 681 | +361 | +578 | +864 |
+
+So half a second or more of each track played before the device changed
+under it, and the change was finished 0.8 to 1.1 s into the track. That is
+what was heard as a stutter, and it is what a skip in Music's window did
+before Dec 4. For each of the six the session log reads "Switching to … from
+decoder evidence…" and then "Playback, route or device format changed after
+readback.": Core Audio finished the change, and the check of continuity that
+follows a write made on decoder evidence did not pass. Which of the three it
+saw change is not recorded. The other five commands restarted the item
+playing or led to a track of the same format, and nothing was written.
+
+Commands made in Music's window in the same session were prepared ahead. Two
+skips between the same two formats, 18 and 30 seconds after the last of the
+six, were decided 3 ms and 1 ms after Music logged them, and Core Audio
+finished the two changes 619 and 625 ms before the item's first decoder
+report. Between 09:34 and 14:27, 16 skips and steps back made in the window
+led to a track of another format, and Core Audio finished every one of those
+changes before the item's first decoder report, by 94 to 932 ms.
+
+The player's record gives the same notice as the window's. On the five skips
+from the Remote app, the buffering record of the item skipped to followed
+`play> mpc> cmd> skipNext` by 192 to 248 ms. On the three steps back that
+changed the format, Music logged the variant it selected for the item 346 to
+413 ms after `play> mpc> cmd> skipPrevious`, and the item's buffering record
+646 to 793 ms after it. These agree with the figures the window's commands
+gave on Dec 4. RateCue does not read the player's record. Like any new
+record, it would go into the specification first, with a captured example in
+a test.
+
+Not looked at: other ways of commanding Music from outside its window, such
+as the keyboard's media keys and Control Center. Nothing in these records
+names the sender; that the 11 came from the Remote app is the listener's
+report. Two more `play> mpc> cmd> skipNext` records without a window record
+were logged earlier that day, at 11:25 and 14:07, and what sent them is not
+known. A change of bit depth alone was not among the six. It goes through the
+same path.
+
 **Pausing Music while the device switches.** Off by default, and it applies
 only to a write made ahead of a predicted track change, not to one made on a
 skip:
@@ -816,6 +886,8 @@ Not settled by that session:
 - About 5 s after several track starts the session log shows "Holding current playback through transient Music observation failure". It predates this work and did not change the menu.
 - Choosing another track by hand, a skip made before Music has queued anything after the current track, and going back in the last seconds of a track are still followed by the decoder report, after the track begins.
 - No run has been made at a natural track change with **Switch Ahead of Track Change** on and the pause off since the change of scheduling.
+
+Found since, on Dec 5, 2026: a skip or a step back made from the iTunes Remote app is also followed by the decoder report, after the track begins, and playback stutters where the format changes. **Commands from the iTunes Remote app** above has the records.
 
 This module does not qualify catalog source format.
 
