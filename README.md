@@ -44,7 +44,7 @@ RateCue is for listeners who want to know what they are hearing, and for develop
 
 ## What the display means
 
-The menu bar item is RateCue's mark, the bars and target ring from its icon, followed by the format of the track that is playing. The mark is in the icon's colors while **Monitor Apple Music** is on, and those colors never change: green and amber belong to the format beside it.
+The menu bar item is RateCue's mark, the waveform and target ring from its icon, followed by the format of the track that is playing. The mark is in the icon's colors while **Monitor Apple Music** is on, and those colors never change: green and amber belong to the format beside it.
 
 | Display | Meaning |
 | --- | --- |

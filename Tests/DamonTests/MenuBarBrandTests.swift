@@ -90,77 +90,10 @@ struct MenuBarBrandTests {
         )
     }
 
-    @MainActor
-    @Test func theMarkIsATemplateOfFourBarsJoinedToATargetRing() throws {
-        let mark = MenuBarBrand.mark()
-        // A template image is drawn by the menu bar in its own color, and dimmed with the button.
-        #expect(mark.isTemplate)
-        #expect(mark.size == MenuBarBrand.markSize)
-        #expect(mark.size.height <= 18)
-        #expect(mark.accessibilityDescription == "RateCue")
-
-        // Draw it four times its size and look at what is inked.
-        let scale: CGFloat = 4
-        let size = MenuBarBrand.markSize
-        let rep = try #require(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-            bytesPerRow: 0, bitsPerPixel: 0
-        ))
-        rep.size = size
-        let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        MenuBarBrand.draw()
-        context.flushGraphics()
-        NSGraphicsContext.restoreGraphicsState()
-
-        /// The ink at a point given in the mark's own space, from the bottom left: 0 is none, 1 is full.
-        func ink(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
-            rep.colorAt(x: Int(x * scale), y: rep.pixelsHigh - 1 - Int(y * scale))?.alphaComponent ?? -1
-        }
-
-        let middle = size.height / 2
-        let bars = MenuBarBrand.bars
-        #expect(bars.count == 4)
-        for bar in bars {
-            #expect(ink(bar.midX, middle) > 0.9)
-            #expect(ink(bar.midX, bar.maxY - 1) > 0.9)
-            // Rounded ends: nothing in the corner.
-            #expect(ink(bar.minX + 0.05, bar.maxY - 0.05) < 0.1)
-        }
-        for (left, right) in zip(bars, bars.dropFirst()) {
-            #expect(ink((left.maxX + right.minX) / 2, middle + 3) < 0.1)
-        }
-        // Nothing above or below the bars.
-        #expect(ink(bars[0].midX, 0.3) < 0.1)
-        #expect(ink(bars[0].midX, size.height - 0.3) < 0.1)
-
-        let center = MenuBarBrand.ringCenter
-        let lastBar = try #require(bars.last)
-        // The line from the last bar to the ring, the ring, the space inside it, and the dot.
-        #expect(ink((lastBar.maxX + center.x - MenuBarBrand.ringRadius) / 2, middle) > 0.9)
-        #expect(ink((lastBar.maxX + center.x - MenuBarBrand.ringRadius) / 2, middle + 2) < 0.1)
-        #expect(ink(center.x, center.y) > 0.9)
-        #expect(ink(center.x, center.y + MenuBarBrand.ringRadius - MenuBarBrand.stroke / 2) > 0.5)
-        let hollow = (MenuBarBrand.dotRadius + MenuBarBrand.ringRadius - MenuBarBrand.stroke) / 2
-        #expect(ink(center.x + hollow, center.y) < 0.2)
-        #expect(ink(center.x, center.y - hollow) < 0.2)
-        // Ticks above, below and to the right of the ring, each clear of it, and none to the left.
-        let tick = (MenuBarBrand.ringRadius + MenuBarBrand.tickGap + size.height / 2 - MenuBarBrand.inset) / 2
-        #expect(ink(center.x, center.y + tick) > 0.9)
-        #expect(ink(center.x, center.y - tick) > 0.9)
-        #expect(ink(center.x + tick, center.y) > 0.9)
-        let clear = MenuBarBrand.ringRadius + MenuBarBrand.tickGap / 2
-        #expect(ink(center.x, center.y + clear) < 0.2)
-        #expect(ink(center.x + clear, center.y) < 0.2)
-        // The mark ends inside its image.
-        #expect(center.x + size.height / 2 - MenuBarBrand.inset <= size.width)
-    }
-
     /// The mark drawn four times its size, as a bitmap.
+    private let scale: CGFloat = 4
+
     private func drawn(_ style: MenuBarBrand.Style) throws -> NSBitmapImageRep {
-        let scale: CGFloat = 4
         let size = MenuBarBrand.markSize
         let rep = try #require(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
@@ -175,6 +108,84 @@ struct MenuBarBrandTests {
         context.flushGraphics()
         NSGraphicsContext.restoreGraphicsState()
         return rep
+    }
+
+    /// The pixel at a point given in the mark's own space, from the bottom left.
+    private func pixel(_ rep: NSBitmapImageRep, _ x: CGFloat, _ y: CGFloat) -> NSColor? {
+        rep.colorAt(x: Int(x * scale), y: rep.pixelsHigh - 1 - Int(y * scale))
+    }
+
+    @Test func theWaveformHasTheShapeOfTheIcons() {
+        let bars = MenuBarBrand.bars
+        let heights = bars.map(\.height)
+        // Eleven bars, as in the icon: they rise to one tallest bar in the middle and fall the same way.
+        #expect(bars.count == 11)
+        #expect(heights == heights.reversed())
+        #expect(heights[5] == heights.max())
+        #expect(zip(heights[..<5], heights[1...5]).allSatisfy { $0 < $1 })
+        // Within a tenth of the tallest of what was measured in `Branding/RateCue-Icon-1024.png`.
+        let icon: [CGFloat] = [24, 53, 94, 147, 203, 283, 207, 145, 93, 49, 24]
+        for (height, measured) in zip(heights, icon) {
+            #expect(abs(height / heights[5] - measured / 283) < 0.1)
+        }
+        // Every bar sits on the middle line, evenly spaced, and inside the image.
+        let size = MenuBarBrand.markSize
+        for bar in bars {
+            #expect(bar.midY == size.height / 2)
+            #expect(bar.minY >= 0 && bar.maxY <= size.height)
+        }
+        let steps = zip(bars, bars.dropFirst()).map { $1.minX - $0.minX }
+        #expect(Set(steps).count == 1)
+        #expect(size.height <= 18)
+        // The right tick, the furthest thing to the right, ends inside the image.
+        #expect(MenuBarBrand.ringCenter.x + size.height / 2 - MenuBarBrand.inset <= size.width)
+    }
+
+    @MainActor
+    @Test func theMarkIsATemplateOfAWaveformJoinedToATargetRing() throws {
+        let mark = MenuBarBrand.mark()
+        // A template image is drawn by the menu bar in its own color, and dimmed with the button.
+        #expect(mark.isTemplate)
+        #expect(mark.size == MenuBarBrand.markSize)
+        #expect(mark.accessibilityDescription == "RateCue")
+
+        let rep = try drawn(.template)
+        /// The ink at a point: 0 is none, 1 is full.
+        func ink(_ x: CGFloat, _ y: CGFloat) -> CGFloat { pixel(rep, x, y)?.alphaComponent ?? -1 }
+
+        let size = MenuBarBrand.markSize
+        let middle = size.height / 2
+        let bars = MenuBarBrand.bars
+        for bar in bars {
+            #expect(ink(bar.midX, middle) > 0.9)
+            // Nothing above a bar's own top: the waveform is not a block.
+            if bar.maxY + 1 < size.height { #expect(ink(bar.midX, bar.maxY + 0.8) < 0.1) }
+        }
+        // The tallest bar is inked near its ends, and its neighbor is not inked that high.
+        #expect(ink(bars[5].midX, bars[5].maxY - 1) > 0.9)
+        #expect(ink(bars[4].midX, bars[5].maxY - 1) < 0.1)
+        for (left, right) in zip(bars, bars.dropFirst()) {
+            #expect(ink((left.maxX + right.minX) / 2, middle + 3) < 0.1)
+        }
+
+        let center = MenuBarBrand.ringCenter
+        let lastBar = try #require(bars.last)
+        // The line from the waveform to the ring, the ring, the space inside it, and the dot.
+        #expect(ink((lastBar.maxX + center.x - MenuBarBrand.ringRadius) / 2, middle) > 0.9)
+        #expect(ink((lastBar.maxX + center.x - MenuBarBrand.ringRadius) / 2, middle + 2) < 0.1)
+        #expect(ink(center.x, center.y) > 0.9)
+        #expect(ink(center.x, center.y + MenuBarBrand.ringRadius - MenuBarBrand.stroke / 2) > 0.5)
+        let hollow = (MenuBarBrand.dotRadius + MenuBarBrand.ringRadius - MenuBarBrand.stroke) / 2
+        #expect(ink(center.x + hollow, center.y) < 0.2)
+        #expect(ink(center.x, center.y - hollow) < 0.2)
+        // Ticks above, below and to the right of the ring, each clear of it.
+        let tick = (MenuBarBrand.ringRadius + MenuBarBrand.tickGap + size.height / 2 - MenuBarBrand.inset) / 2
+        #expect(ink(center.x, center.y + tick) > 0.9)
+        #expect(ink(center.x, center.y - tick) > 0.9)
+        #expect(ink(center.x + tick, center.y) > 0.9)
+        let clear = MenuBarBrand.ringRadius + MenuBarBrand.tickGap / 2
+        #expect(ink(center.x, center.y + clear) < 0.2)
+        #expect(ink(center.x + clear, center.y) < 0.2)
     }
 
     @Test func theMarkIsInColorOnlyWhileRateCueWatchesMusic() {
@@ -196,41 +207,38 @@ struct MenuBarBrandTests {
         #expect(colored.size == MenuBarBrand.markSize)
         #expect(MenuBarBrand.mark(.template).isTemplate)
 
-        let scale: CGFloat = 4
+        /// How far a pixel is from a color, as the largest difference in any of red, green and blue.
+        func distance(_ pixel: NSColor?, _ hex: UInt32) -> CGFloat {
+            guard let pixel = pixel?.usingColorSpace(.sRGB) else { return 1 }
+            let wanted = MenuBarBrand.color(hex)
+            return max(
+                abs(pixel.redComponent - wanted.redComponent), abs(pixel.greenComponent - wanted.greenComponent),
+                abs(pixel.blueComponent - wanted.blueComponent)
+            )
+        }
         let size = MenuBarBrand.markSize
         let center = MenuBarBrand.ringCenter
+        let tallest = MenuBarBrand.bars[5]
         for darkBar in [true, false] {
             let colors = MenuBarBrand.colors(darkBar: darkBar)
             let rep = try drawn(.color(darkBar: darkBar))
-            func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor? {
-                rep.colorAt(x: Int(x * scale), y: rep.pixelsHigh - 1 - Int(y * scale))?.usingColorSpace(.sRGB)
-            }
-            /// How far a pixel is from a color, as the largest difference in any of red, green and blue.
-            func distance(_ pixel: NSColor?, _ hex: UInt32) -> CGFloat {
-                guard let pixel else { return 1 }
-                let wanted = MenuBarBrand.color(hex)
-                return max(
-                    abs(pixel.redComponent - wanted.redComponent), abs(pixel.greenComponent - wanted.greenComponent),
-                    abs(pixel.blueComponent - wanted.blueComponent)
-                )
-            }
-            #expect(colors.bars.count == MenuBarBrand.bars.count)
-            for (bar, pair) in zip(MenuBarBrand.bars, colors.bars) {
-                // Each bar runs from its bottom color to its top one.
-                #expect(distance(pixel(bar.midX, bar.minY + 1), pair.bottom) < 0.12)
-                #expect(distance(pixel(bar.midX, bar.maxY - 1), pair.top) < 0.12)
-            }
-            // The line, the dot and the ticks are the target's one color.
+            // The waveform runs from its bottom color to its top one, over the height of the mark.
+            #expect(distance(pixel(rep, tallest.midX, tallest.minY + 0.6), colors.waveBottom) < 0.1)
+            #expect(distance(pixel(rep, tallest.midX, tallest.maxY - 0.6), colors.waveTop) < 0.1)
+            // It is the icon's cyan, or a darker cyan: far more blue than red.
+            let wave = try #require(pixel(rep, tallest.midX, center.y)?.usingColorSpace(.sRGB))
+            #expect(wave.blueComponent > wave.redComponent + 0.4)
+            // The line, the dot and the ticks are the target's one color, which is not the waveform's.
             let lastBar = try #require(MenuBarBrand.bars.last)
-            #expect(distance(pixel((lastBar.maxX + center.x - MenuBarBrand.ringRadius) / 2, center.y), colors.target) < 0.05)
-            #expect(distance(pixel(center.x, center.y), colors.target) < 0.05)
+            #expect(distance(pixel(rep, (lastBar.maxX + center.x - MenuBarBrand.ringRadius) / 2, center.y), colors.target) < 0.05)
+            #expect(distance(pixel(rep, center.x, center.y), colors.target) < 0.05)
             let tick = (MenuBarBrand.ringRadius + MenuBarBrand.tickGap + size.height / 2 - MenuBarBrand.inset) / 2
-            #expect(distance(pixel(center.x + tick, center.y), colors.target) < 0.05)
-            // The four bars differ from one another, and the first is the coolest: more blue than red.
-            #expect(Set(colors.bars.map(\.top)).count == 4)
-            let first = try #require(pixel(MenuBarBrand.bars[0].midX, center.y))
-            #expect(first.blueComponent > first.redComponent + 0.4)
+            #expect(distance(pixel(rep, center.x + tick, center.y), colors.target) < 0.05)
+            let target = try #require(pixel(rep, center.x, center.y)?.usingColorSpace(.sRGB))
+            #expect(target.redComponent > target.blueComponent + 0.4)
         }
+        // On a dark bar the colors are the icon's own.
+        #expect(MenuBarBrand.colors(darkBar: true) == MenuBarBrand.Colors(waveBottom: 0x00D6FE, waveTop: 0x2FFAFE, target: 0xFEC130))
         #expect(MenuBarBrand.colors(darkBar: true) != MenuBarBrand.colors(darkBar: false))
 
         // Same shape as the one-color mark: ink in the same places.
