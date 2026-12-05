@@ -64,6 +64,19 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private let store = SettingsStore()
     private var settings = DamonSettings()
+    /// What GitHub answered the last time it was asked for the releases.
+    private var updateOutcome: UpdateCheck.Outcome?
+    private var updateCheckInFlight = false
+    /// True when the listener asked for the check in flight, so its result is shown and not only logged.
+    private var updateCheckAnnounces = false
+    private var updateCheckFailedAt: Date?
+    private var automaticUpdateTask: Task<Void, Never>?
+    private let displayWake = DisplayWake()
+    /// When Music was last seen playing, for Presentation Mode.
+    private var lastPlayingAt: TimeInterval?
+    /// Other apps running that change the device's sample rate, by name.
+    private var otherSwitchers: [String] = []
+    private var otherSwitchersCheckedAt = -Double.infinity
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private var refresh: Task<Void, Never>?
@@ -90,6 +103,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var logEvidenceFailures = 0
     private var logEvidenceAttempts = 0
     private var logEvidenceStatus = "Not attempted"
+    /// Music's description of the file of a track that has no decoder report, read once for the track.
+    private var trackKindCue: TrackKindCue?
+    private var trackKindReadFor: String?
+    private var trackKindTask: Task<Void, Never>?
+    private var trackKindRetryAt: TimeInterval = 0
     private var logPlaybackAnchor = MusicPlaybackLogAnchor()
     private var rateDetectionMilliseconds: Int?
     private var depthDetectionMilliseconds: Int?
@@ -97,6 +115,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let developerController = StreamWatchDeveloper()
     private var developerStatus: StreamWatchDeveloper.Snapshot?
     private var developerStatusTask: Task<Void, Never>?
+    /// What a menu item asked to be told when the status read ends. A menu closes when an item is
+    /// chosen, so an item that only refreshed the rows would show nothing.
+    private enum DeveloperAnnouncement { case model, status }
+    private var developerAnnouncement: DeveloperAnnouncement?
+    /// A full check was asked for while another read was under way; it runs when that one ends.
+    private var developerFullCheckWanted = false
     private var lastDeveloperRefreshAt = 0.0
     private let developerModelStore = StreamWatchModels()
     private var developerModels: StreamWatchModels.State?
@@ -135,6 +159,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastMenuDiagnosticsSignature: String?
     private var lastMenuDiagnosticsWriteAt = 0.0
     private var menuDiagnosticsError: String?
+    private var resourceMeter = ResourceMeter()
+    private var resourcesSampledAt = 0.0
     private let firstTrackTraceEnabled = ProcessInfo.processInfo.environment["RATECUE_FIRST_TRACK_TRACE"] == "1"
     private var firstTrackTrace: FirstTrackTraceRecorder?
     private var tracedDisplay: String?
@@ -157,6 +183,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var showDepth: Bool { settings.showBitDepth }
     private var automatic: Bool { settings.autoSwitch }
     private var automation: Bool { settings.monitorMusic }
+    /// True when RateCue is set to change the device's format itself.
+    private var rateCueSwitches: Bool { settings.midiSetupSwitcher || settings.autoSwitch }
     private var preferredUID: String? { settings.preferredOutputUID }
     private var approvedFolder: URL? { settings.authorizedAudio }
     private let qualifiedConfigurations = Bundle.main.object(forInfoDictionaryKey: "DamonQualifiedLocalOutputs") as? [[String: String]] ?? []
@@ -194,6 +222,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             while let self, !Task.isCancelled {
                 let version = self.audioRefresh.version
                 await self.tick()
+                self.updatePresentationMode()
+                self.refreshOtherSwitchers()
+                self.sampleResources()
                 let pendingLogEvidence = self.automation
                     && self.previous?.playback?.state == .playing
                     && self.previous?.playback?.reportedRate != nil
@@ -254,6 +285,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         refresh?.cancel()
+        automaticUpdateTask?.cancel()
+        displayWake.hold(false)
         panelTask?.cancel()
         automaticPanelTask?.cancel()
         logEvidenceTask?.cancel()
@@ -375,6 +408,13 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     }
 
+    /// A report the stream's label does not back, and that the bit-depth model has no place for. It is
+    /// shown as an estimate: when cues disagree, the display gives the best information in amber.
+    private func unconfirmedDecoderReport() -> UnconfirmedDecoderReport? {
+        guard let (trackID, reportedRate, evidence) = currentDecoderEvidence() else { return nil }
+        return UnconfirmedDecoderReport(trackID: trackID, trackRate: reportedRate, evidence: evidence)
+    }
+
     /// Publishes Music's decoder report for the track now showing as soon as the tracker holds it.
     private func applyDecoderEvidence() {
         guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
@@ -404,12 +444,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     strength: .direct, persistsForContext: true
                 )
             )
-            logEvidenceStatus = "decoder \(evidence.report.rate) Hz / \(depth)-bit at \(time)"
-        } else if let depth = evidence.report.depth {
-            logEvidenceStatus = "decoder \(evidence.report.rate) Hz / \(depth)-bit at \(time) (depth not displayed)"
-        } else {
-            logEvidenceStatus = "decoder \(evidence.report.rate) Hz, not lossless, at \(time)"
         }
+        logEvidenceStatus = evidence.statusText(time: time)
         // The report time, not the moment Music's scripting interface caught up, bounds a switch.
         considerMIDISetupSwitch(
             rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
@@ -507,6 +543,45 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if self.logEvidenceAttempts >= MusicLogProbeTiming.maximumAttempts {
                     self.logEvidenceBackfilledEpoch = selectedEpoch
                 }
+            }
+        }
+    }
+
+    /// The kind Music gives for the track now playing, if it was read.
+    private var currentTrackKind: TrackKindCue? {
+        guard let cue = trackKindCue, let playback = previous?.playback, playback.state == .playing,
+              playback.trackID == cue.trackID else { return nil }
+        return cue
+    }
+
+    /// Reads Music's description of the track's file, once, for a track left with nothing but its rate
+    /// after the search for a decoder report has ended. Music plays a file the listener uploaded, matched
+    /// or bought outside its streaming player and logs no report for it. A stream has its report within
+    /// about a second of starting, so this is not sent for one.
+    private func scheduleTrackKindRead() {
+        // The cheap tests come first: for a track with a decoder report this returns at the fifth line.
+        guard trackKindTask == nil, automation, logEvidenceBackfilledEpoch == epoch,
+              let pid = previousMusicPID, let playback = previous?.playback, playback.state == .playing,
+              let trackID = playback.trackID, trackKindReadFor != trackID,
+              appliedDecoderEvidence?.context != depthContext(for: previous),
+              ProcessInfo.processInfo.systemUptime >= trackKindRetryAt,
+              formatDisplay().certainty == .estimated else { return }
+        trackKindTask = Task { [weak self] in
+            let outcome = await Task.detached { Result { try MusicObserver.trackKind(pid: pid) } }.value
+            guard let self else { return }
+            self.trackKindTask = nil
+            guard !Task.isCancelled, self.automation, self.previousMusicPID == pid else { return }
+            switch outcome {
+            case let .success(cue?) where cue.trackID == trackID:
+                self.trackKindReadFor = trackID
+                self.trackKindCue = cue
+                self.appendLog("Track kind: \(cue.statusText)")
+                self.updateButton()
+            case .success:
+                // The track changed during the read. The next pass reads the new one if it needs it.
+                break
+            case .failure:
+                self.trackKindRetryAt = ProcessInfo.processInfo.systemUptime + 10
             }
         }
     }
@@ -742,6 +817,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         scheduleAutomaticPanelRead()
         scheduleLogEvidenceRead()
+        scheduleTrackKindRead()
         traceAlignment()
         if panelSnapshot != nil,
            let resolution = depthResolution(for: previous),
@@ -807,12 +883,16 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 developerStatus = nil
                 developerModels = nil
                 lastModelCheck = nil
+                developerAnnouncement = nil
+                developerFullCheckWanted = false
                 if next.developerMode {
                     lastDeveloperRefreshAt = 0
                 }
             }
+            let updateOptionChanged = next.automaticUpdateCheck != settings.automaticUpdateCheck
             settings = next
             settingsError = nil
+            if updateOptionChanged { scheduleAutomaticUpdateCheck() }
             return true
         } catch {
             automaticPanelTask?.cancel()
@@ -862,9 +942,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func formatDisplay() -> FormatDisplay {
+        // With Monitor Apple Music off there is no format to show, from the moment it is turned off: the
+        // last sample taken while it was on is not shown until the next one replaces it.
         return FormatDisplay(
-            verified: currentFormat, playback: previous?.playback, panel: panelSnapshot, epoch: epoch,
-            depthEstimate: depthResolution(for: previous), decoder: decoderConfirmation()
+            verified: currentFormat, playback: automation ? previous?.playback : nil, panel: panelSnapshot, epoch: epoch,
+            depthEstimate: depthResolution(for: previous), decoder: decoderConfirmation(),
+            decoderReport: unconfirmedDecoderReport(), trackKind: currentTrackKind
         )
     }
 
@@ -897,20 +980,36 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let warning = [.unavailable, .failed, .drift, .unsupportedRate, .unsupportedRoute, .unavailableReadback].contains(model.state)
             || writeWarning != nil || verifier.outcome == .failed
+            // Another app switching the same device is a conflict only while RateCue switches too.
+            || (rateCueSwitches && !otherSwitchers.isEmpty)
         let title = if let panelPrompt {
             NSAttributedString(string: panelPrompt)
         } else {
             display.statusBarTitle(showRate: showRate, showDepth: showDepth, warning: warning)
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
+        // The mark leads whatever the title says, and stands alone when the title is empty.
+        if button.image == nil { button.image = MenuBarBrand.mark() }
+        let position: NSControl.ImagePosition = title.length == 0 ? .imageOnly : .imageLeading
+        if button.imagePosition != position { button.imagePosition = position }
+        // Dimmed while RateCue is not watching Music. The item still opens its menu.
+        if button.appearsDisabled == automation { button.appearsDisabled = !automation }
         // The model's scores explain an estimate; a confirmed format does not need them.
-        let correlation = display.certainty.isConfirmed ? "" : depthResolution(for: previous).map {
+        // Nor does a decoder report shown as an estimate: its depth is one the model does not weigh.
+        // Nor does a file Music describes as lossy: it has no bit depth to weigh.
+        let correlation = display.certainty.isConfirmed || display.certainty == .decoderReported
+            || display.certainty == .trackKind
+            ? "" : depthResolution(for: previous).map {
             " • Bit depth: 16-bit \($0.posterior16)% / 24-bit \($0.posterior24)%"
         } ?? ""
         let statusText = status(sample: previous)
         button.toolTip = display.certainty.rawValue
             + (statusText == display.certainty.rawValue ? "" : " • \(statusText)") + correlation
-        button.setAccessibilityLabel("RateCue: \(title.string). \(display.certainty.rawValue).")
+            + (OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
+        button.setAccessibilityLabel(
+            panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
+                ?? display.spokenLabel(showRate: showRate, showDepth: showDepth, warning: warning, status: statusText)
+        )
         publishMenuDiagnostics(display: display, title: title.string)
         if firstTrackTrace != nil {
             let source: FirstTrackTrace.DepthSource? = switch display.certainty {
@@ -1057,9 +1156,18 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             displayBitDepth: display.format.depth,
             displayLossy: display.lossy,
             certaintyLevel: display.certainty.level,
-            predictedSwitch: predictedSwitchRecord?.timing
+            predictedSwitch: predictedSwitchRecord?.timing,
+            displayKeptAwake: displayWake.isHeld,
+            otherRateSwitchers: otherSwitchers,
+            resourceUse: resourceMeter.report,
+            trackKind: currentTrackKind?.kind,
+            availableUpdateVersion: {
+                guard case let .available(release, _) = updateOutcome else { return nil }
+                return release.version.description
+            }()
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
+            + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
             + "\(snapshot.evidenceAvailable)|\(snapshot.correlationConflict)|\(snapshot.publicationStatus)|"
             + "\(snapshot.correlationProvenance.joined(separator: ","))|"
             + "\(snapshot.automaticPanelStatus ?? "")|\(snapshot.logEvidenceStatus)|"
@@ -1067,7 +1175,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + "\(snapshot.rateDetectionMilliseconds ?? -1)|\(snapshot.depthDetectionMilliseconds ?? -1)|"
             + "\(snapshot.decoderFeed ?? "")|\(snapshot.upcoming?.stage ?? "")|\(snapshot.upcoming?.rateHz ?? 0)|"
             + "\(snapshot.upcoming?.bitDepth ?? 0)|\(snapshot.deviceRateHz ?? 0)|\(snapshot.deviceBitDepth ?? 0)|"
-            + "\(snapshot.midiSetupStatus ?? "")|"
+            + "\(snapshot.midiSetupStatus ?? "")|\(snapshot.trackKind ?? "")|\(snapshot.availableUpdateVersion ?? "")|"
             + "\(snapshot.predictedSwitch.map { "\($0.decidedAt.timeIntervalSince1970):\($0.timingText)" } ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }
@@ -1086,6 +1194,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshOtherSwitchers(force: true)
+        sampleResources(force: true)
         let sample = previous
         let preferred = previousDevice
         let display = formatDisplay()
@@ -1105,6 +1215,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             append("Up Next: \(upcomingText(upcoming))")
         }
         append("Status: \(status(sample: sample))")
+        if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers) {
+            append(title, action: #selector(showOtherSwitcherWarning))
+        }
         append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
         let active = sample?.activeOutputs ?? []
         append("Active Output: " + (active.isEmpty ? "Unconfirmed" : active.map(\.name).joined(separator: ", ")))
@@ -1267,6 +1380,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let sample, sample.message != status(sample: sample) {
             append("Music: \(sample.message)", to: diagnostics)
         }
+        if let resources = resourceMeter.report {
+            diagnostics.addItem(.separator())
+            append(resources.processorLine, to: diagnostics).toolTip = resources.explanation
+            append(resources.memoryLine, to: diagnostics).toolTip = resources.explanation
+        }
         diagnostics.addItem(.separator())
         append("Logs…", action: #selector(showLogs), to: diagnostics)
         append("Copy Diagnostics", action: #selector(copyDiagnostics), to: diagnostics)
@@ -1291,21 +1409,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         developer.addItem(.separator())
         if settings.developerMode {
             if let snapshot = developerStatus {
-                append("Collector: \(serviceDescription(snapshot.collector))", to: developer)
-                append("Agent: \(serviceDescription(snapshot.agent))", to: developer)
-                append("Model: \(modelDescription(snapshot.llm))", to: developer)
-                append(
-                    "Report: " + (snapshot.reportAvailable
-                        ? "available\(snapshot.reportAgeSeconds.map { " (\($0)s old)" } ?? "")"
-                        : "unavailable"),
-                    to: developer
-                )
-                append(
-                    "Observed tracks: \(snapshot.observationCount.map(String.init) ?? "—") • "
-                        + "cycles: \(snapshot.cycleCount.map(String.init) ?? "—") • "
-                        + "findings: \(snapshot.findingCount.map(String.init) ?? "—")",
-                    to: developer
-                )
+                for line in snapshot.statusLines { append(line, to: developer) }
                 developer.addItem(.separator())
                 append(
                     snapshot.collector.running ? "Stop Collector" : "Start Collector",
@@ -1335,9 +1439,26 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         append("About RateCue…", action: #selector(showAbout))
+        if case let .available(release, _) = updateOutcome {
+            append(UpdateCheck.menuTitle(for: release), action: #selector(showAvailableUpdate))
+        }
+        if updateCheckInFlight {
+            append("Checking for Updates…")
+        } else {
+            append("Check for Updates…", action: #selector(checkForUpdates))
+        }
         append("Help…", action: #selector(showHelp))
         append("Credits…", action: #selector(showCredits))
         menu.addItem(.separator())
+        append("Check for Updates Automatically", action: #selector(toggleAutomaticUpdateCheck)).state =
+            settings.automaticUpdateCheck ? .on : .off
+        let presentation = append(
+            "Presentation Mode (Keep Display Awake While Music Plays)", action: #selector(togglePresentationMode)
+        )
+        presentation.state = settings.presentationMode ? .on : .off
+        presentation.toolTip = !settings.presentationMode ? nil
+            : !automation ? "Waiting for Monitor Apple Music to be turned on."
+            : displayWake.isHeld ? "Keeping the display awake." : "Music is not playing."
         let login = SMAppService.mainApp.status
         append("Launch at Login", action: #selector(toggleLogin)).state =
             login == .enabled ? .on : login == .requiresApproval ? .mixed : .off
@@ -1388,11 +1509,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func checkDeveloperModel() {
-        refreshDeveloperStatus(check: .full)
+        refreshDeveloperStatus(check: .full, announce: .model)
     }
 
     @objc private func refreshDeveloperStatusNow() {
-        refreshDeveloperStatus(check: .full)
+        refreshDeveloperStatus(check: .full, announce: .status)
     }
 
     private func agentModelMenu() -> NSMenu {
@@ -1436,7 +1557,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectDeveloperModel(_ sender: NSMenuItem) {
         guard let profile = developerModel(sender) else { return }
         guard profile.id != developerModels?.activeID else {
-            refreshDeveloperStatus(check: .full)
+            // Choosing the model already in use checks its endpoint.
+            refreshDeveloperStatus(check: .full, announce: .model)
             return
         }
         useDeveloperModel(profile)
@@ -1472,7 +1594,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.developerStatus = snapshot
                     self.lastModelCheck = snapshot.llm
                     self.appendLog(
-                        "StreamWatch agent model: \(self.modelDescription(snapshot.llm))"
+                        "StreamWatch agent model: \(snapshot.llm.statusText)"
                             + (restarted ? "; agent restarted" : "; the agent is stopped and will use it when started")
                     )
                 case let .failure(error):
@@ -1562,16 +1684,28 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 switch outcome {
                 case let .success(snapshot):
                     self.developerStatus = snapshot
+                    self.appendLog(snapshot.controlLogLine(service: service, command: command))
                     self.updateButton()
                 case let .failure(error):
+                    self.appendLog("StreamWatch \(service.rawValue): \(command.rawValue) failed")
                     self.alert("StreamWatch control failed", detail: error.localizedDescription)
                 }
             }
         }
     }
 
-    private func refreshDeveloperStatus(check: StreamWatchDeveloper.ModelCheck) {
-        guard settings.developerMode, developerStatusTask == nil else { return }
+    /// Reads the StreamWatch status. `announce` is what the person asked to be told: the read is then a
+    /// full one, and its result is shown when it ends.
+    private func refreshDeveloperStatus(
+        check: StreamWatchDeveloper.ModelCheck, announce: DeveloperAnnouncement? = nil
+    ) {
+        guard settings.developerMode else { return }
+        if let announce { developerAnnouncement = announce }
+        guard developerStatusTask == nil else {
+            // A read is under way, and it may not ask a hosted endpoint. The check asked for follows it.
+            if announce != nil { developerFullCheckWanted = true }
+            return
+        }
         lastDeveloperRefreshAt = ProcessInfo.processInfo.systemUptime
         developerStatusTask = Task.detached { [developerController, developerModelStore, lastModelCheck] in
             let snapshot = developerController.snapshot(check: check, carrying: lastModelCheck)
@@ -1584,23 +1718,30 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.developerModels = models
                 self.developerStatusTask = nil
                 self.updateButton()
+                guard self.settings.developerMode else { return }
+                if self.developerFullCheckWanted {
+                    self.developerFullCheckWanted = false
+                    self.refreshDeveloperStatus(check: .full)
+                    return
+                }
+                guard check == .full, let announcement = self.developerAnnouncement else { return }
+                self.developerAnnouncement = nil
+                self.announce(announcement, snapshot)
             }
         }
     }
 
-    private func serviceDescription(_ status: StreamWatchDeveloper.ServiceSnapshot) -> String {
-        guard status.installed else { return "not installed" }
-        guard status.running else { return status.loaded ? "loaded, stopped" : "stopped" }
-        return status.pid.map { "running (PID \($0))" } ?? "running"
-    }
-
-    private func modelDescription(_ status: StreamWatchDeveloper.LLMSnapshot) -> String {
-        guard let model = status.model, !model.isEmpty else { return "not configured" }
-        let name = status.location == .internet ? "\(model) (hosted, \(status.host ?? "internet"))" : model
-        if !status.checked { return "\(name), not checked" }
-        if status.keyRefused { return "\(name), API key refused" }
-        if !status.reachable { return "\(name), endpoint unreachable" }
-        return status.modelAvailable ? "\(name), ready" : "\(name), not in the endpoint's list"
+    /// Tells the person what the check they asked for found, and leaves it in the session log.
+    private func announce(_ announcement: DeveloperAnnouncement, _ snapshot: StreamWatchDeveloper.Snapshot) {
+        switch announcement {
+        case .model:
+            let notice = snapshot.llm.checkNotice
+            appendLog("Model endpoint checked: \(snapshot.llm.statusText)")
+            alert(notice.title, detail: notice.detail)
+        case .status:
+            appendLog("StreamWatch status read: \(snapshot.statusLines.joined(separator: "; "))")
+            alert("StreamWatch status", detail: snapshot.statusLines.joined(separator: "\n"))
+        }
     }
 
     @objc private func toggleAutomaticPanelRead() {
@@ -1692,7 +1833,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             This experimental module consumes only current RateCue decoder or freshly observed panel evidence for the active track. It may change the selected Core Audio device's sample rate and, with Match Bit Depth on, its output bit depth before the short switch deadline. Late evidence never triggers a write.
 
             A missed deadline leaves the current track unchanged. The current device, route, and playback context must remain stable for a write.
-            """
+            """ + OtherRateSwitchers.enablingNote(for: otherSwitchers)
         prompt.addButton(withTitle: "Enable Experimental Switching")
         prompt.addButton(withTitle: "Cancel")
         NSApp.activate()
@@ -2213,6 +2354,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func deleteFirstTrackTrace() {
+        if firstTrackTrace != nil { appendLog("First-track capture stopped; its buffer was dropped") }
         firstTrackTrace = nil
     }
 
@@ -2284,6 +2426,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Drops any buffered trace and waits for the next accepted playing sample.
     @objc private func restartFirstTrackTrace() {
         guard firstTrackTraceEnabled else { return }
+        appendLog("First-track capture restarted; waiting for playback")
         firstTrackTrace = FirstTrackTraceRecorder(startedAt: ProcessInfo.processInfo.systemUptime, wallStart: Date())
         tracedDisplay = nil
         tracedAlignment = nil
@@ -2324,6 +2467,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Decoder feed: \(decoderFeedDescription)
             Up next: \(decoderTracker.upcoming(now: Date()).map(upcomingText) ?? "unknown")
             Decoder evidence: \(logEvidenceStatus)
+            Track kind: \(currentTrackKind?.statusText ?? "not read; it is read when a track has no decoder report")
+            Presentation Mode: \(settings.presentationMode ? "on" : "off")\(displayWake.isHeld ? "; keeping the display awake" : "")
+            Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))
+            \((resourceMeter.report?.diagnosticsLines ?? ["Processor and memory: no reading"]).joined(separator: "\n"))
             Status: \(status(sample: previous))
             """
     }
@@ -2678,6 +2825,168 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Takes or releases the display assertion to match the option and what Music is doing.
+    private func updatePresentationMode() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let playing = automation && previous?.playback?.state == .playing
+        if playing { lastPlayingAt = now }
+        let keep = PresentationMode.keepsDisplayAwake(
+            enabled: settings.presentationMode && automation, playing: playing, lastPlayingAt: lastPlayingAt, now: now
+        )
+        guard displayWake.hold(keep) else { return }
+        appendLog(PresentationMode.logLine(keepingAwake: keep))
+        updateButton()
+    }
+
+    @objc private func togglePresentationMode() {
+        guard !settings.presentationMode else {
+            updatePreference(.presentationMode(false))
+            updatePresentationMode()
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Turn on Presentation Mode?"
+        prompt.informativeText = """
+            While Music is playing, RateCue will keep the display awake. The screen saver will not start, and the Mac will not lock its screen on its own. A minute after Music stops or is paused, the display follows your usual settings again.
+
+            It works only while Monitor Apple Music is on, because that is how RateCue knows Music is playing. Lock the screen yourself when you leave the Mac with others around.
+            """
+        prompt.addButton(withTitle: "Turn On")
+        prompt.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        updatePreference(.presentationMode(true))
+        updatePresentationMode()
+    }
+
+    /// Reads what RateCue and the processes it started have used, for the Processor and Memory lines.
+    private func sampleResources(force: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard force || now - resourcesSampledAt >= ResourceMeter.interval else { return }
+        resourcesSampledAt = now
+        if let sample = ResourceSample.current() { resourceMeter.note(sample) }
+    }
+
+    /// Looks for other apps that change the device's sample rate. It only reports them.
+    private func refreshOtherSwitchers(force: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard force || now - otherSwitchersCheckedAt >= 5 else { return }
+        otherSwitchersCheckedAt = now
+        let found = OtherRateSwitchers.running(among: NSWorkspace.shared.runningApplications.map {
+            RunningAppIdentity(bundleIdentifier: $0.bundleIdentifier, executableName: $0.executableURL?.lastPathComponent)
+        })
+        guard found != otherSwitchers else { return }
+        OtherRateSwitchers.logLines(from: otherSwitchers, to: found).forEach(appendLog)
+        otherSwitchers = found
+        updateButton()
+    }
+
+    @objc private func showOtherSwitcherWarning() {
+        guard let warning = OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches) else { return }
+        alert(warning.title, detail: warning.detail)
+    }
+
+    @objc private func checkForUpdates() {
+        Task { [weak self] in await self?.runUpdateCheck(announce: true) }
+    }
+
+    @objc private func showAvailableUpdate() {
+        guard let updateOutcome else { return }
+        show(UpdateCheck.notice(for: .success(updateOutcome)))
+    }
+
+    /// Asks GitHub for the releases. A check the listener asked for reports whatever comes back. The daily
+    /// one only adds a line to the menu when there is a newer release.
+    private func runUpdateCheck(announce: Bool) async {
+        if announce { updateCheckAnnounces = true }
+        guard !updateCheckInFlight else { return }
+        updateCheckInFlight = true
+        let version = (try? AppInformation().version) ?? ""
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<UpdateCheck.Outcome, UpdateCheck.Failure>, Never>) in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: UpdateCheck.run(currentVersion: version))
+            }
+        }
+        updateCheckInFlight = false
+        appendLog(UpdateCheck.summary(of: result))
+        switch result {
+        case let .success(outcome):
+            updateOutcome = outcome
+            updateCheckFailedAt = nil
+            defaults.set(Date().timeIntervalSince1970, forKey: "updateCheckedAt")
+        case .failure:
+            updateCheckFailedAt = Date()
+        }
+        guard updateCheckAnnounces else { return }
+        updateCheckAnnounces = false
+        show(UpdateCheck.notice(for: result))
+    }
+
+    /// When GitHub last answered a check, by hand or automatic. It is kept across launches.
+    private var updateAnsweredAt: Date? {
+        let answered = defaults.double(forKey: "updateCheckedAt")
+        return answered > 0 ? Date(timeIntervalSince1970: answered) : nil
+    }
+
+    private func show(_ notice: UpdateNotice) {
+        let prompt = NSAlert()
+        prompt.messageText = notice.title
+        prompt.informativeText = notice.detail
+        let pageButton: NSApplication.ModalResponse = notice.offersDownload ? .alertFirstButtonReturn : .alertSecondButtonReturn
+        if notice.offersDownload {
+            prompt.addButton(withTitle: notice.pageButton)
+            prompt.addButton(withTitle: "Not Now")
+        } else {
+            prompt.addButton(withTitle: "OK")
+            prompt.addButton(withTitle: notice.pageButton)
+        }
+        NSApp.activate()
+        guard prompt.runModal() == pageButton else { return }
+        if !NSWorkspace.shared.open(notice.page) {
+            alert("The page could not be opened", detail: notice.page.absoluteString)
+        }
+    }
+
+    /// Starts or stops the daily check to match the option. A check made by hand counts as that day's.
+    private func scheduleAutomaticUpdateCheck() {
+        automaticUpdateTask?.cancel()
+        automaticUpdateTask = nil
+        guard settings.automaticUpdateCheck else { return }
+        automaticUpdateTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                let delay = UpdateCheck.automaticDelay(
+                    lastAnswered: self.updateAnsweredAt, lastFailed: self.updateCheckFailedAt, now: Date()
+                )
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled else { return }
+                // A check made by hand while this one waited puts it off.
+                guard UpdateCheck.automaticCheckIsDue(
+                    lastAnswered: self.updateAnsweredAt, lastFailed: self.updateCheckFailedAt, now: Date()
+                ) else { continue }
+                await self.runUpdateCheck(announce: false)
+            }
+        }
+    }
+
+    @objc private func toggleAutomaticUpdateCheck() {
+        guard !settings.automaticUpdateCheck else {
+            updatePreference(.automaticUpdateCheck(false))
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Check for updates automatically?"
+        prompt.informativeText = """
+            Once a day, RateCue will ask GitHub for the list of its releases and add a line to this menu when there is a newer one. It downloads and installs nothing.
+
+            The request shows GitHub this Mac's network address, as any visit to a website does, and the version of RateCue you have. It carries nothing about you, your library or what you play. With this option off, RateCue contacts GitHub only when you choose Check for Updates.
+            """
+        prompt.addButton(withTitle: "Check Automatically")
+        prompt.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        updatePreference(.automaticUpdateCheck(true))
+    }
+
     @objc private func showHelp() {
         alert("RateCue Help", detail: """
             Getting started
@@ -2692,8 +3001,17 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Matching your DAC
             MIDI Setup Switcher (Experimental) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track, or as soon as Music is told to skip to the next one or go back to the one before, and Pause Music While the Device Switches holds Music still for the change made before a track ends.
 
+            Other switchers
+            If LosslessSwitcher is running, the menu says so. It changes the device's sample rate too, and with RateCue's switching on as well, each can undo the other's change. Use one of them. RateCue does not quit other apps.
+
+            Presentation Mode
+            Keeps the display awake while Music is playing, so the screen saver does not start and the screen does not lock on its own. It needs Monitor Apple Music.
+
+            Updates
+            Check for Updates asks GitHub for RateCue's releases and tells you whether there is a newer one. It installs nothing: the new version is a download that replaces the app in Applications. Check for Updates Automatically does the same once a day and adds a line to this menu when there is one.
+
             Diagnostics
-            Advanced Diagnostics holds the evidence behind the display, the device's formats, session logs, and tools for local test files. Copy Diagnostics puts a summary on the clipboard.
+            Advanced Diagnostics holds the evidence behind the display, the device's formats, how much of the processor and of memory RateCue is using, session logs, and tools for local test files. Copy Diagnostics puts a summary on the clipboard.
 
             Command line
             The app's executable is also a CLI. Run it with --help for the commands.

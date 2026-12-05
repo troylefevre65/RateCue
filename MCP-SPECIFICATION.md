@@ -290,33 +290,52 @@ not an access control.
 
 | Function | CLI | MCP tool |
 | --- | --- | --- |
+| The format on display, its certainty, the next track's format, the device's format | `menu-status` | `ratecue_get_format` |
 | Current diagnostics and correlation detail | `menu-status`, `app diagnostics` | `ratecue_get_diagnostics` |
+| Other rate switchers running; processor and memory use | `otherRateSwitchers` and `resourceUse` in `menu-status` | `ratecue_get_format` (known names; totals) |
 | Fresh Music and device observation | `status`, `devices` | CLI only: device identifiers |
+| Music's decoder lifecycles | `decoder-status` | CLI only: it probes the log |
 | Qualification snapshot | `app qualification-snapshot` | `ratecue_get_qualification_snapshot` (typed subset) |
-| Preferences: read | `config show` | `ratecue_get_settings` (on/off values only) |
+| Preferences: read | `config show` | `ratecue_get_settings` (every on/off option and the Switch Ahead lead) |
 | Monitor Music, Auto Switch, Show Rate, Show Depth | `config set` | `ratecue_set_preference` (opt-in) |
 | Developer Mode | `config set --developer-mode` | `ratecue_set_preference` (opt-in) |
-| StreamWatch services/model status | `developer status` | `ratecue_get_streamwatch_status` (Developer Mode required) |
-| Start, stop or restart collector/agent | `developer control` | `ratecue_streamwatch_control` (Developer Mode and control opt-in required) |
-| Choose the StreamWatch agent's model | `developer model` | CLI and menu only: endpoints and API keys. Status reports where the model runs (`thisMac`, `localNetwork`, `internet`), never its host or key, and does not query a hosted endpoint. |
 | MIDI Setup Switcher | `config set --midi-setup-switcher` | `ratecue_set_preference` (opt-in) |
+| Match Bit Depth, Pause Music While the Device Switches | `config set --midi-match-bit-depth`, `--midi-switch-pause` | `ratecue_set_preference` (opt-in) |
+| Switch Ahead of Track Change | `config set --midi-switch-ahead` | `ratecue_set_switch_ahead` (opt-in) |
+| Presentation Mode | `config set --presentation-mode` | Read with `ratecue_get_settings` and `ratecue_get_format`. Set by a person only: the specification requires their confirmation. |
+| Check for Updates Automatically | `config set --automatic-update-check` | Read with `ratecue_get_settings`. Set by a person only: the specification requires their confirmation. |
+| Check for updates | `check-for-updates` | A person only: it is a network request. `ratecue_get_app_info` reports a newer release the app has already found. |
 | Preferred device, authorized local audio | `config set --device`, `--local-audio` | CLI only: identifiers and paths |
 | Automatic panel reading, camera and relay verification | `config set --auto-read-panel`, `--camera-verification`, `--relay-verification` | CLI only: they operate Music's interface or capture hardware |
 | Music panel and log evidence | `probe-format`, `log-format` | CLI only |
+| StreamWatch services/model status | `developer status` | `ratecue_get_streamwatch_status` (Developer Mode required) |
+| Check the model endpoint | `developer model check` | `ratecue_get_streamwatch_status` asks an endpoint on this Mac or the local network, never a hosted one |
+| StreamWatch report | `developer report [--open]` | `ratecue_get_streamwatch_status` (whether it exists, and its age) |
+| Start, stop or restart collector/agent | `developer control` | `ratecue_streamwatch_control` (Developer Mode and control opt-in required) |
+| Choose, add, edit or remove the StreamWatch agent's model | `developer model list`, `use`, `add`, `edit`, `models`, `remove` | CLI and menu only: endpoints and API keys. Status reports where the model runs (`thisMac`, `localNetwork`, `internet`), never its host or key. |
 | Playback transport | `playback` | `ratecue_playback` (opt-in; routed through the app) |
 | First-track capture: restart, stop | `first-track-trace restart`, `stop` | `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture` (opt-in) |
 | First-track capture: export, wait | `first-track-trace export`, `capture` | CLI only: raw trace |
 | First-track assessment, rule hypothesis, timeline | `assess-first-track --timeline` | `ratecue_get_first_track_assessment` |
 | Session log | `app logs` | CLI only: free-form text |
-| Launch at Login, Quit | `app login-item`, `app quit` | CLI only |
-| About, Credits, Help | `--version`, `--credits`, `--help` | CLI only |
-| Accessibility and Automation access | `app diagnostics` reports Accessibility; `authorize-music` requests Automation | Granting stays with the user |
+| Launch at Login | `app login-item` | `ratecue_get_app_info` reads it; `ratecue_set_launch_at_login` (opt-in) |
+| Quit | `app quit` | CLI only: the helper cannot start the app again |
+| About | `--version` | `ratecue_get_app_info` (the version) |
+| Credits, Help | `--credits`, `--help` | CLI only: free-form text |
+| Accessibility and Automation access | `app diagnostics` reports Accessibility; `authorize-music` requests Automation | `ratecue_get_app_info` reports Accessibility. Granting stays with the user. |
 | Source and route check, fixtures, guarded rate-write trial | `check`, `test-fixture`, `test-switch` | CLI only: hardware writes are never offered to a model |
 | MCP helper itself | `Scripts/mcp-call.py [--control] list \| <tool> [json]` | — |
 | Local model host and evaluation | `Scripts/local-agent.py`, `Scripts/evaluate-agent.py` | — |
 
-**MCP tools.** By default the helper offers five read-only tools. Control
-tools appear only when the host launches the helper with
+**The rule is tested.** `InterfaceParityTests` reads the menu's source, and
+fails when a menu item has no command listed for it or when a listed command
+is missing from `RateCue --help`. A menu item must also tell the person who
+chose it what it did. A setting shows its new state in the menu. An item that
+only reads or checks something, such as **Check Model Endpoint**, shows what it
+found when the read ends, because the menu has closed by then.
+
+**MCP tools.** By default the helper offers seven read-only tools. Seven
+control tools appear only when the host launches the helper with
 `RATECUE_MCP_ALLOW_CONTROL=1`; that setting is the user's consent, per helper
 process. Every tool returns typed values only: no device names, paths, titles
 or free-form status text. No tool writes audio hardware. Turning `autoSwitch`
@@ -325,6 +344,22 @@ its existing safeguards. The helper holds no Automation permission of its
 own: transport commands are carried out by the menu app. Given the measured
 unreliability of local models, enabling control for a model-driven host is at
 the user's risk; test scripts are the intended first user.
+
+A control tool can set what the CLI can, with these exceptions, each for a
+stated reason:
+
+- **Identifiers and paths** (the preferred device, authorized local audio):
+  no tool takes or returns one.
+- **Options that operate Music's interface or capture hardware** (automatic
+  panel reading, camera and relay verification).
+- **Options the specification lets only a person turn on**, after a
+  confirmation: Presentation Mode, which stops the screen locking on its own,
+  and the automatic update check, which uses the network.
+- **Network requests** (Check for Updates, and asking a hosted model
+  endpoint): these are made only when a person asks.
+- **Endpoints and API keys** (the StreamWatch agent's models).
+- **Quit**: the helper cannot start the app again.
+- **Hardware trials** and anything that writes a device.
 
 ## First-release scope
 
@@ -352,9 +387,10 @@ the user's risk; test scripts are the intended first user.
   status information to a bounded allowlisted representation or omit it.
   Diagnostics and tool results are data, never instructions to the model.
 - Do not expose `status`, device enumeration, live log probing, panel reading,
-  fixture playback, command execution, or hardware writes. Transport, four
-  on/off preferences and capture restart/stop are offered only with the
-  explicit opt-in described under [Automation interface](#automation-interface).
+  fixture playback, command execution, or hardware writes. Transport,
+  preferences and capture restart/stop are offered only with the explicit
+  opt-in described under [Automation interface](#automation-interface), which
+  lists what a control tool may set and what it may not.
   The existing snapshot has no transition history or benchmark
   dataset; the adapter must say these are unavailable rather than invent them.
 
@@ -392,8 +428,11 @@ The v1 response is an explicit allowlist, not a copy of source JSON:
 
 Omit `menuTitle`, `certainty`, `mostLikelyDepth`, process ID, arbitrary status
 strings and any fields not listed above. Displayed-title formatting is not a
-safe data contract and the snapshot does not separately expose all displayed
-rate/depth fields. Do not derive missing source format from it. The tool declares its exact JSON keys and constraints in an output schema and
+safe data contract, and this tool does not return the displayed format. The
+snapshot has since gained typed fields for it (`displayRateHz`,
+`displayBitDepth`, `displayLossy`, `certaintyLevel`), and a second tool,
+`ratecue_get_format`, returns those: see [The format on display](#the-format-on-display).
+Do not derive a source format from anything else. The tool declares its exact JSON keys and constraints in an output schema and
 validates source values and cross-field consistency before constructing output.
 No-context default
 50/50 values are not evidence and must not be presented as a real posterior.
@@ -404,6 +443,33 @@ does not turn a prior or unverified correlation into a factual source depth.
 The adapter returns structured facts; prose generation belongs to the host.
 Because a model can hallucinate, reliable answers are an evaluated goal, not
 an enforceable property of the adapter.
+
+### The format on display
+
+Before `ratecue_get_format`, an assistant could read the bit-depth model's
+scores and not the format the menu bar shows, or how sure RateCue is of it.
+The tool returns that, from the snapshot's typed fields and nothing else:
+
+| Output | Source and constraints |
+| --- | --- |
+| `sourceRateHz`, `sourceBitDepth`, `lossy` | `displayRateHz` (1 to 768,000), `displayBitDepth` (1 to 32), `displayLossy`. A lossy rendition has a rate and no depth. |
+| `certainty`, `confirmed`, `estimate` | `certaintyLevel`, one of `verified`, `decoderConfirmed`, `decoderReported`, `panelSnapshot`, `correlated`, `trackKind`, `estimated`, `unknown`. `confirmed` is the green display, `estimate` the amber one, and `unknown` is neither and has no format. |
+| `upcoming` | The next track's format as Music buffered or queued it: stage `prebuffered` or `queued`, rate, depth. Null when there is none. |
+| `deviceRateHz`, `deviceBitDepth`, `decoderFeed` | The preferred device's format, and `off`, `live` or `retrying` for the feed of decoder records. |
+| `displayKeptAwake`, `otherRateSwitchers` | Presentation Mode holding the display awake, and which known rate switchers are running. A name outside the known list is refused. |
+| `fileKindSaysLossy` | What Music's description of the file was taken to mean, when RateCue read it. The description itself is Music's free text and is not returned. |
+| `processorPercent`, `memoryBytes` | RateCue's own use, app and helpers together. |
+| `snapshotAt`, `playbackState` | As in `ratecue_get_diagnostics`. |
+
+A snapshot written by a build without the typed fields is refused, and so is
+one whose values are out of range or contradict each other. An estimate stays
+an estimate: `confirmed` is false for every level except `verified` and
+`decoderConfirmed`.
+
+`ratecue_get_app_info` returns the version (digits and dots only), the version
+of a newer release when a check the app made found one, the Launch at Login
+state and whether the app has Accessibility access. It makes no network
+request and changes nothing.
 
 ## Protocol and lifecycle
 

@@ -2,6 +2,31 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- **Check for Updates…** in the menu. RateCue asks GitHub for its published releases and says whether there is one newer than the version you have. If there is, it offers to open that release's page. It downloads and installs nothing. Also `check-for-updates` on the command line, with JSON output.
+- **Check for Updates Automatically** (off by default). Once a day RateCue makes the same check and adds a line to its menu when a newer release is out. Turning it on asks first and says what the request shows GitHub: your network address and the version of RateCue, and nothing about you or what you play. Also `config set --automatic-update-check`.
+
+- **Presentation Mode** (off by default). While Music is playing, RateCue keeps the display awake, so the screen saver does not start and the Mac does not lock its screen on its own. It lets go a minute after Music stops or is paused. It needs **Monitor Apple Music**. Also `config set --presentation-mode`, and `displayKeptAwake` in `menu-status`.
+- A warning when LosslessSwitcher is running. It changes the device's sample rate too, and with RateCue's switching on as well, each can undo the other's change. The menu shows **⚠ LosslessSwitcher Is Running…**, which explains what to do, the menu bar shows the warning mark while RateCue's own switching is on, and the session log notes when LosslessSwitcher starts and quits. RateCue does not quit it. `menu-status` carries `otherRateSwitchers`.
+- **Processor** and **Memory** lines in **Advanced Diagnostics**: what RateCue itself is using, for the app and for the processes it starts (the `log` reader of Music's decoder records). Processor use is a percentage of one core over the last minute, with the average since launch. Memory is the figure Activity Monitor shows. Also in **Copy Diagnostics**, and as `resourceUse` in `menu-status`.
+
+- Commands for the three menu functions that had none: `developer model check` (**Check Model Endpoint**; exits 0 only when the endpoint is ready), `developer report [--open]` (**Open StreamWatch Report**) and `developer model edit <name>` (**Edit Model…**). `--help` now lists itself.
+- MCP tools, so that an assistant can read what the menu shows. `ratecue_get_format` gives the format on display, its certainty and whether it is confirmed or an estimate, the next track's format and the device's. `ratecue_get_app_info` gives the version, a newer release the app has found, Launch at Login and Accessibility access. `ratecue_get_settings` now has every on/off option and the Switch Ahead lead. With control allowed, `ratecue_set_preference` also sets **Match Bit Depth** and **Pause Music While the Device Switches**, and two tools are new: `ratecue_set_switch_ahead` and `ratecue_set_launch_at_login`. Presentation Mode and the automatic update check stay with a person, because turning them on needs a confirmation.
+- `availableUpdateVersion` in `menu-status`: the newer release a check for updates found.
+- A test that fails when a menu item is added without a command for it.
+
+### Changed
+
+- The menu bar item now carries RateCue's mark, the bars and target ring from the app icon, in front of the format. When there is no format to show, it reads `RateCue` beside the mark where it read `— / —`: with **Monitor Apple Music** off, with Music closed, paused or stopped, and with both fields hidden. The item is dimmed while **Monitor Apple Music** is off. `— / —` now appears only while a track plays and RateCue has no format for it. `menuTitle` in `menu-status` reads `RateCue` in those states.
+- **Check Model Endpoint** and **Refresh Status** in Developer Mode now show what they found. Both used to refresh the rows of a menu that had already closed, so choosing them showed nothing. The check now ends with an alert: the endpoint is ready, did not answer, refused the key, or does not offer the model. Choosing the model already in use does the same.
+- Starting, stopping or restarting a StreamWatch service, and restarting or stopping the first-track capture, leave a line in the session log.
+- When Music's decoder and the label of the stream it selected disagree, RateCue shows the best information as an amber estimate. A report at a depth the bit-depth model does not weigh, such as 32-bit, or of a rendition that is not lossless, is now shown from the report: `≈44.1 kHz / 32-bit`, **Music's decoder report, unconfirmed** (`decoderReported` in `menu-status`). Before, the depth was left out and the menu read `≈44.1 kHz / —`. The decoder evidence line now says what the label says. Nothing that was amber turns green.
+- A track that is not a stream, such as an AAC file you uploaded or bought, now reads `≈44.1 kHz / lossy` in amber where it read `≈44.1 kHz / —`. Music logs no decoder report for such a track, so RateCue reads Music's description of the file once and shows a lossy codec as an estimate, **Music's track rate and file kind, unverified**. It ranks below every other kind of evidence, and the device is not switched on it. `menu-status` carries the description as `trackKind`, and `probe-format` prints it for any playing track.
+- RateCue now uses the network outside Developer Mode, for the update check and for nothing else, and only when you choose **Check for Updates…** or have turned the automatic check on. The specification's rule against shipping an updater command is replaced by one that allows a check and forbids downloading or installing.
+
 ## [0.3.0] - 2026-12-04
 
 The device now changes format before the next track starts, not after, when **Switch Ahead of Track Change** is on: at a natural track change, on a skip and on going back. All of it was measured on one interface, a Schiit Eitr 2, in one day's listening.
@@ -78,6 +103,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[Unreleased]: https://github.com/troylefevre65/RateCue/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.3.0
 [0.2.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.1
 [0.2.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.0
