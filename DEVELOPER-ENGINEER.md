@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.3.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.4.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -1036,7 +1036,7 @@ For reproducible local input, generate the kit in a **new** directory:
 
 ## Checking for updates
 
-RateCue can say whether a newer release is published. It cannot update itself: nothing is downloaded and nothing is installed. The code is [`UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift). It is not in 0.3.0.
+RateCue can say whether a newer release is published. It cannot update itself: nothing is downloaded and nothing is installed. The code is [`UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift). It is new in 0.4.0.
 
 **When it runs.** When the listener chooses **Check for Updates…**, when a script runs `check-for-updates`, and once a day while **Check for Updates Automatically** is on. That option is off by default, and the menu asks for confirmation before turning it on.
 
@@ -1104,7 +1104,7 @@ It exits 0 when GitHub answered, whether or not there is an update, and 1 with a
 
 ## Presentation Mode
 
-**Presentation Mode** keeps the display awake while Music is playing. With the display kept awake, macOS does not start the screen saver, and so the screen does not lock on its own. It is off by default, the menu asks before turning it on, and it is not in 0.3.0. The code is [`PresentationMode.swift`](Sources/DamonPlatform/PresentationMode.swift).
+**Presentation Mode** keeps the display awake while Music is playing. With the display kept awake, macOS does not start the screen saver, and so the screen does not lock on its own. It is off by default, the menu asks before turning it on, and it is new in 0.4.0. The code is [`PresentationMode.swift`](Sources/DamonPlatform/PresentationMode.swift).
 
 **What it holds.** One power assertion, taken with `ProcessInfo.beginActivity(options: .idleDisplaySleepDisabled)`. `pmset -g assertions` lists it as:
 
@@ -1134,7 +1134,7 @@ So when an album ends, or Music is paused for more than a minute, the display fo
 
 ## Other rate switchers
 
-Two apps that each set the device's sample rate to follow Music will undo each other's work. RateCue looks for one it knows of and says so. It does nothing else about it: it does not quit, pause or change the other app, and its own switching carries on as set. The code is [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift). It is not in 0.3.0.
+Two apps that each set the device's sample rate to follow Music will undo each other's work. RateCue looks for one it knows of and says so. It does nothing else about it: it does not quit, pause or change the other app, and its own switching carries on as set. The code is [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift). It is new in 0.4.0.
 
 **What is looked for.** The list holds one app:
 
@@ -1159,7 +1159,7 @@ Both were read from LosslessSwitcher 3.0 as installed. The executable name is th
 
 ## Processor and memory use
 
-**Advanced Diagnostics** has two lines for what RateCue itself costs the Mac. They are not in 0.3.0. The code is [`ResourceUse.swift`](Sources/DamonPlatform/ResourceUse.swift).
+**Advanced Diagnostics** has two lines for what RateCue itself costs the Mac. They are new in 0.4.0. The code is [`ResourceUse.swift`](Sources/DamonPlatform/ResourceUse.swift).
 
 ```
 Processor: 2.9% of one core over the last minute (app 2.7%, helpers 0.2%); 3.1% since launch
