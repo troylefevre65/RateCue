@@ -1745,6 +1745,8 @@ bundle without replacing an existing app.
 
 **Packaging a release.** `sh Packaging/package-release.sh` builds the bundle, then writes a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/`. That is how the release download is made. It is not notarized.
 
+**First launch of the download on a second Mac.** On Dec 5, 2026 the 0.4.1 archive was downloaded on a MacBook Air, in a standard account, one that is not an administrator. These documents record no earlier launch of the download on a Mac other than the development Mac. RateCue could not be opened for the first time from that account. After a switch to an administrator account on the same Mac, it was opened there, and from then on it opened from the standard account too. The [installation guide](INSTALL.md#if-something-goes-wrong) now tells a reader with a standard account to open RateCue from an administrator account first. Not recorded: the MacBook Air's processor and version of macOS, what macOS showed in the standard account, whether it offered **Open Anyway** there or asked for an administrator's name and password, and whether removing the download flag with `xattr` would have worked from the standard account. Nothing was measured on that Mac.
+
 **Continuous integration.** The [macOS workflow](.github/workflows/check.yml) runs `sh Scripts/check.sh` on a `macos-15` runner for every push and pull request.
 
 ### Tests
