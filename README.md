@@ -21,7 +21,7 @@ RateCue is a macOS menu bar app and command-line toolkit for Apple Music listene
 
 ### Get the preview
 
-1. Download `RateCue-0.3.0.zip` from the [0.3.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.3.0) and unzip it. It runs on Apple silicon and Intel Macs.
+1. Download `RateCue-0.4.0.zip` from the [0.4.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.4.0) and unzip it. It runs on Apple silicon and Intel Macs.
 2. Move **RateCue** to your Applications folder and open it.
 3. macOS will refuse the first launch, because this preview is not notarized by Apple. Open **System Settings → Privacy & Security**, scroll to the message about RateCue, and click **Open Anyway**. This is needed once.
 4. Start Music, click RateCue in the menu bar, and turn on **Monitor Apple Music**. Allow the Automation prompt.
