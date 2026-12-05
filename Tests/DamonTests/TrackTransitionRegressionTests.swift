@@ -491,15 +491,16 @@ struct TrackTransitionRegressionTests {
             let taken = tracker.ingest(event)
             let now = event.at.timeIntervalSinceReferenceDate
             if event.kind == .skipRequested || event.kind == .backRequested {
-                // The second of Music's two records of one command is set aside.
-                guard let origin = commands.origin(of: event) else { continue }
-                if event.kind == .skipRequested {
-                    writes.append(CommandWrite(
-                        at: event.at, command: .skipRequested, upcoming: tracker.upcoming(now: event.at),
-                        new: false, origin: origin
-                    ))
-                } else {
-                    stepBackOrigin = origin
+                // The second of Music's two records of one command starts nothing.
+                if let origin = commands.origin(of: event) {
+                    if event.kind == .skipRequested {
+                        writes.append(CommandWrite(
+                            at: event.at, command: .skipRequested, upcoming: tracker.upcoming(now: event.at),
+                            new: false, origin: origin
+                        ))
+                    } else {
+                        stepBackOrigin = origin
+                    }
                 }
             }
             if stepBack.note(event, taken: taken, age: 0.002, now: now) != nil {
@@ -855,6 +856,100 @@ struct TrackTransitionRegressionTests {
         // taken, as before: right when Music logs the new item second, wrong when it logs it first.
         let unknown = try Self.tracker(Array(lines.suffix(8)))
         #expect(unknown.upcoming(now: Self.date("15:08:57.793"))?.lifecycle == "<0x74d5fac000|I/PTE.01>")
+    }
+
+    // Two steps back from the Remote app 0.6 s apart, with the build that took the right queued item.
+    // The item the first led to started after the second command. RateCue as it then was took that
+    // start for the second command carried out, and changed the device 338 ms into the 24-bit track.
+    private static let twoStepsBackInASecond: [Line] = [
+        .start("15:23:41.705", "0x74d0030000|I/SQB.01"),
+        .render("15:23:41.705", "0x74d0030000|I/SQB.01"),
+        .report("15:23:41.744", "0x74d0030000|I/SQB.01", rate: 44_100, depth: 16),
+        .queued("15:23:42.271", "0x74d4e6c000|I/YBT.01", variant: "audio-alac-stereo-44100-16"),
+        .player("15:23:45.372", "setPosition 0.00"),
+        .start("15:23:45.622", "0x74d0030000|I/SQB.01"),
+        .render("15:23:45.622", "0x74d0030000|I/SQB.01"),
+        .report("15:23:45.657", "0x74d0030000|I/SQB.01", rate: 44_100, depth: 16),
+        .player("15:23:47.341", "skipPrevious"),
+        .queued("15:23:47.684", "0x74d5fadc00|I/DNB.01", variant: "audio-alac-stereo-44100-16"),
+        .player("15:23:47.965", "skipPrevious"),
+        .start("15:23:48.073", "0x74d5fadc00|I/DNB.01"),
+        .render("15:23:48.073", "0x74d5fadc00|I/DNB.01"),
+        .report("15:23:48.118", "0x74d5fadc00|I/DNB.01", rate: 44_100, depth: 16),
+        .queued("15:23:48.540", "0x74d4e6dc00|I/FVH.01", variant: "audio-alac-stereo-44100-24"),
+        .start("15:23:48.838", "0x74d4e6dc00|I/FVH.01", variant: "audio-alac-stereo-44100-24"),
+        .render("15:23:48.838", "0x74d4e6dc00|I/FVH.01"),
+        .report("15:23:48.873", "0x74d4e6dc00|I/FVH.01", rate: 44_100, depth: 24),
+        .queued("15:23:48.897", "0x74d0062a00|I/DNB.02", variant: "audio-alac-stereo-44100-16")
+    ]
+
+    @Test func secondOfTwoQuickStepsBackIsFollowedThroughTheStartOfTheFirstsItem() throws {
+        let writes = try Self.commandWrites(Self.twoStepsBackInASecond)
+        try #require(writes.count == 2)
+        // The first step back leads to a track in the format the device has.
+        #expect(writes[0].at == Self.date("15:23:47.684"))
+        #expect(writes[0].upcoming?.lifecycle == "<0x74d5fadc00|I/DNB.01>")
+        // The second leads one track further back, to a 24-bit one. Music selects it 575 ms after the
+        // command and starts it 298 ms after that.
+        #expect(writes[1].at == Self.date("15:23:48.540"))
+        #expect(writes[1].command == .backRequested)
+        #expect(writes[1].origin == .elsewhere)
+        #expect(writes[1].new)
+        #expect(writes[1].upcoming?.stage == .queued)
+        #expect(writes[1].upcoming?.lifecycle == "<0x74d4e6dc00|I/FVH.01>")
+        #expect(writes[1].upcoming?.rate == 44_100)
+        #expect(writes[1].upcoming?.depth == 24)
+        let tracker = try Self.tracker(Self.twoStepsBackInASecond)
+        #expect(tracker.firstReport(of: "<0x74d4e6dc00|I/FVH.01>")?.depth == 24)
+    }
+
+    @Test func stepBackThePlayerLoggedIsNotEndedByAnItemStarting() {
+        var watch = StepBackWatch()
+        func note(
+            _ kind: MusicDecoderEvent.Kind, player: Bool = false, taken: Bool = true, at now: TimeInterval
+        ) -> TimeInterval? {
+            let command = kind == .backRequested || kind == .skipRequested
+            return watch.note(
+                MusicDecoderEvent(
+                    kind: kind, lifecycle: command ? "" : "<0x1|I/NEW.01>", at: Self.date("15:23:48.000"),
+                    rate: 44_100, depth: 16, fromPlayer: player
+                ),
+                taken: taken, age: 0.002, now: now
+            )
+        }
+        // The window's record alone may be a restart: the item playing starts again, and that ends it.
+        _ = note(.backRequested, taken: false, at: 100)
+        _ = note(.reported, at: 100.3)
+        let afterRestart = note(.queued, at: 100.5)
+        #expect(afterRestart == nil)
+        // The player's record means Music goes to the item before. An item starting is the result of
+        // an earlier command, and the selection that follows is still this command's.
+        _ = note(.backRequested, player: true, taken: false, at: 200)
+        _ = note(.prebuffered, at: 200.1)
+        _ = note(.reported, at: 200.15)
+        let afterStart = note(.queued, at: 200.575)
+        #expect(abs((afterStart ?? 0) - 199.998) < 0.000_001)
+        // In the window, both records come: the player's confirms the window's and keeps its time.
+        _ = note(.backRequested, taken: false, at: 300)
+        _ = note(.backRequested, player: true, taken: false, at: 300.000_8)
+        _ = note(.reported, at: 300.1)
+        let confirmed = note(.queued, at: 300.4)
+        #expect(abs((confirmed ?? 0) - 299.998) < 0.000_001)
+        // It still ends after a second, at a skip, and at a selection that is not lossless.
+        _ = note(.backRequested, player: true, taken: false, at: 400)
+        let late = note(.queued, at: 401.5)
+        #expect(late == nil)
+        for cancelling in [MusicDecoderEvent.Kind.skipRequested, .queuedLossy] {
+            _ = note(.backRequested, player: true, taken: false, at: 500)
+            _ = note(cancelling, at: 500.2)
+            let cancelled = note(.queued, at: 500.4)
+            #expect(cancelled == nil)
+        }
+        // And a later command from the window is again one that an item starting ends.
+        _ = note(.backRequested, taken: false, at: 600)
+        _ = note(.reported, at: 600.3)
+        let windowAgain = note(.queued, at: 600.5)
+        #expect(windowAgain == nil)
     }
 
     @Test func twoRecordsOfOneCommandAreToldFromTwoCommands() {

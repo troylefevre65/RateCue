@@ -357,9 +357,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let taken = decoderTracker.ingest(event)
             if event.kind == .skipRequested || event.kind == .backRequested {
                 look = true
-                // Music logs a command made in its window twice. The second record says nothing new.
-                guard let origin = transportCommands.origin(of: event) else { continue }
-                if event.kind == .skipRequested { skip = (event.at, origin) } else { stepBackOrigin = origin }
+                // Music logs a command made in its window twice. The second record is the same command:
+                // it starts nothing, and for a step back it tells the watch where Music is going.
+                if let origin = transportCommands.origin(of: event) {
+                    if event.kind == .skipRequested { skip = (event.at, origin) } else { stepBackOrigin = origin }
+                }
             }
             let backAt = stepBack.note(
                 event, taken: taken, age: Date().timeIntervalSince(event.at),

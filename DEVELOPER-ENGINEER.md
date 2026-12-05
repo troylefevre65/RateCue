@@ -665,13 +665,19 @@ track had begun, as on a skip.
 
 So a step back record that arrives within 100 ms is remembered for one
 second. An item starting, or starting again, a skip, or a lossy selection
-cancels it. If the next record is the variant selection of an item Music has
-only just made, queued once and never buffered or played, and the tracker
-takes that item as next, its format is written at once, through the path a
-skip uses: no pause, and no question to Music. The same confirmation and
-correction follow. Going back in the last seconds of a track, when Music has
-already buffered the next one, is not covered: the tracker takes the buffered
-item as next, and the decoder report decides.
+cancels it. An item starting does not cancel it when Music's player logged
+the command, which it does only when Music goes to the item before: the item
+starting is then the result of an earlier command. That was found on Dec 5,
+2026, on two steps back made 0.6 s apart. The item the first led to started
+108 ms after the second command, the watch ended there, and the device
+changed 338 ms into the track the second led to. If the next record is the
+variant selection of an item Music has only just made, queued once and never
+buffered or played, and the tracker takes that item as next, its format is
+written at once, through the path a skip uses: no pause, and no question to
+Music. The same confirmation and correction follow. Going back in the last
+seconds of a track, when Music has already buffered the next one, is not
+covered: the tracker takes the buffered item as next, and the decoder report
+decides.
 
 This path ran twice on the Eitr 2 on Dec 4, 2026, once from 192 kHz / 24-bit
 to 44.1 kHz / 16-bit and once the other way. Music logged the selection 522
@@ -797,8 +803,23 @@ wrote the other item's format, 44.1 kHz / 24-bit, ahead of a 16-bit track,
 and corrected it 478 ms after the report. StreamWatch's rows from those
 moments show the format RateCue expected next, and it was the other item's
 each time. Both faults are corrected in the same build, and the records of
-that minute are replayed in the same test file. The corrected build has not
-yet been heard.
+that minute are replayed in the same test file.
+
+The corrected build ran from 15:22 on the same day. Of 39 skips and steps
+back from the Remote app, 16 led to a track of another format. All 12 such
+skips were prepared: the request came 9 to 29 ms after the command. Where
+only the bit depth changed, between 16 and 24 bits at 44.1 kHz, the item's
+decoder report came 567 to 681 ms after the command and the change was
+finished 67 to 86 ms before it. Where the rate changed, to and from 192 kHz,
+the report came 1,126 to 1,156 ms after the command and the change was
+finished 611 to 628 ms before it. Three of the four steps back were
+prepared, 68 to 477 ms ahead of the report. The fourth was the second of two
+steps back 0.6 s apart, described under **Switching on a step back**, and is
+corrected in turn. Four of the skips forward followed a step back, and each
+was prepared. In all four the item for the track left was the one Music
+logged second, the order the old rule handled too, so the corrected rule has
+not yet met, on a DAC, the order that failed. Nor has the correction for two
+quick steps back been heard.
 
 Not looked at: other ways of commanding Music from outside its window, such
 as the keyboard's media keys and Control Center. Nothing in these records
