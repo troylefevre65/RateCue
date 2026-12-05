@@ -50,7 +50,7 @@ RateCue is for listeners who want to know what they are hearing, and for develop
 | Green `44.1 kHz / lossy` | Confirmed in the same way, for a lossy stream. There is a rate and no source bit depth. |
 | Amber `≈96 kHz / 24-bit` | **Estimate.** A decoder report RateCue could not corroborate, usually because the track was already playing when RateCue started, or a snapshot of Music's Lossless panel. |
 | Amber `≈44.1 kHz / 32-bit` | **Estimate, because Music's own records disagree.** The decoder reports one format and the label of the stream Music selected says another. RateCue shows what the decoder reports, in amber, and **Copy Diagnostics** gives both. |
-| Amber `≈44.1 kHz / lossy` | **Estimate, for a track that is not a stream.** Music plays some tracks outside its streaming player, such as a file you uploaded, and logs no decoder report for them. When Music describes the file as AAC or MP3, RateCue shows that. |
+| Amber `≈44.1 kHz / lossy` | **Estimate, for a track that is not a stream.** Music plays some tracks outside its streaming player, such as a file you uploaded or bought, and logs no decoder report for them. When Music describes the file as AAC or MP3, RateCue shows that. |
 | Amber `≈96 kHz / —` | Only Music's reported sample rate is available. The bit depth is unknown and is not guessed. |
 | Neutral `— / —` | No current source format is available. |
 

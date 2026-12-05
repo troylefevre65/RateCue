@@ -4,8 +4,8 @@ import Foundation
 /// What Music's description of a track's file says about its codec.
 ///
 /// Music gives every track a kind, such as "AAC audio file". For a track it plays outside its streaming
-/// player (seen for a file the listener uploaded) Music logs no decoder report, and the kind is the one
-/// cue left about the format. When cues are few, the best information is shown as an estimate.
+/// player (seen for a file the listener uploaded and for one they bought) Music logs no decoder report,
+/// and the kind is the one cue left about the format. When cues are few, the best information is shown as an estimate.
 public enum TrackKind {
     /// True when the kind names a lossy codec, false when it names a lossless one, and nil when it says
     /// neither.

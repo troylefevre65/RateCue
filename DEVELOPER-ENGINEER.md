@@ -348,7 +348,7 @@ A worked example at 44.1 kHz, where the prior is 70% 16-bit. A 24-bit decoder re
 
 ### A track Music does not stream
 
-Not every track is a stream. Music played a file the listener had uploaded outside its streaming player, and logged none of the three records for it. RateCue is left with the track rate from Music's scripting interface. A matched or bought file may be played the same way; that was not checked.
+Not every track is a stream. Music played a file the listener had uploaded, and later one the listener had bought, outside its streaming player, and logged none of the three records for either. RateCue is left with the track rate from Music's scripting interface. A matched file may be played the same way; that was not checked.
 
 **Observed on Dec 5, 2026.** A track that began at 10:45:52 AM read `≈44.1 kHz / —`, **Music-reported rate, unverified**. Music gave it as class `shared track`, kind `AAC audio file`, cloud status `uploaded`, 256 kbps. In the log, the item before it stopped at 10:45:52 (`fpfs_StopPlayingItem`) and the item after it was created at 10:45:53 (`fpfs_CreatePlaybackItem`), and no item was logged for the track itself. Catalog streams come as `shared track` too, so the class does not tell the two apart. The kind does:
 
@@ -368,7 +368,9 @@ The rule is the one for disagreeing cues: **the best information is shown as an 
 
 **MIDI Setup Switcher** does not act on it. It acts on a decoder report or a fresh panel reading, and such a track has neither, so the device stays at the format of the track before.
 
-**What has been checked, and what has not.** The kinds in the table were read from Music on Dec 5, 2026, and `probe-format` from this build printed `Apple Music AAC audio file` for a catalog track that was playing. The classification, the display and its rank are tested ([`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift)). The `lossy` estimate has not yet been seen in the app for an uploaded track. A matched file and an MP3 were not in the library to read.
+**What has been checked, and what has not.** The kinds in the table were read from Music on Dec 5, 2026, and `probe-format` from this build printed `Apple Music AAC audio file` for a catalog track that was playing. The classification, the display and its rank are tested ([`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift)). A matched file and an MP3 were not in the library to read.
+
+**Seen in the app on Dec 5, 2026**, with the build of `fb8059d`, for a bought file. A track of kind `Purchased AAC audio file` was playing and read `≈44.1 kHz / —`. Music's log had no item for it: the item before it stopped at 11:00:49.6 AM, and the next item, created at 11:00:50.9, began to play at 11:05:20.6. RateCue was started at 11:04:22 with that track playing. At 11:04:54, when its search of the log had ended without a report, it read the kind, logged `Track kind: Purchased AAC audio file; shown as lossy, an estimate from Music's description of the file`, and showed `≈44.1 kHz / lossy`, `trackKind` in `menu-status`. The next track, a catalog stream, was confirmed at `44.1 kHz / 16-bit` at 11:05:35. Not yet seen: an uploaded file with this build, and how soon the kind is read for a track that begins while RateCue is running.
 
 ### Known behavior: estimates after RateCue starts
 
