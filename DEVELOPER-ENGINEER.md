@@ -281,14 +281,16 @@ or switching path.
 
 ### The parser
 
-The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/DamonPlatform/DecoderLifecycle.swift), version 5. The stream is started with this predicate and nothing wider:
+The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/DamonPlatform/DecoderLifecycle.swift), version 6. The stream is started with this predicate and nothing wider:
 
 ```
 process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
     OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog"
     OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart"
     OR eventMessage == "play> cmd> skipNext command"
-    OR eventMessage == "play> cmd> goBack command")
+    OR eventMessage == "play> cmd> goBack command"
+    OR eventMessage == "play> mpc> cmd> skipNext"
+    OR eventMessage == "play> mpc> cmd> skipPrevious")
 ```
 
 | Record | Recognized by | What is extracted |
@@ -297,8 +299,8 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
 | Buffering start | `fpfs_StartTrackPlaying` together with `playback switches` | The lifecycle tag `<0x…\|I/XXX.NN>` and the same `AudioGroup` variant. |
 | Ordered rendering | `fpfs_StartTrackPlaying` together with `ordered rendering for track`, and without `playback switches` | The lifecycle tag only. It names no variant. |
 | Decoder report | `fpfs_ReportAudioPlaybackThroughFigLog` | The lifecycle tag, and `[SampleRate N] [BitDepth N]`. |
-| Skip command | The whole message `play> cmd> skipNext command` | Only its time. It names no item and carries no track metadata. |
-| Step back command | The whole message `play> cmd> goBack command` | Only its time, likewise. |
+| Skip command | The whole message `play> cmd> skipNext command`, which Music's window logs, or `play> mpc> cmd> skipNext`, which its player logs | Only its time, and which of the two records it is. It names no item and carries no track metadata. |
+| Step back command | The whole message `play> cmd> goBack command`, from the window, or `play> mpc> cmd> skipPrevious`, from the player when Music goes to the item before | Only its time and which record it is, likewise. |
 
 - **The lifecycle tag** identifies one play of one queue item in this run of Music. It is not a track identifier, which is why a record has to be tied to a track by time.
 - **Bounds.** A rate outside 8,000–768,000 Hz is rejected. The lossless depths are 16, 20, 24 and 32. A report with any other depth, in practice zero, is a lossy rendition: the rate stands and the depth is unknown. A video item has no audio group, and a lossless group the parser does not recognize is unknown, not lossy.
@@ -306,7 +308,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
 - **Why this selection record.** A neighbouring "highest eligible alternate" record carries the same information for most items, but Music logs its variant as a private field. The one RateCue reads is logged as public.
 - **The corroborating variant** is the last one chosen no later than a quarter of a second after the current format began rendering: the buffering record when there is one, and the queueing record otherwise. A buffering start that named no variant carries the variant chosen before it, so it corroborates no more than the queueing record did.
 - **Restarts.** If the stream child exits it is restarted after 2 seconds, doubling to 32. A stream that ran for more than 30 seconds starts again from 2.
-- **Commands the stream does not carry.** Music logs the two command records for a command made in its own window. A skip or a step back made from the iTunes Remote app on iOS is logged only as a record from Music's player, `play> mpc> cmd> skipNext` or `play> mpc> cmd> skipPrevious`, which the predicate does not match. RateCue learns of such a track change from the item's own records. [MIDI Setup Switcher](#midi-setup-switcher) has what was measured, under **Commands from the iTunes Remote app**.
+- **Two records of one command.** Music's window logs a command made in it, and Music's player logs the same command within a millisecond. A command that reaches Music from outside its window, such as a skip made in the iTunes Remote app on iOS, is logged by the player alone. The parser reads both records, and `TransportCommandWatch` in [`MIDISetupSwitcher.swift`](Sources/DamonPlatform/MIDISetupSwitcher.swift) takes two records of one kind, one from each, no more than 20 ms apart, as one command. The player's record of a step back that restarts the item playing, `play> mpc> cmd> setPosition`, is not read: nothing changes format. Version 5 of the parser, in 0.4.0 and before, read the window's records only. [MIDI Setup Switcher](#midi-setup-switcher) has what that cost and what was measured, under **Commands from outside Music's window**.
 
 To rely on a new record, add it to the [specification](SPECIFICATION.md#5-privacy-and-clean-room-boundaries) first, with a captured example in a test, as [CONTRIBUTING](CONTRIBUTING.md#evidence-and-reporting) asks.
 
@@ -667,10 +669,12 @@ gone back to was played earlier in the session. Until its new item reports,
 the only decoder evidence recorded for it is its earlier item's, whose
 deadline is long past, and the switcher declines it, as it should.
 
-**Commands from the iTunes Remote app.** Not covered. On Dec 5, 2026 the
-listener skipped forward and back from the iTunes Remote app on iOS, with
-**Switch Ahead of Track Change** on, and reported that playback stuttered
-where the sample rate changed. The records show why. Music logs a command
+**Commands from outside Music's window.** Part of the same option, in builds
+after 0.4.0. Through 0.4.0 they were not covered, and it was heard. On Dec 5,
+2026 the listener skipped forward and back from the iTunes Remote app on iOS,
+with **Switch Ahead of Track Change** on, and reported that playback
+stuttered where the sample rate changed. The records show why. Music logs a
+command
 made in its own window twice: the record RateCue reads, `play> cmd> skipNext
 command` or `play> cmd> goBack command`, and within a millisecond a record
 from its player. For a skip that is `play> mpc> cmd> skipNext`. For a step
@@ -681,9 +685,9 @@ and 14:27 local time that day, which is what the log still held, 39 of them
 right after a record of Music's transport buttons. For a command from the
 Remote app Music logged the player's record alone, 11 times in the minute
 from 14:19:27: `skipNext` five times, `skipPrevious` four times and
-`setPosition` twice. RateCue's log stream asks for the window's record only,
-so it saw none of them, and each track was followed from its decoder report,
-after it had begun.
+`setPosition` twice. RateCue's log stream then asked for the window's record
+only, so it saw none of them, and each track was followed from its decoder
+report, after it had begun.
 
 Six of those commands led to a track of another format on the Eitr 2, three
 from 44.1 kHz / 16-bit to 96 kHz / 24-bit and three back. In the table, the
@@ -724,9 +728,33 @@ from the Remote app, the buffering record of the item skipped to followed
 changed the format, Music logged the variant it selected for the item 346 to
 413 ms after `play> mpc> cmd> skipPrevious`, and the item's buffering record
 646 to 793 ms after it. These agree with the figures the window's commands
-gave on Dec 4. RateCue does not read the player's record. Like any new
-record, it would go into the specification first, with a captured example in
-a test.
+gave on Dec 4.
+
+So RateCue now reads the player's two records as well: `play> mpc> cmd>
+skipNext` as a skip, and `play> mpc> cmd> skipPrevious` as a step back to the
+item before. Each goes through the path the window's record uses, with the
+same limits and the same confirmation. A command made in the window is acted
+on at the window's record, as before, and the player's record of it is set
+aside as the same command. A command that only the player logged is marked
+as one. The status line reads "… ms after Music logged the skip from outside
+its window…", the timing line reads "on a skip from outside Music's window",
+and `predictedSwitch` carries `commandOrigin`: `window` or `elsewhere`. That
+is as far as detection goes. A search of that minute's log, Music's and
+other processes', found nothing that names the sender: the records around a
+command from the Remote app are of the same kinds as those around one made
+in the window, less the window's own. So RateCue cannot tell the iTunes
+Remote app from another remote control, and does not need to.
+
+The records of that minute are replayed in
+[`TrackTransitionRegressionTests.swift`](Tests/DamonTests/TrackTransitionRegressionTests.swift),
+under "Captured 2026-12-05". Each of the eight commands from the Remote app
+that led to another item comes to a decision to write the format of the item
+that then played, 192 ms or more before that item began to buffer on a skip
+and 300 ms or more before it on a step back. The skip made in the window
+after them comes to one decision, not two. The replay stops at the decision.
+The write itself has not yet run against the DAC for such a command: none
+has been made from the Remote app with a build that reads the player's
+record.
 
 Not looked at: other ways of commanding Music from outside its window, such
 as the keyboard's media keys and Control Center. Nothing in these records
@@ -784,9 +812,11 @@ playback sample the boundary was predicted from, and, in milliseconds after
 the decision to write, the predicted boundary, the start and the return of the
 write, the first readback that showed the new format, and the next track's
 decoder report, and with the pause option when Music paused and resumed. A
-write that started after the decoder report landed inside the next track. The
-same figures go to the session log as "predicted switch timing" and to **Copy
-Diagnostics** as "Last predicted switch".
+write that started after the decoder report landed inside the next track. A
+write made on a skip or a step back also holds when Music logged the command
+and `commandOrigin`: `window` when Music's window logged it, `elsewhere` when
+only its player did. The same figures go to the session log as "predicted
+switch timing" and to **Copy Diagnostics** as "Last predicted switch".
 
 Five predicted writes were recorded on the Eitr 2 on Dec 4, 2026, with a
 150 ms lead, before the change of scheduling described below. Each changed
@@ -887,7 +917,7 @@ Not settled by that session:
 - Choosing another track by hand, a skip made before Music has queued anything after the current track, and going back in the last seconds of a track are still followed by the decoder report, after the track begins.
 - No run has been made at a natural track change with **Switch Ahead of Track Change** on and the pause off since the change of scheduling.
 
-Found since, on Dec 5, 2026: a skip or a step back made from the iTunes Remote app is also followed by the decoder report, after the track begins, and playback stutters where the format changes. **Commands from the iTunes Remote app** above has the records.
+Found since, on Dec 5, 2026: through 0.4.0 a skip or a step back made from the iTunes Remote app was also followed by the decoder report, after the track began, and playback stuttered where the format changed. Builds after 0.4.0 read the record Music's player logs for such a command. **Commands from outside Music's window** above has the records.
 
 This module does not qualify catalog source format.
 
@@ -904,6 +934,7 @@ In code ([`MIDISetupSwitcher.swift`](Sources/DamonPlatform/MIDISetupSwitcher.swi
 | Longest lead before the predicted boundary | 1 s |
 | Grace after the predicted boundary | 0.25 s |
 | Oldest skip record a write is made on | 0.1 s |
+| Furthest apart the window's and the player's record of one command may be | 20 ms |
 | Oldest playback sample a skip is acted on | 2 s |
 | Expected start of the track skipped to, after the skip record | 0.2 s |
 | Latest variant selection taken as the result of a step back, after the command | 1 s |

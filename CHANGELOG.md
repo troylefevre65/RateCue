@@ -2,6 +2,13 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Changed
+
+- **Switch Ahead of Track Change** now also acts on a skip or a step back that reaches Music from outside its window, such as one made in the iTunes Remote app on iOS. Music's window logs only the commands made in it, and that was the record RateCue read. Music's player logs every one, and RateCue now reads that record as well. In 0.4.0 the device changed half a second or more into a track skipped to from the Remote app, which was heard as a stutter where the format changed. A command made in the window is logged twice and still counts once. Checked by replaying the log of the session in which the stutter was heard; not yet run on a DAC.
+- The session log and `predictedSwitch` in `menu-status` say when a command came from outside Music's window: `commandOrigin` is `window` or `elsewhere`. Music's log names no sender, so RateCue cannot say which remote control it was.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added

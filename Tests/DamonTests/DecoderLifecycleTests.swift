@@ -104,15 +104,23 @@ struct DecoderLifecycleTests {
         let skip = MusicDecoderEventParser.event(message: "play> cmd> skipNext command", at: Self.base)
         #expect(skip == MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.base))
         #expect(MusicDecoderEventParser.skipCommand == "play> cmd> skipNext command")
-        // Only the whole record counts: its neighbour, other commands and text that merely contains it do not.
+        // Music's player logs the same command a moment later, and alone when the command came from
+        // outside Music's window. Verbatim, macOS 27.2, 2026-12-05, from the iTunes Remote app on iOS.
+        let player = MusicDecoderEventParser.event(message: "play> mpc> cmd> skipNext", at: Self.base)
+        #expect(player == MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.base, fromPlayer: true))
+        #expect(player != skip)
+        #expect(MusicDecoderEventParser.playerSkipCommand == "play> mpc> cmd> skipNext")
+        // Only the whole record counts: other commands and text that merely contains it do not.
         for message in [
-            "play> mpc> cmd> skipNext", "play> cmd> setPosition command", "play> cmd> pause command (ae_Pause)",
+            "play> mpc> cmd> skipNext command", "play> mpc> cmd> setPosition 0.00", "play> mpc> cmd> stop",
+            "play> cmd> setPosition command", "play> cmd> pause command (ae_Pause)",
             "play> cmd> skipNext command for something", " play> cmd> skipNext command", "skipNext"
         ] {
             #expect(MusicDecoderEventParser.event(message: message, at: Self.base) == nil)
         }
-        // The stream asks for exactly that record, and delivers it like any other.
+        // The stream asks for exactly those records, and delivers them like any other.
         #expect(MusicDecoderEventParser.predicate.contains(#"eventMessage == "play> cmd> skipNext command""#))
+        #expect(MusicDecoderEventParser.predicate.contains(#"eventMessage == "play> mpc> cmd> skipNext""#))
         let line = try JSONSerialization.data(withJSONObject: [
             "timestamp": "2026-12-04 10:46:20.367000-0700", "eventMessage": "play> cmd> skipNext command"
         ])
@@ -145,7 +153,13 @@ struct DecoderLifecycleTests {
         let back = MusicDecoderEventParser.event(message: "play> cmd> goBack command", at: Self.base)
         #expect(back == MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: Self.base))
         #expect(MusicDecoderEventParser.predicate.contains(#"eventMessage == "play> cmd> goBack command""#))
-        for message in ["play> cmd> goBack command ", "play> mpc> cmd> goBack", "goBack"] {
+        // The player's record of a step back that goes to the item before. Verbatim, 2026-12-05.
+        let player = MusicDecoderEventParser.event(message: "play> mpc> cmd> skipPrevious", at: Self.base)
+        #expect(player == MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: Self.base, fromPlayer: true))
+        #expect(MusicDecoderEventParser.predicate.contains(#"eventMessage == "play> mpc> cmd> skipPrevious""#))
+        for message in [
+            "play> cmd> goBack command ", "play> mpc> cmd> goBack", "play> mpc> cmd> skipPrevious ", "goBack"
+        ] {
             #expect(MusicDecoderEventParser.event(message: message, at: Self.base) == nil)
         }
 

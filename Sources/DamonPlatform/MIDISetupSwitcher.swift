@@ -182,6 +182,43 @@ public enum SkipSwitch {
     }
 }
 
+/// Tells the two records Music logs for one transport command from two commands, and says where the
+/// command came from.
+///
+/// A skip or a step back made in Music's window is logged by the window and, within a millisecond, by
+/// Music's player. One that reaches Music from elsewhere is logged by the player alone: the iTunes Remote
+/// app on iOS, on December 5, 2026. The log names no sender, so "elsewhere" is all that is known.
+public struct TransportCommandWatch: Sendable {
+    public enum Origin: String, Sendable {
+        /// Music's window logged the command.
+        case window
+        /// Only Music's player logged it: the command came from outside Music's window.
+        case elsewhere
+    }
+
+    /// How far apart the two records of one command may be. Music logged them 0.01 to 0.8 ms apart over
+    /// 41 commands on December 5, 2026, and nobody gives two commands this close together.
+    public static let pairWindow: TimeInterval = 0.02
+
+    private var last: (kind: MusicDecoderEvent.Kind, fromPlayer: Bool, at: Date)?
+
+    public init() {}
+
+    /// Takes one record, in the order Music logged them. Returns where the command came from when the
+    /// record is the first of a command, and nil when it is the other record of a command already
+    /// returned, or no command at all.
+    public mutating func origin(of event: MusicDecoderEvent) -> Origin? {
+        guard event.kind == .skipRequested || event.kind == .backRequested else { return nil }
+        if let last, last.kind == event.kind, last.fromPlayer != event.fromPlayer,
+           abs(event.at.timeIntervalSince(last.at)) <= Self.pairWindow {
+            self.last = nil
+            return nil
+        }
+        last = (event.kind, event.fromPlayer, event.at)
+        return event.fromPlayer ? .elsewhere : .window
+    }
+}
+
 /// Follows a step back through Music's log to the item it leads to.
 ///
 /// Music logs the command, then either starts the item playing again or makes a new item for the track

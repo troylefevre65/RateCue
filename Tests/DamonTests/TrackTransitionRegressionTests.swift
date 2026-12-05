@@ -19,8 +19,11 @@ struct TrackTransitionRegressionTests {
         case report(String, String, rate: Int, depth: Int)
         case render(String, String)
         case queued(String, String, variant: String)
-        /// One of Music's transport commands: `skipNext` or `goBack`.
+        /// One of Music's transport commands, as its window logs it: `skipNext` or `goBack`.
         case command(String, String)
+        /// One of Music's transport commands, as its player logs it: `skipNext`, `skipPrevious` or
+        /// `setPosition`.
+        case player(String, String)
     }
 
     private static func date(_ time: String) -> Date {
@@ -57,6 +60,8 @@ struct TrackTransitionRegressionTests {
                 ]
             case let .command(time, name):
                 ["timestamp": "2026-11-25 \(time)-0700", "eventMessage": "play> cmd> \(name) command"]
+            case let .player(time, name):
+                ["timestamp": "2026-11-25 \(time)-0700", "eventMessage": "play> mpc> cmd> \(name)"]
             case let .queued(time, token, variant):
                 [
                     "timestamp": "2026-11-25 \(time)-0700",
@@ -472,25 +477,35 @@ struct TrackTransitionRegressionTests {
         let command: MusicDecoderEvent.Kind
         let upcoming: DecoderLifecycleTracker.Upcoming?
         let new: Bool
+        var origin = TransportCommandWatch.Origin.window
     }
 
     /// Replays records in order, as the app takes them from the stream.
     private static func commandWrites(_ lines: [Line]) throws -> [CommandWrite] {
         var tracker = DecoderLifecycleTracker()
         var stepBack = StepBackWatch()
+        var commands = TransportCommandWatch()
+        var stepBackOrigin = TransportCommandWatch.Origin.window
         var writes: [CommandWrite] = []
         for event in try events(lines) {
             let taken = tracker.ingest(event)
             let now = event.at.timeIntervalSinceReferenceDate
-            if event.kind == .skipRequested {
-                writes.append(CommandWrite(
-                    at: event.at, command: .skipRequested, upcoming: tracker.upcoming(now: event.at), new: false
-                ))
+            if event.kind == .skipRequested || event.kind == .backRequested {
+                // The second of Music's two records of one command is set aside.
+                guard let origin = commands.origin(of: event) else { continue }
+                if event.kind == .skipRequested {
+                    writes.append(CommandWrite(
+                        at: event.at, command: .skipRequested, upcoming: tracker.upcoming(now: event.at),
+                        new: false, origin: origin
+                    ))
+                } else {
+                    stepBackOrigin = origin
+                }
             }
             if stepBack.note(event, taken: taken, age: 0.002, now: now) != nil {
                 writes.append(CommandWrite(
                     at: event.at, command: .backRequested, upcoming: tracker.upcoming(now: event.at),
-                    new: tracker.isNewlyQueued(event.lifecycle)
+                    new: tracker.isNewlyQueued(event.lifecycle), origin: stepBackOrigin
                 ))
             }
         }
@@ -609,6 +624,163 @@ struct TrackTransitionRegressionTests {
         let early = try Self.tracker(Array(Self.skipAfterStepBack.prefix(7)))
         #expect(early.upcoming(now: Self.date("12:01:58.500")) == nil)
         #expect(early.upcoming(now: Self.date("12:02:01.000"))?.lifecycle == "<0x7b40000200|I/GCH.01>")
+    }
+
+    // MARK: - Captured 2026-12-05 on macOS 27.2: commands from the iTunes Remote app on iOS
+
+    // Skips and steps back made from the iTunes Remote app, between tracks at 44.1 kHz / 16-bit and
+    // 96 kHz / 24-bit, and then one skip made in Music's window. Music's player logs every one of them.
+    // Its window logs only the last. RateCue as it then was read the window's record alone, and the
+    // device changed half a second or more into each of the six tracks of another format.
+    private static let remoteCommands: [Line] = [
+        .start("14:19:27.678", "0x74d6324e00|I/ETG.01"),
+        .render("14:19:27.678", "0x74d6324e00|I/ETG.01"),
+        .report("14:19:27.715", "0x74d6324e00|I/ETG.01", rate: 44_100, depth: 16),
+        .queued("14:19:28.330", "0x74d0089c00|I/GUW.01", variant: "audio-alac-stereo-96000-24"),
+        .player("14:19:39.791", "skipNext"),
+        .start("14:19:39.983", "0x74d0089c00|I/GUW.01", variant: "audio-alac-stereo-96000-24"),
+        .render("14:19:39.983", "0x74d0089c00|I/GUW.01"),
+        .report("14:19:40.021", "0x74d0089c00|I/GUW.01", rate: 96_000, depth: 24),
+        .queued("14:19:40.562", "0x74cefcdc00|I/TYO.01", variant: "audio-alac-stereo-44100-16"),
+        // A step back that restarted the track playing. The player logs it as a change of position.
+        .player("14:19:43.889", "setPosition 0.00"),
+        .start("14:19:44.140", "0x74d0089c00|I/GUW.01", variant: "audio-alac-stereo-96000-24"),
+        .render("14:19:44.140", "0x74d0089c00|I/GUW.01"),
+        .report("14:19:44.178", "0x74d0089c00|I/GUW.01", rate: 96_000, depth: 24),
+        .player("14:19:45.288", "skipPrevious"),
+        .queued("14:19:45.648", "0x74d5fac000|I/VSY.01", variant: "audio-alac-stereo-44100-16"),
+        .start("14:19:46.025", "0x74d5fac000|I/VSY.01"),
+        .render("14:19:46.025", "0x74d5fac000|I/VSY.01"),
+        .report("14:19:46.061", "0x74d5fac000|I/VSY.01", rate: 44_100, depth: 16),
+        .queued("14:19:46.085", "0x74cefcdc00|I/TYO.01", variant: "audio-alac-stereo-44100-16"),
+        .queued("14:19:46.096", "0x74ce6d8e00|I/GUW.02", variant: "audio-alac-stereo-96000-24"),
+        .player("14:19:58.358", "skipNext"),
+        .render("14:19:58.606", "0x74ce6d8e00|I/GUW.02"),
+        .report("14:19:58.647", "0x74ce6d8e00|I/GUW.02", rate: 96_000, depth: 24),
+        .player("14:20:05.657", "skipNext"),
+        .render("14:20:05.867", "0x74cefcdc00|I/TYO.01"),
+        .report("14:20:05.900", "0x74cefcdc00|I/TYO.01", rate: 44_100, depth: 16),
+        .queued("14:20:06.349", "0x74d1bb5c00|I/HLZ.01", variant: "audio-alac-stereo-44100-16"),
+        .player("14:20:10.628", "skipNext"),
+        .render("14:20:10.835", "0x74d1bb5c00|I/HLZ.01"),
+        .report("14:20:10.875", "0x74d1bb5c00|I/HLZ.01", rate: 44_100, depth: 16),
+        .queued("14:20:11.779", "0x74cefcdc00|I/LVL.01", variant: "audio-alac-stereo-96000-24"),
+        .player("14:20:17.440", "setPosition 0.00"),
+        .render("14:20:17.812", "0x74d1bb5c00|I/HLZ.01"),
+        .report("14:20:17.853", "0x74d1bb5c00|I/HLZ.01", rate: 44_100, depth: 16),
+        .player("14:20:19.545", "skipPrevious"),
+        .queued("14:20:19.898", "0x74d5faea00|I/FZJ.01", variant: "audio-alac-stereo-44100-16"),
+        .start("14:20:20.310", "0x74d5faea00|I/FZJ.01"),
+        .render("14:20:20.310", "0x74d5faea00|I/FZJ.01"),
+        .report("14:20:20.350", "0x74d5faea00|I/FZJ.01", rate: 44_100, depth: 16),
+        .queued("14:20:20.380", "0x74cefcdc00|I/LVL.01", variant: "audio-alac-stereo-96000-24"),
+        .queued("14:20:20.387", "0x74d1bb4000|I/HLZ.02", variant: "audio-alac-stereo-44100-16"),
+        .player("14:20:22.704", "skipPrevious"),
+        .queued("14:20:23.117", "0x74d6324e00|I/NOB.01", variant: "audio-alac-stereo-96000-24"),
+        .start("14:20:23.497", "0x74d6324e00|I/NOB.01", variant: "audio-alac-stereo-96000-24"),
+        .render("14:20:23.497", "0x74d6324e00|I/NOB.01"),
+        .report("14:20:23.542", "0x74d6324e00|I/NOB.01", rate: 96_000, depth: 24),
+        .queued("14:20:23.570", "0x74d1bb4000|I/HLZ.02", variant: "audio-alac-stereo-44100-16"),
+        .queued("14:20:23.581", "0x74d0089c00|I/FZJ.02", variant: "audio-alac-stereo-44100-16"),
+        .player("14:20:26.151", "skipPrevious"),
+        .queued("14:20:26.497", "0x74d4e6c000|I/ISD.01", variant: "audio-alac-stereo-44100-16"),
+        .start("14:20:26.797", "0x74d4e6c000|I/ISD.01"),
+        .render("14:20:26.797", "0x74d4e6c000|I/ISD.01"),
+        .report("14:20:26.832", "0x74d4e6c000|I/ISD.01", rate: 44_100, depth: 16),
+        .queued("14:20:26.852", "0x74d0089c00|I/FZJ.02", variant: "audio-alac-stereo-44100-16"),
+        .queued("14:20:26.863", "0x74cefcdc00|I/NOB.02", variant: "audio-alac-stereo-96000-24"),
+        // In Music's window: the window's record, and the player's in the same millisecond.
+        .command("14:20:43.810", "skipNext"),
+        .player("14:20:43.810", "skipNext"),
+        .render("14:20:44.020", "0x74cefcdc00|I/NOB.02"),
+        .report("14:20:44.932", "0x74cefcdc00|I/NOB.02", rate: 96_000, depth: 24)
+    ]
+
+    @Test func commandsFromOutsideMusicsWindowAreWrittenAheadLikeThoseMadeInIt() throws {
+        let writes = try Self.commandWrites(Self.remoteCommands)
+        // Ten commands came from the Remote app and one from the window. The two that restarted the
+        // track playing are not read, and the window's skip, logged twice, is taken once.
+        try #require(writes.count == 9)
+        let expected: [(time: String, command: MusicDecoderEvent.Kind, item: String, rate: Int, depth: Int)] = [
+            ("14:19:39.791", .skipRequested, "<0x74d0089c00|I/GUW.01>", 96_000, 24),
+            ("14:19:45.648", .backRequested, "<0x74d5fac000|I/VSY.01>", 44_100, 16),
+            ("14:19:58.358", .skipRequested, "<0x74ce6d8e00|I/GUW.02>", 96_000, 24),
+            ("14:20:05.657", .skipRequested, "<0x74cefcdc00|I/TYO.01>", 44_100, 16),
+            ("14:20:10.628", .skipRequested, "<0x74d1bb5c00|I/HLZ.01>", 44_100, 16),
+            ("14:20:19.898", .backRequested, "<0x74d5faea00|I/FZJ.01>", 44_100, 16),
+            ("14:20:23.117", .backRequested, "<0x74d6324e00|I/NOB.01>", 96_000, 24),
+            ("14:20:26.497", .backRequested, "<0x74d4e6c000|I/ISD.01>", 44_100, 16),
+            ("14:20:43.810", .skipRequested, "<0x74cefcdc00|I/NOB.02>", 96_000, 24)
+        ]
+        let tracker = try Self.tracker(Self.remoteCommands)
+        for (index, (write, expected)) in zip(writes, expected).enumerated() {
+            // A skip is written when Music logs it, a step back when Music selects the track before.
+            #expect(write.at == Self.date(expected.time))
+            #expect(write.command == expected.command)
+            // Only the last command was made in Music's window.
+            #expect(write.origin == (index == 8 ? .window : .elsewhere))
+            #expect(write.upcoming?.lifecycle == expected.item)
+            #expect(write.upcoming?.rate == expected.rate)
+            #expect(write.upcoming?.depth == expected.depth)
+            if expected.command == .backRequested {
+                #expect(write.new)
+                #expect(write.upcoming?.stage == .queued)
+            }
+            // The item then reports the format that was written, a fifth of a second or more later.
+            let report = try #require(tracker.firstReport(of: expected.item))
+            #expect(report.rate == expected.rate)
+            #expect(report.depth == expected.depth)
+            #expect(report.at.timeIntervalSince(write.at) > 0.2)
+        }
+    }
+
+    @Test func skipMadeInMusicsWindowIsTakenOnceThoughMusicLogsItTwice() throws {
+        // From the last step back on: the Remote app's step back, then the skip made in the window.
+        let writes = try Self.commandWrites(Array(Self.remoteCommands.suffix(11)))
+        try #require(writes.count == 2)
+        #expect(writes[0].command == .backRequested)
+        #expect(writes[0].origin == .elsewhere)
+        // The window's skip goes to the nearer of the two tracks Music queued after the step back.
+        #expect(writes[1].at == Self.date("14:20:43.810"))
+        #expect(writes[1].command == .skipRequested)
+        #expect(writes[1].origin == .window)
+        #expect(writes[1].upcoming?.lifecycle == "<0x74cefcdc00|I/NOB.02>")
+        #expect(writes[1].upcoming?.rate == 96_000)
+        // Read without the pairing, the same records would be two skips.
+        let skips = try Self.events(Array(Self.remoteCommands.suffix(11))).filter { $0.kind == .skipRequested }
+        #expect(skips.map(\.fromPlayer) == [false, true])
+    }
+
+    @Test func twoRecordsOfOneCommandAreToldFromTwoCommands() {
+        func event(_ kind: MusicDecoderEvent.Kind, player: Bool, at seconds: TimeInterval) -> MusicDecoderEvent {
+            MusicDecoderEvent(
+                kind: kind, lifecycle: "", at: Self.date("14:20:43.000").addingTimeInterval(seconds), fromPlayer: player
+            )
+        }
+        var watch = TransportCommandWatch()
+        // In Music's window: the window's record, then the player's 0.8 ms later at most.
+        #expect(watch.origin(of: event(.skipRequested, player: false, at: 0)) == .window)
+        #expect(watch.origin(of: event(.skipRequested, player: true, at: 0.000_8)) == nil)
+        // From outside it: the player's record alone, however soon the next command follows.
+        #expect(watch.origin(of: event(.skipRequested, player: true, at: 0.01)) == .elsewhere)
+        #expect(watch.origin(of: event(.skipRequested, player: true, at: 1)) == .elsewhere)
+        #expect(watch.origin(of: event(.backRequested, player: true, at: 2)) == .elsewhere)
+        // A step back in the window that restarts the track has no player record that is read, and the
+        // next command is a new one.
+        #expect(watch.origin(of: event(.backRequested, player: false, at: 3)) == .window)
+        #expect(watch.origin(of: event(.backRequested, player: false, at: 4)) == .window)
+        #expect(watch.origin(of: event(.backRequested, player: true, at: 4.000_5)) == nil)
+        // The pair is of one kind and close together. A skip is not the second record of a step back.
+        #expect(watch.origin(of: event(.backRequested, player: false, at: 5)) == .window)
+        #expect(watch.origin(of: event(.skipRequested, player: true, at: 5.000_5)) == .elsewhere)
+        #expect(watch.origin(of: event(.skipRequested, player: false, at: 6)) == .window)
+        #expect(watch.origin(of: event(.skipRequested, player: true, at: 6.5)) == .elsewhere)
+        // Should the player's record arrive first, the window's is still its pair.
+        #expect(watch.origin(of: event(.skipRequested, player: true, at: 7)) == .elsewhere)
+        #expect(watch.origin(of: event(.skipRequested, player: false, at: 7.000_3)) == nil)
+        // Records that are not commands are none of its business.
+        #expect(watch.origin(of: MusicDecoderEvent(kind: .reported, lifecycle: "<0x1|I/AAA.01>", at: Self.date("14:20:51.000"))) == nil)
+        #expect(TransportCommandWatch.pairWindow < SkipSwitch.maximumCommandAge)
     }
 
     @Test func skipAnchorIgnoresStalePreviousTrackPosition() {

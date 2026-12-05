@@ -21,7 +21,8 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// Music was told to skip to the next item. It names no item: `lifecycle` is empty.
         case skipRequested
         /// Music was told to go back: to the start of the item playing or, early in it, to the item
-        /// before. It names no item: `lifecycle` is empty.
+        /// before. The player's record of it is logged only when Music goes to the item before. It names
+        /// no item: `lifecycle` is empty.
         case backRequested
     }
 
@@ -31,25 +32,41 @@ public struct MusicDecoderEvent: Equatable, Sendable {
     public let at: Date
     public let rate: Int?
     public let depth: Int?
+    /// For a transport command, which of Music's two records this is: true for the one its player logs,
+    /// false for the one its window logs. A command made in the window is logged by both, within a
+    /// millisecond. One that reaches Music from elsewhere, such as the iTunes Remote app on iOS, is logged
+    /// by the player alone. `TransportCommandWatch` tells the two cases apart.
+    public let fromPlayer: Bool
 
-    public init(kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil) {
+    public init(
+        kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil, fromPlayer: Bool = false
+    ) {
         self.kind = kind
         self.lifecycle = lifecycle
         self.at = at
         self.rate = rate
         self.depth = depth
+        self.fromPlayer = fromPlayer
     }
 }
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 5
-    /// Music's whole record of a skip to the next item, logged about 200 ms before that item starts.
+    public static let version = 6
+    /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
+    /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
-    /// Music's whole record of a step back, logged before it restarts the item or queues the one before.
+    /// The whole record Music's window logs for a step back, before Music restarts the item or queues
+    /// the one before.
     public static let backCommand = "play> cmd> goBack command"
+    /// The whole record Music's player logs for a skip to the next item, wherever the command came from:
+    /// within a millisecond of the window's record, or alone for a command from outside the window.
+    public static let playerSkipCommand = "play> mpc> cmd> skipNext"
+    /// The whole record Music's player logs when a step back goes to the item before. A step back that
+    /// restarts the item playing is logged as `play> mpc> cmd> setPosition`, which is not read.
+    public static let playerBackCommand = "play> mpc> cmd> skipPrevious"
     /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command")"#
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
 
@@ -65,6 +82,12 @@ public enum MusicDecoderEventParser {
         guard message.utf8.count <= maximumMessageLength else { return nil }
         if message == skipCommand { return MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: at) }
         if message == backCommand { return MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: at) }
+        if message == playerSkipCommand {
+            return MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: at, fromPlayer: true)
+        }
+        if message == playerBackCommand {
+            return MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: at, fromPlayer: true)
+        }
         let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
         let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
         let isOrdering = !isStart && message.contains("fpfs_StartTrackPlaying")
