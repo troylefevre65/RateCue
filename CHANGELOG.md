@@ -2,6 +2,19 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Changed
+
+- **Switch Ahead of Track Change** now also acts on a skip or a step back that reaches Music from outside its window, such as one made in the iTunes Remote app on iOS. Music's window logs only the commands made in it, and that was the record RateCue read. Music's player logs every one, and RateCue now reads that record as well. In 0.4.0 the device changed half a second or more into a track skipped to from the Remote app, which was heard as a stutter where the format changed. A command made in the window is logged twice and still counts once. Over three runs on a DAC, 34 of 42 commands from the Remote app that changed the format were prepared ahead. Six of the other eight showed the faults described under Fixed. Two are limits that remain: a second step back made while the device is being set for the first, and a skip to a track that Music began a tenth of a second after the command.
+- The session log and `predictedSwitch` in `menu-status` say when a command came from outside Music's window: `commandOrigin` is `window` or `elsewhere`. Music's log names no sender, so RateCue cannot say which remote control it was.
+
+### Fixed
+
+- A skip forward made after going back a track could change the device late, or to the wrong format first. After a step back Music has two tracks queued, the one you left and the one after it, and logs them in either order. RateCue took the one logged later for the next track, which was right only some of the time. It now takes the one Music has just queued anew. The same rule served skips made in Music's window and the **Up Next** line. Replayed from the records of the five skips on which it was heard. On the next run no skip forward changed the device late, though Music did not then log its two tracks in the order that had failed.
+- A track that needed no change of device when RateCue considered it on one skip was passed over on a later skip to it.
+- The second of two steps back made within a second changed the device late. The track the first step led to starts after the second command, and RateCue took that start for the second command carried out. Music's player logs a step back only when it goes to the track before, so RateCue now follows such a command until Music selects that track. Replayed from the records of the one time it happened. Two quick steps back came again on the next run, with the first leading to a track of another format. RateCue makes no second early change while the first stands, so the device again changed after the track began. Music plays the second track about a third of a second after choosing it and the device takes about half a second, so the second of two quick steps back can still change the device within the track's first second.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added

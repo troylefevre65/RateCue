@@ -60,6 +60,9 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         /// For a write made when Music went back to the item before: when Music logged the step back,
         /// likewise negative.
         public var backMilliseconds: Int?
+        /// For a write made on a skip or a step back: `window` when Music's window logged the command,
+        /// `elsewhere` when only its player did, as for a command from the iTunes Remote app.
+        public var commandOrigin: String?
         /// With Pause Music While the Device Switches: Music paused, and playing again.
         public var pausedMilliseconds: Int?
         public var resumedMilliseconds: Int?
@@ -118,10 +121,13 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
             let paused = pausedMilliseconds.map { "Music paused \(after($0)); " } ?? ""
             let resumed = pausedMilliseconds == nil ? ""
                 : resumedMilliseconds.map { "Music resumed \(after($0)); " } ?? "Music not resumed; "
+            let origin = commandOrigin == TransportCommandWatch.Origin.elsewhere.rawValue
+                ? " from outside Music's window" : ""
             let basis = if let skipMilliseconds {
-                "on a skip; decided \(-skipMilliseconds) ms after Music logged it, \(decided) the expected start, "
+                "on a skip\(origin); decided \(-skipMilliseconds) ms after Music logged it, "
+                    + "\(decided) the expected start, "
             } else if let backMilliseconds {
-                "on a step back; decided \(-backMilliseconds) ms after Music logged it, "
+                "on a step back\(origin); decided \(-backMilliseconds) ms after Music logged it, "
                     + "\(decided) the expected start, "
             } else {
                 "lead setting \(leadMilliseconds) ms; decided \(decided) the predicted boundary "

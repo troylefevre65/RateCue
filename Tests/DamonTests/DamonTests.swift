@@ -1627,9 +1627,20 @@ struct DamonTests {
         #expect(timing.timingText.hasPrefix(
             "on a skip; decided 6 ms after Music logged it, 194 ms before the expected start, from a sample 180 ms old; "
         ))
+        // A command Music's window logged reads as before. One that only its player logged says so.
+        timing.commandOrigin = TransportCommandWatch.Origin.window.rawValue
+        #expect(timing.timingText.hasPrefix("on a skip; decided 6 ms after Music logged it, "))
+        timing.commandOrigin = TransportCommandWatch.Origin.elsewhere.rawValue
+        #expect(timing.timingText.hasPrefix(
+            "on a skip from outside Music's window; decided 6 ms after Music logged it, 194 ms before the expected start, "
+        ))
         // A step back is written on the item Music queues after it, which it starts later still.
         timing.skipMilliseconds = nil
         timing.backMilliseconds = -402
+        #expect(timing.timingText.hasPrefix(
+            "on a step back from outside Music's window; decided 402 ms after Music logged it, "
+        ))
+        timing.commandOrigin = nil
         #expect(timing.timingText.hasPrefix(
             "on a step back; decided 402 ms after Music logged it, 194 ms before the expected start, "
         ))

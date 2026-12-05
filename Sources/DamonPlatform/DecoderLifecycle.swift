@@ -21,7 +21,8 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// Music was told to skip to the next item. It names no item: `lifecycle` is empty.
         case skipRequested
         /// Music was told to go back: to the start of the item playing or, early in it, to the item
-        /// before. It names no item: `lifecycle` is empty.
+        /// before. The player's record of it is logged only when Music goes to the item before. It names
+        /// no item: `lifecycle` is empty.
         case backRequested
     }
 
@@ -31,25 +32,41 @@ public struct MusicDecoderEvent: Equatable, Sendable {
     public let at: Date
     public let rate: Int?
     public let depth: Int?
+    /// For a transport command, which of Music's two records this is: true for the one its player logs,
+    /// false for the one its window logs. A command made in the window is logged by both, within a
+    /// millisecond. One that reaches Music from elsewhere, such as the iTunes Remote app on iOS, is logged
+    /// by the player alone. `TransportCommandWatch` tells the two cases apart.
+    public let fromPlayer: Bool
 
-    public init(kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil) {
+    public init(
+        kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil, fromPlayer: Bool = false
+    ) {
         self.kind = kind
         self.lifecycle = lifecycle
         self.at = at
         self.rate = rate
         self.depth = depth
+        self.fromPlayer = fromPlayer
     }
 }
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 5
-    /// Music's whole record of a skip to the next item, logged about 200 ms before that item starts.
+    public static let version = 6
+    /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
+    /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
-    /// Music's whole record of a step back, logged before it restarts the item or queues the one before.
+    /// The whole record Music's window logs for a step back, before Music restarts the item or queues
+    /// the one before.
     public static let backCommand = "play> cmd> goBack command"
+    /// The whole record Music's player logs for a skip to the next item, wherever the command came from:
+    /// within a millisecond of the window's record, or alone for a command from outside the window.
+    public static let playerSkipCommand = "play> mpc> cmd> skipNext"
+    /// The whole record Music's player logs when a step back goes to the item before. A step back that
+    /// restarts the item playing is logged as `play> mpc> cmd> setPosition`, which is not read.
+    public static let playerBackCommand = "play> mpc> cmd> skipPrevious"
     /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command")"#
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
 
@@ -65,6 +82,12 @@ public enum MusicDecoderEventParser {
         guard message.utf8.count <= maximumMessageLength else { return nil }
         if message == skipCommand { return MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: at) }
         if message == backCommand { return MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: at) }
+        if message == playerSkipCommand {
+            return MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: at, fromPlayer: true)
+        }
+        if message == playerBackCommand {
+            return MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: at, fromPlayer: true)
+        }
         let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
         let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
         let isOrdering = !isStart && message.contains("fpfs_StartTrackPlaying")
@@ -503,8 +526,11 @@ public struct DecoderLifecycleTracker: Sendable {
     /// item began after it started buffering; for the item playing now, it is still the latest to report.
     ///
     /// A queued item counts when Music queued it after the item playing now began. Music queues one item
-    /// ahead, except after going back, when it queues two. So when it has queued nothing since the item
-    /// playing now began, the next item is one it queued while the item before that was playing.
+    /// ahead, except after going back, when it selects a variant for two within a few milliseconds, in
+    /// either order: the item it has just made for the track it left, which is next, and the item after
+    /// that, which it had queued before. So an item made since the item playing now began comes before
+    /// one that was only selected again. And when Music has queued nothing since the item playing now
+    /// began, the next item is one it queued while the item before that was playing.
     public func upcoming(
         now: Date, maximumPrebufferAge: TimeInterval = 900, maximumQueuedAge: TimeInterval = 3_600
     ) -> Upcoming? {
@@ -536,7 +562,9 @@ public struct DecoderLifecycleTracker: Sendable {
         }
         let starts = lifecycles.compactMap { $0.firstReport?.at }.sorted(by: >)
         let current = starts.first ?? .distantPast
-        var queued = unplayed.filter { $0.1.at > current }.max { $0.1.at < $1.1.at }
+        let since = unplayed.filter { $0.1.at > current }
+        let made = since.filter { ($0.0.queueings.first?.at ?? .distantPast) > current }
+        var queued = (made.isEmpty ? since : made).max { $0.1.at < $1.1.at }
         if queued == nil, starts.count > 1, now.timeIntervalSince(current) >= Self.queueingSettleTime {
             queued = unplayed.filter { $0.1.at > starts[1] }.max { $0.1.at < $1.1.at }
         }

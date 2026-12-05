@@ -182,13 +182,58 @@ public enum SkipSwitch {
     }
 }
 
+/// Tells the two records Music logs for one transport command from two commands, and says where the
+/// command came from.
+///
+/// A skip or a step back made in Music's window is logged by the window and, within a millisecond, by
+/// Music's player. One that reaches Music from elsewhere is logged by the player alone: the iTunes Remote
+/// app on iOS, on December 5, 2026. The log names no sender, so "elsewhere" is all that is known.
+public struct TransportCommandWatch: Sendable {
+    public enum Origin: String, Sendable {
+        /// Music's window logged the command.
+        case window
+        /// Only Music's player logged it: the command came from outside Music's window.
+        case elsewhere
+    }
+
+    /// How far apart the two records of one command may be. Music logged them 0.01 to 0.8 ms apart over
+    /// 41 commands on December 5, 2026, and nobody gives two commands this close together.
+    public static let pairWindow: TimeInterval = 0.02
+
+    private var last: (kind: MusicDecoderEvent.Kind, fromPlayer: Bool, at: Date)?
+
+    public init() {}
+
+    /// Takes one record, in the order Music logged them. Returns where the command came from when the
+    /// record is the first of a command, and nil when it is the other record of a command already
+    /// returned, or no command at all.
+    public mutating func origin(of event: MusicDecoderEvent) -> Origin? {
+        guard event.kind == .skipRequested || event.kind == .backRequested else { return nil }
+        if let last, last.kind == event.kind, last.fromPlayer != event.fromPlayer,
+           abs(event.at.timeIntervalSince(last.at)) <= Self.pairWindow {
+            self.last = nil
+            return nil
+        }
+        last = (event.kind, event.fromPlayer, event.at)
+        return event.fromPlayer ? .elsewhere : .window
+    }
+}
+
 /// Follows a step back through Music's log to the item it leads to.
 ///
 /// Music logs the command, then either starts the item playing again or makes a new item for the track
 /// before it and logs the variant it selects for that item. That selection is the first record after the
 /// command, and the item starts some 300 ms later.
+///
+/// The window's record of the command does not say which of the two will happen, so an item starting
+/// ends the watch: the item playing has started again. The player logs its record only when Music goes
+/// to the item before. Then an item starting says nothing about this command. It is the result of an
+/// earlier one, as when two steps back come within a second and the item the first led to starts after
+/// the second. Such a command is followed until Music selects an item or a second has passed.
 public struct StepBackWatch: Sendable {
     private var requestedAt: TimeInterval?
+    /// True when the player logged the command, so Music is going to the item before.
+    private var goesToItemBefore = false
 
     public init() {}
 
@@ -200,16 +245,21 @@ public struct StepBackWatch: Sendable {
     ) -> TimeInterval? {
         switch event.kind {
         case .backRequested:
-            requestedAt = SkipSwitch.isFresh(age) ? now - max(0, age) : nil
+            // The window's record comes first and the player's within a millisecond: the player's
+            // record of a command already taken confirms where it leads.
+            let pending = requestedAt.map { now - $0 <= TransportCommandWatch.pairWindow } ?? false
+            goesToItemBefore = event.fromPlayer
+            if !(pending && event.fromPlayer) { requestedAt = SkipSwitch.isFresh(age) ? now - max(0, age) : nil }
         case .queued:
             defer { requestedAt = nil }
             if let requestedAt, now - requestedAt <= SkipSwitch.maximumQueueingDelay { return requestedAt }
         case .queuedLossy, .skipRequested:
             requestedAt = nil
         case .prebuffered, .prebufferedLossy, .orderedRendering, .reported:
-            // An item started, or started again: the step back has been carried out. Video items order
-            // rendering every few seconds, and the tracker sets those records aside.
-            if taken { requestedAt = nil }
+            // An item started, or started again: the step back has been carried out, unless Music is
+            // known to be going to the item before. Video items order rendering every few seconds, and
+            // the tracker sets those records aside.
+            if taken, !goesToItemBefore { requestedAt = nil }
         }
         return nil
     }

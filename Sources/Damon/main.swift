@@ -156,6 +156,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var sampleCost: TimeInterval = 0.14
     private var predictedSwitchRecord: PredictedSwitchRecord?
     private var stepBack = StepBackWatch()
+    private var transportCommands = TransportCommandWatch()
+    /// Where the step back that `stepBack` is following came from.
+    private var stepBackOrigin = TransportCommandWatch.Origin.window
     private let menuDiagnostics = MenuDiagnosticsStore()
     private var lastMenuDiagnosticsAt = 0.0
     private var lastMenuDiagnosticsSignature: String?
@@ -349,21 +352,29 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func receiveDecoderEvents(_ events: [MusicDecoderEvent]) {
         guard automation, decoderFeed != nil else { return }
         var look = false
+        var skip: (at: Date, origin: TransportCommandWatch.Origin)?
         for event in events {
             let taken = decoderTracker.ingest(event)
+            if event.kind == .skipRequested || event.kind == .backRequested {
+                look = true
+                // Music logs a command made in its window twice. The second record is the same command:
+                // it starts nothing, and for a step back it tells the watch where Music is going.
+                if let origin = transportCommands.origin(of: event) {
+                    if event.kind == .skipRequested { skip = (event.at, origin) } else { stepBackOrigin = origin }
+                }
+            }
             let backAt = stepBack.note(
                 event, taken: taken, age: Date().timeIntervalSince(event.at),
                 now: ProcessInfo.processInfo.systemUptime
             )
-            if let backAt { considerBackSwitch(queued: event, requestedAt: backAt) }
+            if let backAt { considerBackSwitch(queued: event, requestedAt: backAt, origin: stepBackOrigin) }
             switch event.kind {
-            case .queued, .queuedLossy: break
-            case .skipRequested, .backRequested: look = true
+            case .queued, .queuedLossy, .skipRequested, .backRequested: break
             // Video items order rendering every few seconds; the tracker sets those records aside.
             case .prebuffered, .prebufferedLossy, .orderedRendering, .reported: look = look || taken
             }
         }
-        if let skip = events.last(where: { $0.kind == .skipRequested }) { considerSkipSwitch(requestedAt: skip.at) }
+        if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
         // A report is the audible boundary and a prebuffer arms the next one: look at Music now.
         if look { audioRefresh.signal() }
     }
@@ -2107,20 +2118,20 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Music logs a skip to the next item about 200 ms before that item starts. With Switch Ahead on, the
-    /// format Music queued or buffered for the item is written at once, so the device changes as the
-    /// item starts. A decoder report would change it half a second into the track.
-    private func considerSkipSwitch(requestedAt: Date) {
+    /// Music logs a skip to the next item about 200 ms before that item starts, whether the skip was made
+    /// in its window or reached it from elsewhere. With Switch Ahead on, the format Music queued or
+    /// buffered for the item is written at once, so the device changes as the item starts. A decoder
+    /// report would change it half a second into the track.
+    private func considerSkipSwitch(requestedAt: Date, origin: TransportCommandWatch.Origin) {
         let now = ProcessInfo.processInfo.systemUptime
         let commandAge = Date().timeIntervalSince(requestedAt)
         guard let context = commandWriteContext(recordAge: commandAge, now: now),
-              let upcoming = decoderTracker.upcoming(now: Date()), !upcoming.changesCurrentItem,
-              predictiveAttemptLifecycle != upcoming.lifecycle else { return }
+              let upcoming = decoderTracker.upcoming(now: Date()), !upcoming.changesCurrentItem else { return }
         let skipAt = now - max(0, commandAge)
         startPredictedWrite(
             of: upcoming, endingTrackID: context.trackID, sample: context.sample, preferred: context.preferred,
             pid: context.pid, leadMilliseconds: context.leadMilliseconds,
-            boundary: skipAt + SkipSwitch.expectedStartDelay, now: now, command: (.skip, skipAt)
+            boundary: skipAt + SkipSwitch.expectedStartDelay, now: now, command: (.skip, skipAt, origin)
         )
     }
 
@@ -2128,18 +2139,21 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// playing, Music makes a new item, logs the variant it queues for it about 400 ms after the command,
     /// and starts it some 300 ms after that. With Switch Ahead on, that format is written as soon as it
     /// is logged, so the device changes before the item starts.
-    private func considerBackSwitch(queued event: MusicDecoderEvent, requestedAt backAt: TimeInterval) {
+    private func considerBackSwitch(
+        queued event: MusicDecoderEvent, requestedAt backAt: TimeInterval, origin: TransportCommandWatch.Origin
+    ) {
         let now = ProcessInfo.processInfo.systemUptime
         let queueingAge = Date().timeIntervalSince(event.at)
         guard let context = commandWriteContext(recordAge: queueingAge, now: now),
               decoderTracker.isNewlyQueued(event.lifecycle),
               let upcoming = decoderTracker.upcoming(now: Date()), upcoming.stage == .queued,
-              upcoming.lifecycle == event.lifecycle, predictiveAttemptLifecycle != upcoming.lifecycle else { return }
+              upcoming.lifecycle == event.lifecycle else { return }
         let queuedAt = now - max(0, queueingAge)
         startPredictedWrite(
             of: upcoming, endingTrackID: context.trackID, sample: context.sample, preferred: context.preferred,
             pid: context.pid, leadMilliseconds: context.leadMilliseconds,
-            boundary: queuedAt + SkipSwitch.expectedStartDelayAfterQueueing, now: now, command: (.back, backAt)
+            boundary: queuedAt + SkipSwitch.expectedStartDelayAfterQueueing, now: now,
+            command: (.back, backAt, origin)
         )
     }
 
@@ -2166,9 +2180,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startPredictedWrite(
         of upcoming: DecoderLifecycleTracker.Upcoming, endingTrackID trackID: String, sample: PlaybackSample,
         preferred: OutputDevice, pid: pid_t, leadMilliseconds: Int, boundary: TimeInterval, now: TimeInterval,
-        command: (kind: TransportCommand, at: TimeInterval)? = nil
+        command: (kind: TransportCommand, at: TimeInterval, origin: TransportCommandWatch.Origin)? = nil
     ) -> Bool {
-        predictiveAttemptLifecycle = upcoming.lifecycle
+        // The mark keeps the loop from trying a predicted boundary again on every pass. A command is a new
+        // occasion each time: an item that needed no write on one skip may need one on the next, and a
+        // write in flight or standing is already refused by `commandWriteContext`.
+        if command == nil { predictiveAttemptLifecycle = upcoming.lifecycle }
         let candidate = MIDISetupSwitchCandidate(
             epoch: epoch, trackID: trackID, rate: upcoming.rate, depth: upcoming.depth, source: .prebuffer,
             playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
@@ -2190,15 +2207,18 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             predictedBoundaryMilliseconds: early
         )
         let status: String
+        timing.commandOrigin = command?.origin.rawValue
+        // The log names no sender. A command its window did not log reached Music from somewhere else.
+        let from = command?.origin == .elsewhere ? " from outside its window" : ""
         switch command {
-        case let (.skip, at)?:
+        case let (.skip, at, _)?:
             timing.skipMilliseconds = MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: now, to: at)
             status = "Preparing \(request.summary) for the track skipped to, "
-                + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the skip…"
-        case let (.back, at)?:
+                + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the skip\(from)…"
+        case let (.back, at, _)?:
             timing.backMilliseconds = MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: now, to: at)
             status = "Preparing \(request.summary) for the track gone back to, "
-                + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the step back…"
+                + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the step back\(from)…"
         case nil:
             status = "Preparing \(request.summary) for the next track, \(early) ms before its predicted start…"
         }
