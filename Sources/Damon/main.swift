@@ -115,6 +115,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let developerController = StreamWatchDeveloper()
     private var developerStatus: StreamWatchDeveloper.Snapshot?
     private var developerStatusTask: Task<Void, Never>?
+    /// What a menu item asked to be told when the status read ends. A menu closes when an item is
+    /// chosen, so an item that only refreshed the rows would show nothing.
+    private enum DeveloperAnnouncement { case model, status }
+    private var developerAnnouncement: DeveloperAnnouncement?
+    /// A full check was asked for while another read was under way; it runs when that one ends.
+    private var developerFullCheckWanted = false
     private var lastDeveloperRefreshAt = 0.0
     private let developerModelStore = StreamWatchModels()
     private var developerModels: StreamWatchModels.State?
@@ -877,6 +883,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 developerStatus = nil
                 developerModels = nil
                 lastModelCheck = nil
+                developerAnnouncement = nil
+                developerFullCheckWanted = false
                 if next.developerMode {
                     lastDeveloperRefreshAt = 0
                 }
@@ -1141,7 +1149,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             displayKeptAwake: displayWake.isHeld,
             otherRateSwitchers: otherSwitchers,
             resourceUse: resourceMeter.report,
-            trackKind: currentTrackKind?.kind
+            trackKind: currentTrackKind?.kind,
+            availableUpdateVersion: {
+                guard case let .available(release, _) = updateOutcome else { return nil }
+                return release.version.description
+            }()
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
@@ -1152,7 +1164,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + "\(snapshot.rateDetectionMilliseconds ?? -1)|\(snapshot.depthDetectionMilliseconds ?? -1)|"
             + "\(snapshot.decoderFeed ?? "")|\(snapshot.upcoming?.stage ?? "")|\(snapshot.upcoming?.rateHz ?? 0)|"
             + "\(snapshot.upcoming?.bitDepth ?? 0)|\(snapshot.deviceRateHz ?? 0)|\(snapshot.deviceBitDepth ?? 0)|"
-            + "\(snapshot.midiSetupStatus ?? "")|\(snapshot.trackKind ?? "")|"
+            + "\(snapshot.midiSetupStatus ?? "")|\(snapshot.trackKind ?? "")|\(snapshot.availableUpdateVersion ?? "")|"
             + "\(snapshot.predictedSwitch.map { "\($0.decidedAt.timeIntervalSince1970):\($0.timingText)" } ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }
@@ -1386,21 +1398,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         developer.addItem(.separator())
         if settings.developerMode {
             if let snapshot = developerStatus {
-                append("Collector: \(serviceDescription(snapshot.collector))", to: developer)
-                append("Agent: \(serviceDescription(snapshot.agent))", to: developer)
-                append("Model: \(modelDescription(snapshot.llm))", to: developer)
-                append(
-                    "Report: " + (snapshot.reportAvailable
-                        ? "available\(snapshot.reportAgeSeconds.map { " (\($0)s old)" } ?? "")"
-                        : "unavailable"),
-                    to: developer
-                )
-                append(
-                    "Observed tracks: \(snapshot.observationCount.map(String.init) ?? "—") • "
-                        + "cycles: \(snapshot.cycleCount.map(String.init) ?? "—") • "
-                        + "findings: \(snapshot.findingCount.map(String.init) ?? "—")",
-                    to: developer
-                )
+                for line in snapshot.statusLines { append(line, to: developer) }
                 developer.addItem(.separator())
                 append(
                     snapshot.collector.running ? "Stop Collector" : "Start Collector",
@@ -1500,11 +1498,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func checkDeveloperModel() {
-        refreshDeveloperStatus(check: .full)
+        refreshDeveloperStatus(check: .full, announce: .model)
     }
 
     @objc private func refreshDeveloperStatusNow() {
-        refreshDeveloperStatus(check: .full)
+        refreshDeveloperStatus(check: .full, announce: .status)
     }
 
     private func agentModelMenu() -> NSMenu {
@@ -1548,7 +1546,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectDeveloperModel(_ sender: NSMenuItem) {
         guard let profile = developerModel(sender) else { return }
         guard profile.id != developerModels?.activeID else {
-            refreshDeveloperStatus(check: .full)
+            // Choosing the model already in use checks its endpoint.
+            refreshDeveloperStatus(check: .full, announce: .model)
             return
         }
         useDeveloperModel(profile)
@@ -1584,7 +1583,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.developerStatus = snapshot
                     self.lastModelCheck = snapshot.llm
                     self.appendLog(
-                        "StreamWatch agent model: \(self.modelDescription(snapshot.llm))"
+                        "StreamWatch agent model: \(snapshot.llm.statusText)"
                             + (restarted ? "; agent restarted" : "; the agent is stopped and will use it when started")
                     )
                 case let .failure(error):
@@ -1674,16 +1673,28 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 switch outcome {
                 case let .success(snapshot):
                     self.developerStatus = snapshot
+                    self.appendLog(snapshot.controlLogLine(service: service, command: command))
                     self.updateButton()
                 case let .failure(error):
+                    self.appendLog("StreamWatch \(service.rawValue): \(command.rawValue) failed")
                     self.alert("StreamWatch control failed", detail: error.localizedDescription)
                 }
             }
         }
     }
 
-    private func refreshDeveloperStatus(check: StreamWatchDeveloper.ModelCheck) {
-        guard settings.developerMode, developerStatusTask == nil else { return }
+    /// Reads the StreamWatch status. `announce` is what the person asked to be told: the read is then a
+    /// full one, and its result is shown when it ends.
+    private func refreshDeveloperStatus(
+        check: StreamWatchDeveloper.ModelCheck, announce: DeveloperAnnouncement? = nil
+    ) {
+        guard settings.developerMode else { return }
+        if let announce { developerAnnouncement = announce }
+        guard developerStatusTask == nil else {
+            // A read is under way, and it may not ask a hosted endpoint. The check asked for follows it.
+            if announce != nil { developerFullCheckWanted = true }
+            return
+        }
         lastDeveloperRefreshAt = ProcessInfo.processInfo.systemUptime
         developerStatusTask = Task.detached { [developerController, developerModelStore, lastModelCheck] in
             let snapshot = developerController.snapshot(check: check, carrying: lastModelCheck)
@@ -1696,23 +1707,30 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.developerModels = models
                 self.developerStatusTask = nil
                 self.updateButton()
+                guard self.settings.developerMode else { return }
+                if self.developerFullCheckWanted {
+                    self.developerFullCheckWanted = false
+                    self.refreshDeveloperStatus(check: .full)
+                    return
+                }
+                guard check == .full, let announcement = self.developerAnnouncement else { return }
+                self.developerAnnouncement = nil
+                self.announce(announcement, snapshot)
             }
         }
     }
 
-    private func serviceDescription(_ status: StreamWatchDeveloper.ServiceSnapshot) -> String {
-        guard status.installed else { return "not installed" }
-        guard status.running else { return status.loaded ? "loaded, stopped" : "stopped" }
-        return status.pid.map { "running (PID \($0))" } ?? "running"
-    }
-
-    private func modelDescription(_ status: StreamWatchDeveloper.LLMSnapshot) -> String {
-        guard let model = status.model, !model.isEmpty else { return "not configured" }
-        let name = status.location == .internet ? "\(model) (hosted, \(status.host ?? "internet"))" : model
-        if !status.checked { return "\(name), not checked" }
-        if status.keyRefused { return "\(name), API key refused" }
-        if !status.reachable { return "\(name), endpoint unreachable" }
-        return status.modelAvailable ? "\(name), ready" : "\(name), not in the endpoint's list"
+    /// Tells the person what the check they asked for found, and leaves it in the session log.
+    private func announce(_ announcement: DeveloperAnnouncement, _ snapshot: StreamWatchDeveloper.Snapshot) {
+        switch announcement {
+        case .model:
+            let notice = snapshot.llm.checkNotice
+            appendLog("Model endpoint checked: \(snapshot.llm.statusText)")
+            alert(notice.title, detail: notice.detail)
+        case .status:
+            appendLog("StreamWatch status read: \(snapshot.statusLines.joined(separator: "; "))")
+            alert("StreamWatch status", detail: snapshot.statusLines.joined(separator: "\n"))
+        }
     }
 
     @objc private func toggleAutomaticPanelRead() {
@@ -2325,6 +2343,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func deleteFirstTrackTrace() {
+        if firstTrackTrace != nil { appendLog("First-track capture stopped; its buffer was dropped") }
         firstTrackTrace = nil
     }
 
@@ -2396,6 +2415,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Drops any buffered trace and waits for the next accepted playing sample.
     @objc private func restartFirstTrackTrace() {
         guard firstTrackTraceEnabled else { return }
+        appendLog("First-track capture restarted; waiting for playback")
         firstTrackTrace = FirstTrackTraceRecorder(startedAt: ProcessInfo.processInfo.systemUptime, wallStart: Date())
         tracedDisplay = nil
         tracedAlignment = nil

@@ -3,10 +3,11 @@ import AppKit
 import Foundation
 
 public enum DamonCLI {
-    private static let usage = """
+    static let usage = """
     RateCue CLI
     Usage: RateCue <command>
 
+      --help                                       Show this list of commands.
       --version                                    Show the application version and build.
       --credits                                    Show the bundled credits and notices.
       devices                                      List Core Audio outputs as JSON.
@@ -52,6 +53,10 @@ public enum DamonCLI {
       developer status                             Read StreamWatch collector, agent and model status.
       developer control <collector|agent> <start|stop|restart>
                                                     Control one user LaunchAgent after Developer Mode is on.
+      developer report [--open]                    Say where the StreamWatch report is, whether it can be read
+                                                    and how old it is. --open opens it.
+      developer model check                        Ask the endpoint in use whether it answers and offers the
+                                                    model. Exit code 0 means ready.
       developer model list                         List the models saved for the StreamWatch agent.
       developer model add --name <name> --url <endpoint> --model <id> [options]
         --key-stdin                                Read the API key from standard input, never from an argument.
@@ -59,6 +64,10 @@ public enum DamonCLI {
         --disable-thinking <on|off>                For local servers that accept that chat-template option.
         --cycle-pause <seconds>                    Rest between research cycles; the spending throttle.
         --allow-internet                           Required for an endpoint outside this Mac and network.
+      developer model edit <name> [options]        Change a saved model: --name <new-name>, --url, --model,
+                                                    --disable-thinking, --cycle-pause, --key-stdin, --clear-key,
+                                                    --anthropic-login, --allow-internet. The model in use is
+                                                    applied to the agent again.
       developer model use <name> [--allow-internet]
                                                     Point the agent at a saved model and restart it.
       developer model models <name>                List the models that endpoint offers.
@@ -364,7 +373,8 @@ public enum DamonCLI {
                 data.append(10)
                 FileHandle.standardOutput.write(data)
             case "developer":
-                let usage = "Use developer status | control <collector|agent> <start|stop|restart> | model <list|add|use|models|remove>."
+                let usage = "Use developer status | control <collector|agent> <start|stop|restart> | report [--open] | "
+                    + "model <list|check|add|edit|use|models|remove>."
                 let settings = try store.read()
                 guard settings.developerMode else {
                     throw CommandError(
@@ -385,6 +395,18 @@ public enum DamonCLI {
                         throw CommandError(usage)
                     }
                     try printJSON(developer.control(service: service, command: control))
+                case ("report", 2), ("report", 3):
+                    guard args.count == 2 || args[2] == "--open" else { throw CommandError(usage) }
+                    let report = developer.report()
+                    try printJSON(report)
+                    if args.count == 3 {
+                        guard report.available, NSWorkspace.shared.open(URL(fileURLWithPath: report.path)) else {
+                            throw CommandError(
+                                "The StreamWatch report could not be opened. It may not have been written yet.",
+                                exitCode: 1
+                            )
+                        }
+                    }
                 default:
                     throw CommandError(usage)
                 }
@@ -532,6 +554,29 @@ public enum DamonCLI {
         } while true
     }
 
+    /// What `developer model check` prints: the endpoint in use and what a look at it found.
+    struct ModelCheckReport: Encodable, Equatable {
+        let readiness: String
+        let status: String
+        let model: String?
+        let location: String?
+        let host: String?
+        let reachable: Bool
+        let modelAvailable: Bool
+        let keyRefused: Bool
+
+        init(_ llm: StreamWatchDeveloper.LLMSnapshot) {
+            readiness = llm.readiness.rawValue
+            status = llm.statusText
+            model = llm.model
+            location = llm.location?.rawValue
+            host = llm.host
+            reachable = llm.reachable
+            modelAvailable = llm.modelAvailable
+            keyRefused = llm.keyRefused
+        }
+    }
+
     private struct ModelListing: Encodable {
         let name: String
         let model: String
@@ -550,7 +595,8 @@ public enum DamonCLI {
         _ args: [String], developer: StreamWatchDeveloper, models: StreamWatchModels,
         readKey: () -> String? = { readLine(strippingNewline: true) }
     ) throws -> Int32 {
-        let usage = "Use developer model list | add ... | use <name> | models <name> | remove <name>."
+        let usage = "Use developer model list | check | add ... | edit <name> ... | use <name> | models <name> | "
+            + "remove <name>."
         try models.adoptCurrentConfiguration()
         func profile(_ name: String) throws -> ModelProfile {
             guard let found = models.profile(named: name) else {
@@ -578,6 +624,12 @@ public enum DamonCLI {
                     disableThinking: $0.disableThinking, cyclePauseSeconds: $0.cyclePauseSeconds
                 )
             })
+        case "check" where args.count == 1:
+            // What Check Model Endpoint does: the endpoint in use is asked, a hosted one included,
+            // because a person asked.
+            let llm = developer.snapshot(check: .full).llm
+            try printJSON(ModelCheckReport(llm))
+            return llm.readiness == .ready ? 0 : 1
         case "add":
             let options = try parseOptions(
                 Array(args.dropFirst()),
@@ -609,21 +661,60 @@ public enum DamonCLI {
             }
             do { try models.save(new, key: key) } catch { throw CommandError(error.localizedDescription, exitCode: 1) }
             print("Saved \(new.name). Run 'developer model use \"\(new.name)\"' to point the agent at it.")
+        case "edit":
+            // What Edit Model does. Only the fields named change; the rest are kept.
+            guard args.count >= 2 else { throw CommandError(usage) }
+            let existing = try profile(args[1])
+            let options = try parseOptions(
+                Array(args.dropFirst(2)),
+                allowed: ["--name", "--url", "--model", "--disable-thinking", "--cycle-pause"],
+                flags: ["--key-stdin", "--clear-key", "--allow-internet", "--anthropic-login"]
+            )
+            guard options.keys.contains(where: { $0 != "--allow-internet" }) else {
+                throw CommandError("Pass what to change: --name, --url, --model, --disable-thinking, --cycle-pause, "
+                    + "--key-stdin, --clear-key or --anthropic-login.")
+            }
+            guard ["--key-stdin", "--clear-key", "--anthropic-login"].filter({ options[$0] != nil }).count <= 1 else {
+                throw CommandError("Pass only one of --key-stdin, --clear-key and --anthropic-login.")
+            }
+            if let value = options["--disable-thinking"], value != "on", value != "off" {
+                throw CommandError("--disable-thinking expects 'on' or 'off'.")
+            }
+            let pause = try options["--cycle-pause"].map { _ in try positiveInteger(options, "--cycle-pause") }
+            // A key, or its removal, ends signing in with the Anthropic login; the login needs no key.
+            let login = options["--anthropic-login"] != nil
+                || (existing.usesAnthropicLogin && options["--key-stdin"] == nil && options["--clear-key"] == nil)
+            let edited = ModelProfile(
+                id: existing.id, name: options["--name"] ?? existing.name, baseURL: options["--url"] ?? existing.baseURL,
+                model: options["--model"] ?? existing.model,
+                disableThinking: options["--disable-thinking"].map { $0 == "on" } ?? existing.disableThinking,
+                cyclePauseSeconds: pause ?? existing.cyclePauseSeconds, anthropicLogin: login
+            )
+            do { try edited.validate() } catch { throw CommandError(error.localizedDescription) }
+            try requireConsent(edited, options)
+            var key = StreamWatchModels.KeyChange.keep
+            if options["--key-stdin"] != nil {
+                let line = readKey()?.trimmingCharacters(in: .whitespaces) ?? ""
+                guard !line.isEmpty else { throw CommandError("No API key arrived on standard input.") }
+                key = .set(line)
+            } else if options["--clear-key"] != nil || options["--anthropic-login"] != nil {
+                key = .clear
+            }
+            // Which model is in use is read from the agent's settings, so it is asked before they differ.
+            let inUse = models.state().activeID == existing.id
+            do { try models.save(edited, key: key) } catch { throw CommandError(error.localizedDescription, exitCode: 1) }
+            guard inUse else {
+                print("Saved \(edited.name).")
+                break
+            }
+            // The agent reads the model in use from its settings file, so the change is written there too.
+            try applyToAgent(edited, developer: developer, models: models)
         case "use":
             let options = try parseOptions(Array(args.dropFirst(2)), allowed: [], flags: ["--allow-internet"])
             guard args.count >= 2 else { throw CommandError(usage) }
             let selected = try profile(args[1])
             try requireConsent(selected, options)
-            do { try models.activate(id: selected.id) } catch {
-                throw CommandError(error.localizedDescription, exitCode: 1)
-            }
-            // The agent reads its settings when it starts. One that was stopped stays stopped.
-            let snapshot = developer.snapshot(checkLLM: false)
-            if !snapshot.agent.running {
-                FileHandle.standardError.write(Data("The agent is not running; it will use \(selected.name) when started.\n".utf8))
-            }
-            try printJSON(snapshot.agent.running
-                ? developer.control(service: .agent, command: .restart) : snapshot)
+            try applyToAgent(selected, developer: developer, models: models)
         case "models" where args.count == 2:
             switch models.models(for: try profile(args[1])) {
             case let .success(ids): try printJSON(ids)
@@ -638,6 +729,22 @@ public enum DamonCLI {
             throw CommandError(usage)
         }
         return 0
+    }
+
+    /// Writes a saved model into the agent's settings and restarts the agent if it is running.
+    private static func applyToAgent(
+        _ profile: ModelProfile, developer: StreamWatchDeveloper, models: StreamWatchModels
+    ) throws {
+        do { try models.activate(id: profile.id) } catch {
+            throw CommandError(error.localizedDescription, exitCode: 1)
+        }
+        // The agent reads its settings when it starts. One that was stopped stays stopped.
+        let snapshot = developer.snapshot(checkLLM: false)
+        if !snapshot.agent.running {
+            FileHandle.standardError.write(Data("The agent is not running; it will use \(profile.name) when started.\n".utf8))
+        }
+        try printJSON(snapshot.agent.running
+            ? developer.control(service: .agent, command: .restart) : snapshot)
     }
 
     private static func expectedDevice(_ selector: String?, settings: DamonSettings) throws -> String {

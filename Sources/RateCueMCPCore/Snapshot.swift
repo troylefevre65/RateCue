@@ -128,3 +128,96 @@ public enum SnapshotOutput {
                 "required": properties.keys.sorted(), "properties": properties]
     }
 }
+
+/// The format RateCue shows for the current track and how sure it is of it, as typed values.
+///
+/// It is built from the snapshot's own typed fields. The menu title, the certainty sentence, status
+/// strings and Music's description of a file are never parsed or returned.
+public enum FormatOutput {
+    private static let null = NSNull()
+    private static let levels = Dictionary(
+        uniqueKeysWithValues: FormatDisplay.Certainty.allCases.map { ($0.level, $0) }
+    )
+    private static let states = ["playing", "paused", "stopped"]
+    private static let stages = ["prebuffered", "queued"]
+    private static let feeds = ["off", "live", "retrying"]
+    private static let rates = 1...768_000
+    private static let depths = 1...32
+
+    public static func make(_ s: MenuDiagnosticsSnapshot) throws -> [String: Any] {
+        // A snapshot from a build that did not write the typed fields is not guessed at.
+        guard s.schemaVersion == 2, let level = s.certaintyLevel, let certainty = levels[level],
+              let lossy = s.displayLossy,
+              s.playbackState.map(states.contains) ?? true,
+              s.displayRateHz.map(rates.contains) ?? true, s.displayBitDepth.map(depths.contains) ?? true,
+              s.deviceRateHz.map(rates.contains) ?? true, s.deviceBitDepth.map(depths.contains) ?? true,
+              s.decoderFeed.map(feeds.contains) ?? true,
+              s.upcoming.map({
+                  stages.contains($0.stage) && rates.contains($0.rateHz) && depths.contains($0.bitDepth)
+              }) ?? true,
+              (s.otherRateSwitchers ?? []).count <= 8,
+              (s.otherRateSwitchers ?? []).allSatisfy(OtherRateSwitchers.knownNames.contains),
+              s.resourceUse?.processorPercent.map({ $0.isFinite && $0 >= 0 }) ?? true,
+              s.resourceUse.map({ $0.memoryBytes <= UInt64(Int.max) }) ?? true
+        else { throw SnapshotError.invalid }
+        // A lossy rendition has a rate and no source bit depth; an unknown format has no field at all.
+        guard !lossy || (s.displayRateHz != nil && s.displayBitDepth == nil),
+              certainty != .unknown || (s.displayRateHz == nil && s.displayBitDepth == nil && !lossy)
+        else { throw SnapshotError.invalid }
+
+        let upcoming: Any = s.upcoming.map {
+            ["stage": $0.stage, "rateHz": $0.rateHz, "bitDepth": $0.bitDepth,
+             "changesCurrentItem": $0.changesCurrentItem] as [String: Any]
+        } ?? null
+        return [
+            "snapshotAt": ISO8601DateFormatter().string(from: s.snapshotAt),
+            "playbackState": s.playbackState as Any? ?? null,
+            "sourceRateHz": s.displayRateHz as Any? ?? null,
+            "sourceBitDepth": s.displayBitDepth as Any? ?? null,
+            "lossy": lossy,
+            "certainty": level, "confirmed": certainty.isConfirmed, "estimate": certainty.isEstimate,
+            "upcoming": upcoming,
+            "deviceRateHz": s.deviceRateHz as Any? ?? null,
+            "deviceBitDepth": s.deviceBitDepth as Any? ?? null,
+            "decoderFeed": s.decoderFeed as Any? ?? null,
+            "displayKeptAwake": s.displayKeptAwake as Any? ?? null,
+            "otherRateSwitchers": s.otherRateSwitchers ?? [],
+            // Music's own text for the file is free-form, so only what it was taken to mean is returned.
+            "fileKindSaysLossy": s.trackKind.flatMap(TrackKind.isLossy) as Any? ?? null,
+            "processorPercent": s.resourceUse?.processorPercent as Any? ?? null,
+            "memoryBytes": s.resourceUse.map { Int($0.memoryBytes) } as Any? ?? null
+        ]
+    }
+
+    public static var schema: [String: Any] {
+        let rate: [String: Any] = ["type": ["integer", "null"], "minimum": 1, "maximum": 768_000]
+        let depth: [String: Any] = ["type": ["integer", "null"], "minimum": 1, "maximum": 32]
+        let boolean: [String: Any] = ["type": "boolean"]
+        let upcoming: [String: Any] = [
+            "type": ["object", "null"], "additionalProperties": false,
+            "required": ["bitDepth", "changesCurrentItem", "rateHz", "stage"],
+            "properties": [
+                "stage": ["enum": stages], "rateHz": ["type": "integer", "minimum": 1, "maximum": 768_000],
+                "bitDepth": ["type": "integer", "minimum": 1, "maximum": 32], "changesCurrentItem": boolean
+            ]
+        ]
+        let properties: [String: Any] = [
+            "snapshotAt": ["type": "string", "format": "date-time"],
+            "playbackState": ["enum": states + [null] as [Any]],
+            "sourceRateHz": rate, "sourceBitDepth": depth, "lossy": boolean,
+            "certainty": ["enum": FormatDisplay.Certainty.allCases.map(\.level)],
+            "confirmed": boolean, "estimate": boolean, "upcoming": upcoming,
+            "deviceRateHz": rate, "deviceBitDepth": depth,
+            "decoderFeed": ["enum": feeds + [null] as [Any]],
+            "displayKeptAwake": ["type": ["boolean", "null"]],
+            "otherRateSwitchers": [
+                "type": "array", "maxItems": 8, "items": ["enum": OtherRateSwitchers.knownNames]
+            ],
+            "fileKindSaysLossy": ["type": ["boolean", "null"]],
+            "processorPercent": ["type": ["number", "null"], "minimum": 0],
+            "memoryBytes": ["type": ["integer", "null"], "minimum": 0]
+        ]
+        return ["type": "object", "additionalProperties": false,
+                "required": properties.keys.sorted(), "properties": properties]
+    }
+}

@@ -31,6 +31,9 @@ public enum OtherRateSwitchers {
         )
     ]
 
+    /// Every name `running(among:)` can return, for readers that accept only names they know.
+    public static var knownNames: [String] { known.map(\.name) }
+
     /// The names of the known switchers among the running apps, each once, in the order of `known`.
     public static func running(among apps: [RunningAppIdentity]) -> [String] {
         known.filter { switcher in

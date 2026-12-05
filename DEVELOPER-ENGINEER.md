@@ -112,6 +112,7 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 | [`Sources/DamonPlatform/ResourceUse.swift`](Sources/DamonPlatform/ResourceUse.swift) | What RateCue and the processes it started use of the processor and of memory, for **Advanced Diagnostics**. |
 | [`Sources/DamonPlatform/DamonCLI.swift`](Sources/DamonPlatform/DamonCLI.swift) | Every CLI command. |
 | [`Sources/DamonPlatform/StreamWatchDeveloper.swift`](Sources/DamonPlatform/StreamWatchDeveloper.swift), [`StreamWatchModels.swift`](Sources/DamonPlatform/StreamWatchModels.swift) | Developer Mode: LaunchAgent status and control, saved models, keys in the Keychain. |
+| [`Sources/DamonPlatform/StreamWatchStatusText.swift`](Sources/DamonPlatform/StreamWatchStatusText.swift) | The wording for StreamWatch status, shared by the Developer Mode menu, its alerts, the session log and the CLI, and where the report is. |
 | [`Sources/Damon/main.swift`](Sources/Damon/main.swift) | `DamonApp`: the menu, the refresh loop, and the wiring between evidence, display and switching. |
 | [`Sources/Damon/ModelEditor.swift`](Sources/Damon/ModelEditor.swift), [`VerificationMonitor.swift`](Sources/Damon/VerificationMonitor.swift) | The Add Model form; the sensor monitor. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
@@ -861,8 +862,11 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, automatic-panel status, and the timing of the last predicted switch (`predictedSwitch`) from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
 | `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
 | `developer control <collector\|agent> <start\|stop\|restart>` | Start, stop or restart an already-installed user StreamWatch LaunchAgent. Requires Developer Mode. |
+| `developer report [--open]` | Say where the StreamWatch report is, whether it can be read and how old it is, as JSON. `--open` opens it, as **Open StreamWatch Report** does, and returns 1 when it cannot. |
+| `developer model check` | Ask the endpoint in use whether it answers and offers the model, as **Check Model Endpoint** does. Returns JSON with `readiness` (`ready`, `notConfigured`, `keyRefused`, `unreachable`, `modelNotOffered`) and exits 0 only when it is `ready`. A hosted endpoint is asked too, because a person ran the command. |
 | `developer model list` | List the models saved for the StreamWatch agent, where each one runs, and which is in use. Never prints a key. |
 | `developer model add --name <name> --url <endpoint> --model <id>` | Save a model. `--key-stdin` reads an API key from standard input; `--disable-thinking on`, `--cycle-pause <seconds>`; `--allow-internet` is required for a hosted endpoint. |
+| `developer model edit <name> [options]` | Change a saved model, as **Edit Model…** does: `--name <new-name>`, `--url`, `--model`, `--disable-thinking on\|off`, `--cycle-pause <seconds>`, and one of `--key-stdin`, `--clear-key` or `--anthropic-login`. Only what is named changes. The model in use is written to the agent's settings again and the agent is restarted if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model use <name>` | Point the agent at a saved model and restart it if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model models <name>` | List the models that endpoint offers. |
 | `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
@@ -874,15 +878,18 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
 ### Automating the menu app
 
 Every menu function has a CLI entry point, so scripts and test harnesses never
-need the menu or the clipboard. Commands that need the running app talk to it
-over a local request/response channel:
+need the menu or the clipboard. The rule is tested:
+[`InterfaceParityTests`](Tests/DamonTests/InterfaceParityTests.swift) reads the
+menu's source, and fails when a menu item has no command listed for it or when
+a listed command is missing from `RateCue --help`. Commands that need the
+running app talk to it over a local request/response channel:
 
 ```sh
 "$ratecue" app diagnostics             # the Copy Diagnostics text, plus access state
@@ -894,7 +901,19 @@ over a local request/response channel:
 "$ratecue" --credits
 ```
 
-The verification options do not request camera or microphone access; grant
+**A menu item tells you what it did.** A setting shows its new state in the
+menu. An item that only reads or checks something shows what it found when the
+read ends, because the menu has closed by then: **Check Model Endpoint** and
+**Refresh Status** in Developer Mode work this way. The items that start, stop
+or restart a StreamWatch service, and those that restart or stop the
+first-track capture, leave a line in the session log, whether the menu or a
+command asked.
+
+Two menu functions differ from their commands on purpose. **Read Open Music
+Lossless Panel…** asks you to confirm the reading before RateCue displays it,
+because Music's panel can hold the previous track's format; `probe-format
+--panel` prints the reading and does not put it in the menu bar. The
+verification options do not request camera or microphone access; grant
 that in the menu first. Any process running as you can use this channel, just
 as it can run the CLI. The full function-to-command table is in the
 [automation interface](MCP-SPECIFICATION.md#automation-interface).
@@ -1199,6 +1218,23 @@ health, report/database age and aggregate observation/cycle/finding counts.
 The panel can start, stop or restart either LaunchAgent and open or copy the
 current report/status.
 
+Each item reports what it did:
+
+| Menu item | What you see | Command |
+| --- | --- | --- |
+| **Check Model Endpoint** | An alert when the check ends: **The model endpoint is ready**, **did not answer**, **refused the API key**, or **The endpoint does not offer the model**, with the model's name and where it runs. Also a line in the session log. A hosted endpoint is asked. Choosing the model already in use under **Agent Model** does the same. | `developer model check` |
+| **Refresh Status** | An alert with the five status rows as they are after a full read. | `developer status` |
+| **Start**, **Stop**, **Restart** Collector or Agent | The status rows change, and the session log gets a line such as `StreamWatch collector: restart requested; now running (PID 412)`. A failure shows an alert. | `developer control` |
+| **Open StreamWatch Report** | The report opens; an alert if it has not been written. | `developer report --open` |
+| **Copy Developer Status** | The status JSON is on the clipboard. | `developer status` |
+
+Before this, **Check Model Endpoint** and **Refresh Status** both refreshed the
+rows of a menu that had already closed, so choosing them showed nothing. If a
+status read is already under way when you choose one, the check runs when that
+read ends. The wording is in
+[`StreamWatchStatusText.swift`](Sources/DamonPlatform/StreamWatchStatusText.swift),
+so the menu, the alert, the log and the command say the same thing.
+
 <p align="center">
   <img src="Branding/RateCue-Developer-Mode.png" alt="RateCue's Developer Mode menu. It shows the StreamWatch collector running and the agent stopped, the model in use, the report's age, and counts of observed tracks, cycles and findings, above commands to start, stop and restart each one. The Agent Model submenu lists a model on the local network and a hosted one.">
 </p>
@@ -1236,6 +1272,10 @@ pbpaste | "$ratecue" developer model add --name "Claude" \
 "$ratecue" developer model add --name "Claude Haiku" \
   --url https://api.anthropic.com/v1 --model claude-haiku-5-5 \
   --anthropic-login --allow-internet
+
+# Change a saved model, then ask its endpoint whether it is ready.
+"$ratecue" developer model edit "Ollama" --model qwen3:30b --cycle-pause 60
+"$ratecue" developer model check && echo ready
 ```
 
 A model on this Mac or your local network keeps everything the agent reads at
@@ -1290,11 +1330,19 @@ environment override are needed. The helper does not start RateCue or Music.
 Remove the host configuration to disable it; rebuilding, moving, or removing
 the app can break the configured path.
 
-By default the helper offers five read-only tools:
+By default the helper offers seven read-only tools:
 
-- `ratecue_get_diagnostics`: the redacted menu snapshot.
-- `ratecue_get_settings`: on/off preferences; device and local-audio choices
-  only as present or absent.
+- `ratecue_get_format`: the format on display (rate, depth or lossy), its
+  certainty level and whether it is confirmed or an estimate, the next track's
+  buffered or queued format, the device's format, which other rate switchers
+  are running, and RateCue's processor and memory use.
+- `ratecue_get_diagnostics`: the redacted menu snapshot, with the bit-depth
+  model's scores.
+- `ratecue_get_settings`: every on/off preference and the Switch Ahead lead;
+  device and local-audio choices only as present or absent.
+- `ratecue_get_app_info`: the version, the version of a newer release when a
+  check the app made found one, the Launch at Login state and whether the app
+  has Accessibility access. It makes no network request.
 - `ratecue_get_qualification_snapshot`: playback state, displayed source rate
   and depth, preferred device rate.
 - `ratecue_get_first_track_assessment`: delays, facts, rule hypothesis and
@@ -1302,14 +1350,22 @@ By default the helper offers five read-only tools:
 - `ratecue_get_streamwatch_status`: typed collector, agent and model status
   when Developer Mode is enabled.
 
-Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds five control
+Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds seven control
 tools: `ratecue_playback` (play, pause, next), `ratecue_set_preference`
-(Monitor Music, Auto Switch, MIDI Setup Switcher, Show Rate, Show Depth, Developer Mode),
+(Monitor Music, Auto Switch, MIDI Setup Switcher, Match Bit Depth, Pause Music
+While the Device Switches, Show Rate, Show Depth, Developer Mode),
+`ratecue_set_switch_ahead` (the Switch Ahead lead in milliseconds, or null for
+off), `ratecue_set_launch_at_login`,
 `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture`,
 and `ratecue_streamwatch_control` (start, stop or restart one existing
 StreamWatch LaunchAgent when Developer Mode is enabled).
 No tool writes audio hardware, selects a device, or returns device names,
-paths, titles or free-form text. Leave control off for a model-driven host
+paths, titles or free-form text. A control tool can set what the CLI can,
+apart from what the [automation interface](MCP-SPECIFICATION.md#automation-interface)
+lists with its reason: identifiers and paths, options that operate Music's
+interface or capture hardware, Presentation Mode and the automatic update
+check (a person confirms those), network requests, model endpoints and keys,
+and Quit. Leave control off for a model-driven host
 unless you accept that a model can misuse it.
 
 Scripts can call the helper without a model:
@@ -1471,6 +1527,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`AudioChangeMonitorTests.swift`](Tests/DamonTests/AudioChangeMonitorTests.swift) | Listener bookkeeping and the refresh gate, with a substitute driver. |
 | [`FirstTrackDiagnosticsTests.swift`](Tests/DamonTests/FirstTrackDiagnosticsTests.swift) | The trace recorder and its assessment. |
 | [`MCPAdapterTests.swift`](Tests/DamonTests/MCPAdapterTests.swift) | The MCP server and tools. |
+| [`InterfaceParityTests.swift`](Tests/DamonTests/InterfaceParityTests.swift) | The rule that every menu action has a command: the menu's source is read and each action is checked against `RateCue --help`. Also the wording of the Developer Mode results, `developer report`, and the MCP tools for the displayed format, the app information and the settings a control tool may change. |
 | [`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
 | [`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |

@@ -66,7 +66,7 @@ extension DecoderLifecycleTracker.Evidence {
 }
 
 public struct FormatDisplay {
-    public enum Certainty: String {
+    public enum Certainty: String, CaseIterable, Sendable {
         case verified = "Verified source format"
         case decoderConfirmed = "Confirmed by Music's decoder"
         case decoderReported = "Music's decoder report, unconfirmed"

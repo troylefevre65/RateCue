@@ -459,6 +459,62 @@ struct StreamWatchModelsTests {
         }
     }
 
+    @Test func theCommandLineChecksTheEndpointAndEditsASavedModel() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try fixture.installAgent("LOG_SCOPE = ENV('LOG_SCOPE', '')\n")
+        let developer = StreamWatchDeveloper(homeDirectory: fixture.home, userID: 501, runner: fixture.endpoint.run)
+        func run(_ args: String..., key: String? = nil) throws -> Int32 {
+            try DamonCLI.modelCommand(args, developer: developer, models: fixture.models, readKey: { key })
+        }
+
+        // Check Model Endpoint from the command line. The endpoint answers and does not list
+        // "local-model", and the exit code says so.
+        #expect(try run("check") == 1)
+        #expect(throws: (any Error).self) { try run("check", "extra") }
+
+        // Edit Model from the command line. The model in use is written to the agent's settings again.
+        #expect(throws: (any Error).self) { try run("edit", "local-model") }
+        #expect(throws: (any Error).self) { try run("edit", "local-model", "--allow-internet") }
+        #expect(throws: (any Error).self) { try run("edit", "Nobody", "--model", "a-model") }
+        #expect(throws: (any Error).self) { try run("edit", "local-model", "--disable-thinking", "maybe") }
+        #expect(try run("edit", "local-model", "--model", "a-model", "--cycle-pause", "120") == 0)
+        #expect(try fixture.environment()["LLM_MODEL"] == "a-model")
+        #expect(try fixture.environment()["CYCLE_PAUSE"] == "120")
+        #expect(try fixture.environment()["LLM_BASE_URL"] == "http://192.168.0.20:8080/v1")
+        let active = try #require(fixture.models.profile(named: "local-model"))
+        #expect(active.model == "a-model")
+        #expect(active.disableThinking)
+        #expect(fixture.models.state().activeID == active.id)
+        // The endpoint lists "a-model": ready.
+        #expect(try run("check") == 0)
+        // The agent was not running, so the edit did not start it.
+        #expect(!fixture.endpoint.calls.contains { $0.contains("bootstrap") })
+
+        // A rename keeps the model's identity, and so its key.
+        #expect(try run("edit", "local-model", "--name", "Workshop", "--key-stdin", key: " sk-test-1 ") == 0)
+        let renamed = try #require(fixture.models.profile(named: "Workshop"))
+        #expect(renamed.id == active.id)
+        #expect(fixture.models.profile(named: "local-model") == nil)
+        #expect(try fixture.keys.key(for: renamed.id) == "sk-test-1")
+        #expect(try run("edit", "Workshop", "--clear-key") == 0)
+        #expect(try fixture.keys.key(for: renamed.id) == nil)
+        #expect(throws: (any Error).self) { try run("edit", "Workshop", "--clear-key", "--key-stdin", key: "k") }
+        #expect(throws: (any Error).self) { try run("edit", "Workshop", "--key-stdin", key: "") }
+
+        // A model that is not in use is saved and nothing else: the agent's settings stay as they were.
+        #expect(try run("add", "--name", "Spare", "--url", "http://127.0.0.1:1234/v1", "--model", "b-model") == 0)
+        #expect(try run("edit", "Spare", "--url", "http://127.0.0.1:4321/v1") == 0)
+        #expect(fixture.models.profile(named: "Spare")?.baseURL == "http://127.0.0.1:4321/v1")
+        #expect(try fixture.environment()["LLM_BASE_URL"] == "http://192.168.0.20:8080/v1")
+        // Two models cannot share a name, and a hosted endpoint still needs the caller's consent.
+        #expect(throws: (any Error).self) { try run("edit", "Spare", "--name", "workshop") }
+        #expect(throws: (any Error).self) { try run("edit", "Spare", "--url", "https://api.openai.com/v1") }
+        #expect(fixture.models.profile(named: "Spare")?.baseURL == "http://127.0.0.1:4321/v1")
+        #expect(try run("edit", "Spare", "--url", "https://api.openai.com/v1", "--allow-internet") == 0)
+        #expect(fixture.models.profile(named: "Spare")?.reach == .internet)
+    }
+
     @Test func theAutomationInterfaceNeverAsksAHostedEndpointOrNamesItsHost() throws {
         let fixture = try Fixture(environment: "LLM_BASE_URL=https://api.openai.com/v1\nLLM_API_KEY=sk-open-1\nLLM_MODEL=a-model\n")
         defer { fixture.remove() }
