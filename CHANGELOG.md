@@ -2,7 +2,7 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.4.1] - 2026-12-05
 
 ### Changed
 
@@ -116,7 +116,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
-[Unreleased]: https://github.com/troylefevre65/RateCue/compare/v0.4.0...HEAD
+[0.4.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.4.1
 [0.4.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.4.0
 [0.3.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.3.0
 [0.2.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.2.1

@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.4.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.4.1 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -696,8 +696,8 @@ gone back to was played earlier in the session. Until its new item reports,
 the only decoder evidence recorded for it is its earlier item's, whose
 deadline is long past, and the switcher declines it, as it should.
 
-**Commands from outside Music's window.** Part of the same option, in builds
-after 0.4.0. Through 0.4.0 they were not covered, and it was heard. On Dec 5,
+**Commands from outside Music's window.** Part of the same option, from
+0.4.1 on. Through 0.4.0 they were not covered, and it was heard. On Dec 5,
 2026 the listener skipped forward and back from the iTunes Remote app on iOS,
 with **Switch Ahead of Track Change** on, and reported that playback
 stuttered where the sample rate changed. The records show why. Music logs a
@@ -1016,7 +1016,7 @@ Not settled by that session:
 - Choosing another track by hand, a skip made before Music has queued anything after the current track, and going back in the last seconds of a track are still followed by the decoder report, after the track begins.
 - No run has been made at a natural track change with **Switch Ahead of Track Change** on and the pause off since the change of scheduling.
 
-Found since, on Dec 5, 2026: through 0.4.0 a skip or a step back made from the iTunes Remote app was also followed by the decoder report, after the track began, and playback stuttered where the format changed. Builds after 0.4.0 read the record Music's player logs for such a command. **Commands from outside Music's window** above has the records.
+Found since, on Dec 5, 2026: through 0.4.0 a skip or a step back made from the iTunes Remote app was also followed by the decoder report, after the track began, and playback stuttered where the format changed. From 0.4.1 on RateCue reads the record Music's player logs for such a command. **Commands from outside Music's window** above has the records.
 
 This module does not qualify catalog source format.
 
