@@ -818,8 +818,42 @@ steps back 0.6 s apart, described under **Switching on a step back**, and is
 corrected in turn. Four of the skips forward followed a step back, and each
 was prepared. In all four the item for the track left was the one Music
 logged second, the order the old rule handled too, so the corrected rule has
-not yet met, on a DAC, the order that failed. Nor has the correction for two
-quick steps back been heard.
+not yet met, on a DAC, the order that failed.
+
+The build with that correction ran from 15:39 on the same day: nine commands
+from the Remote app, six skips and three steps back. Four of the five skips
+to a track of another format were prepared, the request 20 to 26 ms after
+the command and the change finished 616 to 621 ms before the report. So was
+the first step back, 477 ms before. Two changes were not in time.
+
+The first was again the second of two steps back, 555 ms apart, and it did
+not turn on the correction: no item started between the command and the
+selection. This time the first step led to a 96 kHz track. Its format was
+written 397 ms after the command, and that write was still standing,
+awaiting the decoder report of an item that never played, when Music
+selected the second's item 784 ms after the second command. A second write
+is refused while one stands, so the decoder report changed the device:
+requested 346 ms after it and finished 849 ms after it. Music reported the
+item playing 317 ms after selecting it, and 333 ms on the earlier occasion.
+The device takes about half a second, so a write made at the selection
+would still have ended some 0.2 s into the track. The records are replayed
+in the same test file as far as the tracker and the watch go: they consider
+the write at the selection.
+
+The second was a skip forward 2.6 s after that track began. Music logged
+`ordered rendering` for the next item 236 ms before it logged the skip, and
+reported the item playing 101 ms after the skip, where the other skips to a
+track of another format took 1,142 to 1,162 ms. RateCue asked for the change
+22 ms after the command, and it finished 399 ms after the report. Why Music
+had the item ready is not known. It was seen once.
+
+So two limits remain for commands from outside the window and from within
+it alike: a second command while the write for the first is in flight or
+standing, and a track that Music plays sooner after the command than the
+device can change. In this run, too, no step back was followed by Music
+logging the new item first, so the corrected choice of the next item has
+still not met, on a DAC, the order that failed. Nor has the correction for
+an item starting between two steps back been exercised on one.
 
 Not looked at: other ways of commanding Music from outside its window, such
 as the keyboard's media keys and Control Center. Nothing in these records

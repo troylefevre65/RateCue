@@ -952,6 +952,57 @@ struct TrackTransitionRegressionTests {
         #expect(windowAgain == nil)
     }
 
+    // Two steps back from the Remote app 0.6 s apart again, with the build that follows the second.
+    // This time the first led to a 96 kHz track, and the item made for it never started. Music then
+    // had the track left ready before the skip that followed, and started it 101 ms after that skip.
+    private static let twoStepsBackAcrossAFormat: [Line] = [
+        .queued("15:41:31.656", "0x74d6261c00|I/PUO.01", variant: "audio-alac-stereo-44100-16"),
+        .render("15:41:44.616", "0x74d6261c00|I/PUO.01"),
+        .report("15:41:45.547", "0x74d6261c00|I/PUO.01", rate: 44_100, depth: 16),
+        .queued("15:41:46.156", "0x74cd628e00|I/LRD.01", variant: "audio-alac-stereo-44100-16"),
+        .player("15:41:48.393", "skipPrevious"),
+        .queued("15:41:48.779", "0x74cefcce00|I/ETI.01", variant: "audio-alac-stereo-96000-24"),
+        .player("15:41:48.948", "skipPrevious"),
+        .queued("15:41:49.732", "0x74ce42ce00|I/UCX.01", variant: "audio-alac-stereo-44100-16"),
+        .start("15:41:50.010", "0x74ce42ce00|I/UCX.01"),
+        .render("15:41:50.010", "0x74ce42ce00|I/UCX.01"),
+        .report("15:41:50.049", "0x74ce42ce00|I/UCX.01", rate: 44_100, depth: 16),
+        .queued("15:41:50.067", "0x74d0031c00|I/ETI.02", variant: "audio-alac-stereo-96000-24"),
+        .render("15:41:52.442", "0x74d0031c00|I/ETI.02"),
+        .player("15:41:52.678", "skipNext"),
+        .report("15:41:52.779", "0x74d0031c00|I/ETI.02", rate: 96_000, depth: 24),
+        .queued("15:41:52.879", "0x74ce42c000|I/PUO.02", variant: "audio-alac-stereo-44100-16")
+    ]
+
+    @Test func secondOfTwoQuickStepsBackIsFollowedWhenTheFirstsItemNeverStarts() throws {
+        let writes = try Self.commandWrites(Self.twoStepsBackAcrossAFormat)
+        try #require(writes.count == 3)
+        // The first step back leads to a 96 kHz track, and the device is set for it.
+        #expect(writes[0].at == Self.date("15:41:48.779"))
+        #expect(writes[0].command == .backRequested)
+        #expect(writes[0].new)
+        #expect(writes[0].upcoming?.lifecycle == "<0x74cefcce00|I/ETI.01>")
+        #expect(writes[0].upcoming?.rate == 96_000)
+        // The second, 555 ms after the first, leads one track further back. Music selects it 784 ms
+        // after the command and reports it playing 317 ms after that, which is less than the half
+        // second the device takes. The app considers a write here; while the first one's is in
+        // flight or standing it makes none, and the decoder report changes the device.
+        #expect(writes[1].at == Self.date("15:41:49.732"))
+        #expect(writes[1].command == .backRequested)
+        #expect(writes[1].origin == .elsewhere)
+        #expect(writes[1].new)
+        #expect(writes[1].upcoming?.stage == .queued)
+        #expect(writes[1].upcoming?.lifecycle == "<0x74ce42ce00|I/UCX.01>")
+        #expect(writes[1].upcoming?.rate == 44_100)
+        #expect(writes[1].upcoming?.depth == 16)
+        // The skip forward goes to the item Music made for the track left, already ordered to render.
+        #expect(writes[2].at == Self.date("15:41:52.678"))
+        #expect(writes[2].command == .skipRequested)
+        #expect(writes[2].upcoming?.lifecycle == "<0x74d0031c00|I/ETI.02>")
+        #expect(writes[2].upcoming?.rate == 96_000)
+        #expect(writes[2].upcoming?.depth == 24)
+    }
+
     @Test func twoRecordsOfOneCommandAreToldFromTwoCommands() {
         func event(_ kind: MusicDecoderEvent.Kind, player: Bool, at seconds: TimeInterval) -> MusicDecoderEvent {
             MusicDecoderEvent(
