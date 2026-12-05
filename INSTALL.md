@@ -6,7 +6,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.3.0.zip` from the [0.3.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.3.0) and double-click it to unzip.
+1. Download `RateCue-0.4.0.zip` from the [0.4.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.4.0) and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
 3. macOS will say it could not verify RateCue. That is expected: this preview is not notarized by Apple. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once.
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
@@ -66,7 +66,7 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
-To find out whether there is a newer version, choose **Check for Updates…** in the RateCue menu. If there is one, RateCue offers to open its download page. It does not download or install anything itself. Turn on **Check for Updates Automatically** to have RateCue look once a day and add a line to its menu when a newer version is out. Both come with the release after 0.3.0; in 0.3.0, look at the [releases page](https://github.com/troylefevre65/RateCue/releases).
+To find out whether there is a newer version, choose **Check for Updates…** in the RateCue menu. If there is one, RateCue offers to open its download page. It does not download or install anything itself. Turn on **Check for Updates Automatically** to have RateCue look once a day and add a line to its menu when a newer version is out. Both are new in 0.4.0; in 0.3.0 and earlier, look at the [releases page](https://github.com/troylefevre65/RateCue/releases).
 
 ## Uninstalling
 
@@ -94,7 +94,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.3.0.zip
+shasum -a 256 ~/Downloads/RateCue-0.4.0.zip
 ```
 
 Compare the result with the SHA-256 on the release page.
