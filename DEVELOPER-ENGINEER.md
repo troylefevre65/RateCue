@@ -344,6 +344,38 @@ A worked example at 44.1 kHz, where the prior is 70% 16-bit. A 24-bit decoder re
 
 `menu-status` prints the prior, each contribution and the unrounded posterior, so any reading can be recomputed by hand. The [specification](SPECIFICATION.md#4-confidence-model) has the rules the model must keep.
 
+### Known behavior: estimates after RateCue starts
+
+Start or restart RateCue while Music plays, and the track that is playing can show as an amber estimate, and so can the one after it. The reading turns green again at the first track whose label Music logs after RateCue started. This is expected, and it follows from what RateCue is. It gathers the cues Music gives about a track and correlates them. It has no reading of the format of its own, and it keeps the cues only in memory:
+
+- The tracker (`DecoderLifecycleTracker`) is empty at launch.
+- Music names an item's variant when it queues the item and when it starts buffering it, both before the item plays. In the run below it did not name it again when the track was resumed or started over.
+- A decoder report whose label only an earlier run of RateCue saw cannot be confirmed by this run. By [the cross-check](#the-cross-check), anything less than both records stays amber.
+
+At launch RateCue tries to recover the records with the [backfill](#backfill-from-log-show). It reads the log for 30 seconds on either side of where the track should have started, which for a new run is the time now less the track's position. That misses when the track did not play straight through from its start.
+
+**Observed on Dec 5, 2026.** RateCue was restarted at 9:35:44 AM during a 44.1 kHz / 16-bit track that the run before had shown in green. The track had been paused at 4:31:02 PM the day before, 89 seconds in, and resumed at 9:34:37 AM.
+
+| Time | What Music logged | What RateCue showed |
+| --- | --- | --- |
+| 9:34:37 AM | Resume: one decoder report for the item, 44.1 kHz / 16-bit. No record naming a variant. | Green `44.1 kHz / 16-bit` (the earlier run) |
+| 9:35:44 AM | Nothing. RateCue was restarted. | By 9:36:01 AM, `≈44.1 kHz / 16-bit` from Music's panel; `No current rate-consistent decoder format event in backfill.` |
+| 9:36:17 AM | A go-back command, then `ordered rendering` and a report of 44.1 kHz / 16-bit for the same item. No variant. | `≈44.1 kHz / 16-bit`, **Correlated bit depth, unverified** |
+| 9:40:07 AM | `ordered rendering` for the next item. No variant. | |
+| 9:40:21 AM | That item's report, 44.1 kHz / 16-bit. | `≈44.1 kHz / 16-bit`, as above |
+| 9:40:22 AM | The item after it is queued: `audio-alac-stereo-96000-24`. | |
+| 9:43:41 AM | That item starts buffering, with the same variant named. | |
+| 9:43:58 AM | Its report, 96 kHz / 24-bit. | Green `96 kHz / 24-bit` |
+
+- **The playing track.** The backfill read from about 9:32:40 to 9:33:40 AM, around 9:33:10, which is 9:35:44 less the position of 154 seconds. Music's only record for the item that morning was the report at 9:34:37, and it names no variant. The label was logged the afternoon before. By the morning the log no longer held that afternoon's decoder records: a query for 4:20 to 4:32 PM, when three tracks had started, returned none. So a deeper read of the log would not have found it either.
+- **The track after it.** Music queued the two later items 0.7 and 0.9 seconds after the track before each began. By that pattern it queued this one when the paused track began, at 4:29:33 PM the day before, for the earlier run to see. That morning it logged only `ordered rendering` and the report.
+- **What the estimates said.** Both read `≈44.1 kHz / 16-bit`, which is what the decoder reported. A 16-bit report without a label goes to [the bit-depth model](#the-bit-depth-model) as direct evidence. The evidence line read `decoder 44100 Hz / 16-bit at 9:36:17 AM; shown as an estimate: the stream's label was not seen`.
+- **The device.** It was already at 44.1 kHz / 16-bit, so nothing had to be written for either track. At 9:43:58 AM it was set to 96 kHz / 24-bit ahead of the track change, decided 169 ms before the predicted boundary.
+
+**What has not been observed.** A track without a label that needs a change of device format. [MIDI Setup Switcher](#midi-setup-switcher) acts on the decoder's report with or without the label. **Switch Ahead of Track Change** needs the variant Music queued or buffered, so by its rules the write for such a track would come after the track's report, not before the track. On Dec 4, 2026 a restart during a 44.1 kHz / 24-bit track left that track at `≈44.1 kHz / —` until it ended; why the backfill missed was not recorded.
+
+RateCue does not save cues between runs. Saving the formats it has confirmed and reading them back at launch would keep the green across a restart; it has not been built.
+
 ## Core Audio: what RateCue reads and writes
 
 ### Reading devices and the route
