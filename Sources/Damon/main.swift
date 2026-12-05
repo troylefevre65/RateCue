@@ -942,8 +942,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func formatDisplay() -> FormatDisplay {
+        // With Monitor Apple Music off there is no format to show, from the moment it is turned off: the
+        // last sample taken while it was on is not shown until the next one replaces it.
         return FormatDisplay(
-            verified: currentFormat, playback: previous?.playback, panel: panelSnapshot, epoch: epoch,
+            verified: currentFormat, playback: automation ? previous?.playback : nil, panel: panelSnapshot, epoch: epoch,
             depthEstimate: depthResolution(for: previous), decoder: decoderConfirmation(),
             decoderReport: unconfirmedDecoderReport(), trackKind: currentTrackKind
         )
@@ -986,6 +988,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             display.statusBarTitle(showRate: showRate, showDepth: showDepth, warning: warning)
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
+        // The mark leads whatever the title says, and stands alone when the title is empty.
+        if button.image == nil { button.image = MenuBarBrand.mark() }
+        let position: NSControl.ImagePosition = title.length == 0 ? .imageOnly : .imageLeading
+        if button.imagePosition != position { button.imagePosition = position }
+        // Dimmed while RateCue is not watching Music. The item still opens its menu.
+        if button.appearsDisabled == automation { button.appearsDisabled = !automation }
         // The model's scores explain an estimate; a confirmed format does not need them.
         // Nor does a decoder report shown as an estimate: its depth is one the model does not weigh.
         // Nor does a file Music describes as lossy: it has no bit depth to weigh.
@@ -998,7 +1006,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.toolTip = display.certainty.rawValue
             + (statusText == display.certainty.rawValue ? "" : " • \(statusText)") + correlation
             + (OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
-        button.setAccessibilityLabel("RateCue: \(title.string). \(display.certainty.rawValue).")
+        button.setAccessibilityLabel(
+            panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
+                ?? display.spokenLabel(showRate: showRate, showDepth: showDepth, warning: warning, status: statusText)
+        )
         publishMenuDiagnostics(display: display, title: title.string)
         if firstTrackTrace != nil {
             let source: FirstTrackTrace.DepthSource? = switch display.certainty {

@@ -547,8 +547,10 @@ struct DamonTests {
         let stopped = Playback(state: .stopped, trackID: nil, position: nil, file: nil, reportedRate: nil)
         let idle = FormatDisplay(verified: verified, playback: stopped)
         let cleared = idle.statusBarTitle(showRate: true, showDepth: true, warning: false)
-        #expect(cleared.string == "— / —")
+        // Nothing is playing, so there is no format to show: the name stands beside the mark, uncolored.
+        #expect(cleared.string == "RateCue")
         #expect(cleared.attribute(.foregroundColor, at: 0, effectiveRange: nil) == nil)
+        #expect(idle.text() == "— / —")
     }
 
     @MainActor

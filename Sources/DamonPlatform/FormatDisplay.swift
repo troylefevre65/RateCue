@@ -105,6 +105,8 @@ public struct FormatDisplay {
     /// Music reported a lossy rendition, or describes the track's file as one: there is a rate and no
     /// source bit depth.
     public let lossy: Bool
+    /// A track is playing. Only then is there a format to show, known or not.
+    public let playing: Bool
 
     public init(
         verified: Format, playback: Playback?, panel: PanelFormatSnapshot? = nil, epoch: Epoch? = nil,
@@ -112,7 +114,8 @@ public struct FormatDisplay {
         decoderReport: UnconfirmedDecoderReport? = nil, trackKind: TrackKindCue? = nil
     ) {
         var lossy = false
-        if playback?.state != .playing {
+        playing = playback?.state == .playing
+        if !playing {
             format = Format()
             certainty = .unknown
         } else if verified.rate != nil || verified.depth != nil {
@@ -164,8 +167,22 @@ public struct FormatDisplay {
         (showRate && format.rate != nil) || (showDepth && (format.depth != nil || lossy))
     }
 
+    /// Whether the menu bar has a format to show: a track is playing and at least one field is switched
+    /// on. Otherwise it shows the app's mark, with the app's name if `MenuBarBrand.idleName` gives one.
+    public func showsFormat(showRate: Bool, showDepth: Bool) -> Bool {
+        playing && (showRate || showDepth)
+    }
+
+    /// The text beside the mark in the menu bar. While a track plays it is the format, with `—` for a
+    /// field that is not known. With nothing playing, or with both fields hidden, it is `idleName`, or
+    /// nothing when that is nil. A warning puts `⚠` in front in every case.
     @MainActor
-    public func statusBarTitle(showRate: Bool, showDepth: Bool, warning: Bool) -> NSAttributedString {
+    public func statusBarTitle(
+        showRate: Bool, showDepth: Bool, warning: Bool, idleName: String? = MenuBarBrand.idleName
+    ) -> NSAttributedString {
+        guard showsFormat(showRate: showRate, showDepth: showDepth) else {
+            return NSAttributedString(string: [warning ? "⚠" : nil, idleName].compactMap { $0 }.joined(separator: " "))
+        }
         let label = text(showRate: showRate, showDepth: showDepth)
         let known = showsKnownField(showRate: showRate, showDepth: showDepth)
         let title = NSMutableAttributedString(string: warning ? "⚠ " : "")
@@ -178,10 +195,20 @@ public struct FormatDisplay {
         } else {
             nil
         }
-        title.append(NSAttributedString(
-            string: label.isEmpty ? "RateCue" : label, attributes: tint.map { [.foregroundColor: $0] } ?? [:]
-        ))
+        title.append(NSAttributedString(string: label, attributes: tint.map { [.foregroundColor: $0] } ?? [:]))
         return title
+    }
+
+    /// What VoiceOver reads for the menu bar item. With a format on show it is the format and how sure
+    /// it is. Otherwise it is the app's name and why there is none: `status`, the app's status line, or
+    /// the certainty when a track is playing with both fields hidden.
+    public func spokenLabel(showRate: Bool, showDepth: Bool, warning: Bool, status: String) -> String {
+        let mark = warning ? "⚠ " : ""
+        if showsFormat(showRate: showRate, showDepth: showDepth) {
+            return "RateCue: \(mark)\(text(showRate: showRate, showDepth: showDepth)). \(certainty.rawValue)."
+        }
+        let detail = playing ? certainty.rawValue : status
+        return "RateCue. \(mark)\(detail)" + (detail.hasSuffix(".") ? "" : ".")
     }
 }
 

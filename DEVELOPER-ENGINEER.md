@@ -86,6 +86,28 @@ The menu app runs one loop on the main actor: observe, decide, wait. How long it
 
 The wait ends at once when a Core Audio property listener fires or a decoder record other than a queueing record arrives. Calls that can block (Apple Events, log reads, device writes, panel reads) run in detached tasks, and their results are applied back on the main actor.
 
+### The menu bar item
+
+The item is an `NSStatusItem` whose button carries an image and a title ([`main.swift`](Sources/Damon/main.swift), `updateButton()`).
+
+- **The image** is RateCue's mark: the four bars and the target ring from the right half of the app icon. [`MenuBarBrand.swift`](Sources/DamonPlatform/MenuBarBrand.swift) draws it in code, 23 by 16 points, as a template image. A template image has no color of its own: macOS draws it in the menu bar's color, light or dark, and dims it with the button. The full-color icon is not used, because it is unreadable at that size and the menu bar would not recolor it.
+- **The title** comes from `FormatDisplay.statusBarTitle`. While a track plays and at least one field is switched on, it is the format, with `—` for a field that is not known. Otherwise it is `MenuBarBrand.idleName`, which is `RateCue`.
+- **Dimming.** `appearsDisabled` is set while **Monitor Apple Music** is off. The item still opens its menu.
+
+| State | Menu bar |
+| --- | --- |
+| **Monitor Apple Music** off | Mark and `RateCue`, dimmed |
+| Monitoring, and Music is closed, paused or stopped | Mark and `RateCue` |
+| A track is playing, both fields hidden | Mark and `RateCue` |
+| A track is playing, format known | Mark and the format, green or amber |
+| A track is playing, nothing known | Mark and `— / —` |
+
+To show the mark alone in the first three states, set `MenuBarBrand.idleName` to `nil`. Nothing else changes: the title is then empty, the button shows its image only, and the tests pin both answers ([`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift)).
+
+`menuTitle` in `menu-status` is the title, without the mark. It reads `RateCue` where it read `— / —` before the mark was added. A reader that wants the format should take `displayRateHz` and the fields beside it, which do not depend on the title's wording. VoiceOver reads the format and its certainty, or the name and the reason there is no format, such as `RateCue. Music monitoring is off.`
+
+**What has been checked, and what has not.** The title, the spoken label and the shape of the mark are tested. The mark was rendered from this code and looked at on light and dark backgrounds beside text in the menu bar's font. That rendering is a drawing of the item, not the item: the spacing macOS puts between the image and the title, and the dimmed look, were not seen in the menu bar when this was written.
+
 ### Code map
 
 | Path | What it does |
@@ -96,7 +118,8 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 | [`Sources/DamonPlatform/DecoderLifecycle.swift`](Sources/DamonPlatform/DecoderLifecycle.swift) | The parser for the three log records, the lifecycle tracker, and the `log stream` feed. |
 | [`Sources/DamonPlatform/MusicLogEvidence.swift`](Sources/DamonPlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing. |
 | [`Sources/DamonPlatform/MusicFormatPanel.swift`](Sources/DamonPlatform/MusicFormatPanel.swift) | The Accessibility reader for Music's Lossless panel. |
-| [`Sources/DamonPlatform/FormatDisplay.swift`](Sources/DamonPlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown. |
+| [`Sources/DamonPlatform/FormatDisplay.swift`](Sources/DamonPlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown, and the name when there is no format to show. |
+| [`Sources/DamonPlatform/MenuBarBrand.swift`](Sources/DamonPlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code as a template image, and whether the name stands beside it. |
 | [`Sources/DamonPlatform/TrackKind.swift`](Sources/DamonPlatform/TrackKind.swift) | What Music's description of a track's file says about its codec, for a track with no decoder report. |
 | [`Sources/DamonPlatform/AudioHardware.swift`](Sources/DamonPlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the two write functions. |
 | [`Sources/DamonPlatform/AudioChangeMonitor.swift`](Sources/DamonPlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
@@ -1531,6 +1554,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
 | [`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
+| [`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, and the shape of the mark, drawn into a bitmap and checked point by point. |
 | [`UpdateCheckTests.swift`](Tests/DamonTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/DamonTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/DamonTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |
