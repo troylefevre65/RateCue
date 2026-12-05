@@ -6,8 +6,13 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Changed
 
-- **Switch Ahead of Track Change** now also acts on a skip or a step back that reaches Music from outside its window, such as one made in the iTunes Remote app on iOS. Music's window logs only the commands made in it, and that was the record RateCue read. Music's player logs every one, and RateCue now reads that record as well. In 0.4.0 the device changed half a second or more into a track skipped to from the Remote app, which was heard as a stutter where the format changed. A command made in the window is logged twice and still counts once. Checked by replaying the log of the session in which the stutter was heard; not yet run on a DAC.
+- **Switch Ahead of Track Change** now also acts on a skip or a step back that reaches Music from outside its window, such as one made in the iTunes Remote app on iOS. Music's window logs only the commands made in it, and that was the record RateCue read. Music's player logs every one, and RateCue now reads that record as well. In 0.4.0 the device changed half a second or more into a track skipped to from the Remote app, which was heard as a stutter where the format changed. A command made in the window is logged twice and still counts once. On its first run on a DAC, 14 of 19 commands from the Remote app were prepared ahead; the other five showed the fault described under Fixed.
 - The session log and `predictedSwitch` in `menu-status` say when a command came from outside Music's window: `commandOrigin` is `window` or `elsewhere`. Music's log names no sender, so RateCue cannot say which remote control it was.
+
+### Fixed
+
+- A skip forward made after going back a track could change the device late, or to the wrong format first. After a step back Music has two tracks queued, the one you left and the one after it, and logs them in either order. RateCue took the one logged later for the next track, which was right only some of the time. It now takes the one Music has just queued anew. The same rule served skips made in Music's window and the **Up Next** line. Replayed from the records of the five skips on which it was heard; the corrected build has not yet been heard.
+- A track that needed no change of device when RateCue considered it on one skip was passed over on a later skip to it.
 
 ## [0.4.0] - 2026-12-05
 

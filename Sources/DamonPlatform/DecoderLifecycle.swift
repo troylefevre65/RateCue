@@ -526,8 +526,11 @@ public struct DecoderLifecycleTracker: Sendable {
     /// item began after it started buffering; for the item playing now, it is still the latest to report.
     ///
     /// A queued item counts when Music queued it after the item playing now began. Music queues one item
-    /// ahead, except after going back, when it queues two. So when it has queued nothing since the item
-    /// playing now began, the next item is one it queued while the item before that was playing.
+    /// ahead, except after going back, when it selects a variant for two within a few milliseconds, in
+    /// either order: the item it has just made for the track it left, which is next, and the item after
+    /// that, which it had queued before. So an item made since the item playing now began comes before
+    /// one that was only selected again. And when Music has queued nothing since the item playing now
+    /// began, the next item is one it queued while the item before that was playing.
     public func upcoming(
         now: Date, maximumPrebufferAge: TimeInterval = 900, maximumQueuedAge: TimeInterval = 3_600
     ) -> Upcoming? {
@@ -559,7 +562,9 @@ public struct DecoderLifecycleTracker: Sendable {
         }
         let starts = lifecycles.compactMap { $0.firstReport?.at }.sorted(by: >)
         let current = starts.first ?? .distantPast
-        var queued = unplayed.filter { $0.1.at > current }.max { $0.1.at < $1.1.at }
+        let since = unplayed.filter { $0.1.at > current }
+        let made = since.filter { ($0.0.queueings.first?.at ?? .distantPast) > current }
+        var queued = (made.isEmpty ? since : made).max { $0.1.at < $1.1.at }
         if queued == nil, starts.count > 1, now.timeIntervalSince(current) >= Self.queueingSettleTime {
             queued = unplayed.filter { $0.1.at > starts[1] }.max { $0.1.at < $1.1.at }
         }

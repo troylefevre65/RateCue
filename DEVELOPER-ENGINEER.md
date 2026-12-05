@@ -630,6 +630,27 @@ only if Music queued it after the current item began. Now, when Music has
 queued nothing in the 2 s since the current item began, an item it queued
 while the item before was playing, and that has not played, is taken as next.
 
+Which of the two is next was settled on Dec 5, 2026. One is an item Music
+has just made for the track it left, and it is next. The other is the item
+after that, which Music had queued before and now selects a variant for
+again. Music logs the two selections 7 to 11 ms apart, in either order. In
+13 pairs that day whose earlier queueing is in the record, the new item was
+logged second in eight and first in five. A skip forward followed seven of
+the 13, and the new item was the one that played each time. The tracker used
+to take the later of the two, which was right only when the new item came
+second. It now takes an item made since the item playing began before one
+that was queued earlier and selected again. If RateCue started after that
+earlier queueing and has no record of it, it cannot tell the two apart and
+takes the later, as before.
+
+One more thing kept a skip from being written. Each attempt at an early
+write marks its item, so that the loop does not try a predicted boundary
+again on every pass, and a skip was refused for an item so marked. An item
+that RateCue had wrongly taken for the next on one skip, and that needed no
+change of device then, was therefore passed over when it really was next. A
+write on a command no longer sets or reads the mark. A second write while
+one is in flight or standing is refused as before.
+
 **Switching on a step back.** Part of the same option. Music's Previous
 command restarts the item playing or, in its first seconds, goes to the item
 before it. Music logs the command either way: `play> cmd> goBack command`. Of
@@ -752,9 +773,32 @@ that led to another item comes to a decision to write the format of the item
 that then played, 192 ms or more before that item began to buffer on a skip
 and 300 ms or more before it on a step back. The skip made in the window
 after them comes to one decision, not two. The replay stops at the decision.
-The write itself has not yet run against the DAC for such a command: none
-has been made from the Remote app with a build that reads the player's
-record.
+
+The write first ran against the Eitr 2 later that day, from 15:07: 19
+commands from the Remote app that led to a track of another format, ten
+skips and nine steps back, among 44.1 kHz / 16-bit, 44.1 kHz / 24-bit and
+96 kHz / 24-bit. All nine steps back were prepared. Core Audio logged
+RateCue's request 373 to 480 ms after Music logged the command, which is
+when Music selected the item, and finished the change 69 to 537 ms before
+the item's first decoder report. Five of the ten skips were prepared too:
+the request came 15 to 27 ms after the command, and the change was finished
+76 to 631 ms before the report.
+
+The other five skips were heard as hiccups. The new record was read in time
+for each; what failed was older. All five were skips forward made after a
+step back, when Music has two items queued, and RateCue took the wrong one
+for the next, as described under **Switching on a skip**. Twice the item it
+took had the format the device already had, so nothing was written. Twice
+the item was the right one and still nothing was written: it had been taken
+on the skip before, and by the code's reading it was passed over for the
+mark that left. In those four the device changed 369 to 481 ms after the
+item's decoder report and finished 871 to 995 ms after it. Once RateCue
+wrote the other item's format, 44.1 kHz / 24-bit, ahead of a 16-bit track,
+and corrected it 478 ms after the report. StreamWatch's rows from those
+moments show the format RateCue expected next, and it was the other item's
+each time. Both faults are corrected in the same build, and the records of
+that minute are replayed in the same test file. The corrected build has not
+yet been heard.
 
 Not looked at: other ways of commanding Music from outside its window, such
 as the keyboard's media keys and Control Center. Nothing in these records

@@ -2124,8 +2124,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         let commandAge = Date().timeIntervalSince(requestedAt)
         guard let context = commandWriteContext(recordAge: commandAge, now: now),
-              let upcoming = decoderTracker.upcoming(now: Date()), !upcoming.changesCurrentItem,
-              predictiveAttemptLifecycle != upcoming.lifecycle else { return }
+              let upcoming = decoderTracker.upcoming(now: Date()), !upcoming.changesCurrentItem else { return }
         let skipAt = now - max(0, commandAge)
         startPredictedWrite(
             of: upcoming, endingTrackID: context.trackID, sample: context.sample, preferred: context.preferred,
@@ -2146,7 +2145,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let context = commandWriteContext(recordAge: queueingAge, now: now),
               decoderTracker.isNewlyQueued(event.lifecycle),
               let upcoming = decoderTracker.upcoming(now: Date()), upcoming.stage == .queued,
-              upcoming.lifecycle == event.lifecycle, predictiveAttemptLifecycle != upcoming.lifecycle else { return }
+              upcoming.lifecycle == event.lifecycle else { return }
         let queuedAt = now - max(0, queueingAge)
         startPredictedWrite(
             of: upcoming, endingTrackID: context.trackID, sample: context.sample, preferred: context.preferred,
@@ -2181,7 +2180,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         preferred: OutputDevice, pid: pid_t, leadMilliseconds: Int, boundary: TimeInterval, now: TimeInterval,
         command: (kind: TransportCommand, at: TimeInterval, origin: TransportCommandWatch.Origin)? = nil
     ) -> Bool {
-        predictiveAttemptLifecycle = upcoming.lifecycle
+        // The mark keeps the loop from trying a predicted boundary again on every pass. A command is a new
+        // occasion each time: an item that needed no write on one skip may need one on the next, and a
+        // write in flight or standing is already refused by `commandWriteContext`.
+        if command == nil { predictiveAttemptLifecycle = upcoming.lifecycle }
         let candidate = MIDISetupSwitchCandidate(
             epoch: epoch, trackID: trackID, rate: upcoming.rate, depth: upcoming.depth, source: .prebuffer,
             playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
