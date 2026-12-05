@@ -90,23 +90,34 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 
 The item is an `NSStatusItem` whose button carries an image and a title ([`main.swift`](Sources/Damon/main.swift), `updateButton()`).
 
-- **The image** is RateCue's mark: the four bars and the target ring from the right half of the app icon. [`MenuBarBrand.swift`](Sources/DamonPlatform/MenuBarBrand.swift) draws it in code, 23 by 16 points, as a template image. A template image has no color of its own: macOS draws it in the menu bar's color, light or dark, and dims it with the button. The full-color icon is not used, because it is unreadable at that size and the menu bar would not recolor it.
+- **The image** is RateCue's mark: the four bars and the target ring from the right half of the app icon. [`MenuBarBrand.swift`](Sources/DamonPlatform/MenuBarBrand.swift) draws it in code, 23 by 16 points. The icon's own picture is not used, because it is unreadable at that size.
+- **Its colors.** While **Monitor Apple Music** is on, the mark is in the icon's colors, read from [`Branding/RateCue-Icon-1024.png`](Branding/RateCue-Icon-1024.png): each bar runs from one color at its bottom to another at its top, and the line, ring, dot and ticks are one gold. `updateButton()` reads the button's `effectiveAppearance` on every pass and picks the set made for a dark or a light bar; the image is replaced only when the style changes. While monitoring is off, the mark is a template image, which has no color of its own: macOS draws it in the menu bar's color and dims it with the button.
+
+  | Part | Dark menu bar (the icon's colors), bottom to top | Light menu bar, bottom to top |
+  | --- | --- | --- |
+  | First bar | `#00B6FE` to `#2CF7FE` | `#007FB4` to `#00A6D8` |
+  | Second bar | `#528BFE` to `#9CCFFD` | `#2E5FD6` to `#5586EC` |
+  | Third bar | `#FEC684` to `#FDF5B9` | `#C08A2A` to `#DDB052` |
+  | Fourth bar | `#FFA419` to `#FFCE3B` | `#D98500` to `#ECA010` |
+  | Line, ring, dot and ticks | `#FEC130` | `#C08F00` |
+
+  The light set is not from the icon. The icon's cyan and cream all but vanish on a light bar, so each color there is a darker one of the same hue. The mark's colors never follow the reading: green and amber belong to the title. The target is gold, not the orange of an estimate, and on a light bar it was moved further from that orange for the same reason.
 - **The title** comes from `FormatDisplay.statusBarTitle`. While a track plays and at least one field is switched on, it is the format, with `—` for a field that is not known. Otherwise it is `MenuBarBrand.idleName`, which is `RateCue`.
 - **Dimming.** `appearsDisabled` is set while **Monitor Apple Music** is off. The item still opens its menu.
 
 | State | Menu bar |
 | --- | --- |
-| **Monitor Apple Music** off | Mark and `RateCue`, dimmed |
-| Monitoring, and Music is closed, paused or stopped | Mark and `RateCue` |
-| A track is playing, both fields hidden | Mark and `RateCue` |
-| A track is playing, format known | Mark and the format, green or amber |
-| A track is playing, nothing known | Mark and `— / —` |
+| **Monitor Apple Music** off | One-color mark and `RateCue`, dimmed |
+| Monitoring, and Music is closed, paused or stopped | Colored mark and `RateCue` |
+| A track is playing, both fields hidden | Colored mark and `RateCue` |
+| A track is playing, format known | Colored mark and the format, green or amber |
+| A track is playing, nothing known | Colored mark and `— / —` |
 
-To show the mark alone in the first three states, set `MenuBarBrand.idleName` to `nil`. Nothing else changes: the title is then empty, the button shows its image only, and the tests pin both answers ([`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift)).
+Two values in `MenuBarBrand` decide the look. To show the mark alone in the first three states, set `idleName` to `nil`: the title is then empty and the button shows its image only. To draw the mark in the menu bar's own color in every state, set `inColor` to `false`. Nothing else changes, and the tests pin both answers of each ([`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift)).
 
 `menuTitle` in `menu-status` is the title, without the mark. It reads `RateCue` where it read `— / —` before the mark was added. A reader that wants the format should take `displayRateHz` and the fields beside it, which do not depend on the title's wording. VoiceOver reads the format and its certainty, or the name and the reason there is no format, such as `RateCue. Music monitoring is off.`
 
-**What has been checked, and what has not.** The title, the spoken label and the shape of the mark are tested. The mark was rendered from this code and looked at on light and dark backgrounds beside text in the menu bar's font. That rendering is a drawing of the item, not the item: the spacing macOS puts between the image and the title, and the dimmed look, were not seen in the menu bar when this was written.
+**What has been checked, and what has not.** The title, the spoken label, the shape of the mark, its colors and when it has them are tested. The mark was rendered from this code and looked at on light and dark backgrounds beside text in the menu bar's font. That rendering is a drawing of the item, not the item. The one-color mark was loaded in the app on Dec 5, 2026, on a dark menu bar. The colored mark had not been loaded when this was written, and a light menu bar has not been tried at all, so the choice between the two sets from `effectiveAppearance` is untested there.
 
 ### Code map
 
@@ -119,7 +130,7 @@ To show the mark alone in the first three states, set `MenuBarBrand.idleName` to
 | [`Sources/DamonPlatform/MusicLogEvidence.swift`](Sources/DamonPlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing. |
 | [`Sources/DamonPlatform/MusicFormatPanel.swift`](Sources/DamonPlatform/MusicFormatPanel.swift) | The Accessibility reader for Music's Lossless panel. |
 | [`Sources/DamonPlatform/FormatDisplay.swift`](Sources/DamonPlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown, and the name when there is no format to show. |
-| [`Sources/DamonPlatform/MenuBarBrand.swift`](Sources/DamonPlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code as a template image, and whether the name stands beside it. |
+| [`Sources/DamonPlatform/MenuBarBrand.swift`](Sources/DamonPlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code: its shape, its colors for a dark and a light bar, when it has them, and whether the name stands beside it. |
 | [`Sources/DamonPlatform/TrackKind.swift`](Sources/DamonPlatform/TrackKind.swift) | What Music's description of a track's file says about its codec, for a track with no decoder report. |
 | [`Sources/DamonPlatform/AudioHardware.swift`](Sources/DamonPlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the two write functions. |
 | [`Sources/DamonPlatform/AudioChangeMonitor.swift`](Sources/DamonPlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
@@ -1554,7 +1565,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
 | [`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
-| [`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, and the shape of the mark, drawn into a bitmap and checked point by point. |
+| [`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, and the mark, drawn into a bitmap and checked point by point: its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |
 | [`UpdateCheckTests.swift`](Tests/DamonTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/DamonTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/DamonTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |

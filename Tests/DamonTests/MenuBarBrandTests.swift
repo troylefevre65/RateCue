@@ -157,4 +157,93 @@ struct MenuBarBrandTests {
         // The mark ends inside its image.
         #expect(center.x + size.height / 2 - MenuBarBrand.inset <= size.width)
     }
+
+    /// The mark drawn four times its size, as a bitmap.
+    private func drawn(_ style: MenuBarBrand.Style) throws -> NSBitmapImageRep {
+        let scale: CGFloat = 4
+        let size = MenuBarBrand.markSize
+        let rep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB,
+            bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        rep.size = size
+        let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        MenuBarBrand.draw(style)
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep
+    }
+
+    @Test func theMarkIsInColorOnlyWhileRateCueWatchesMusic() {
+        #expect(MenuBarBrand.inColor)
+        #expect(MenuBarBrand.style(monitoring: true, darkBar: true) == .color(darkBar: true))
+        #expect(MenuBarBrand.style(monitoring: true, darkBar: false) == .color(darkBar: false))
+        // Off: no color, so that the item dims as a whole.
+        #expect(MenuBarBrand.style(monitoring: false, darkBar: true) == .template)
+        #expect(MenuBarBrand.style(monitoring: false, darkBar: false) == .template)
+        // The one value that turns color off everywhere.
+        #expect(MenuBarBrand.style(monitoring: true, darkBar: true, inColor: false) == .template)
+    }
+
+    @MainActor
+    @Test func theColoredMarkHasTheIconsColorsAndTheSameShape() throws {
+        let colored = MenuBarBrand.mark(.color(darkBar: true))
+        // Not a template: the menu bar would replace its colors with its own.
+        #expect(!colored.isTemplate)
+        #expect(colored.size == MenuBarBrand.markSize)
+        #expect(MenuBarBrand.mark(.template).isTemplate)
+
+        let scale: CGFloat = 4
+        let size = MenuBarBrand.markSize
+        let center = MenuBarBrand.ringCenter
+        for darkBar in [true, false] {
+            let colors = MenuBarBrand.colors(darkBar: darkBar)
+            let rep = try drawn(.color(darkBar: darkBar))
+            func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor? {
+                rep.colorAt(x: Int(x * scale), y: rep.pixelsHigh - 1 - Int(y * scale))?.usingColorSpace(.sRGB)
+            }
+            /// How far a pixel is from a color, as the largest difference in any of red, green and blue.
+            func distance(_ pixel: NSColor?, _ hex: UInt32) -> CGFloat {
+                guard let pixel else { return 1 }
+                let wanted = MenuBarBrand.color(hex)
+                return max(
+                    abs(pixel.redComponent - wanted.redComponent), abs(pixel.greenComponent - wanted.greenComponent),
+                    abs(pixel.blueComponent - wanted.blueComponent)
+                )
+            }
+            #expect(colors.bars.count == MenuBarBrand.bars.count)
+            for (bar, pair) in zip(MenuBarBrand.bars, colors.bars) {
+                // Each bar runs from its bottom color to its top one.
+                #expect(distance(pixel(bar.midX, bar.minY + 1), pair.bottom) < 0.12)
+                #expect(distance(pixel(bar.midX, bar.maxY - 1), pair.top) < 0.12)
+            }
+            // The line, the dot and the ticks are the target's one color.
+            let lastBar = try #require(MenuBarBrand.bars.last)
+            #expect(distance(pixel((lastBar.maxX + center.x - MenuBarBrand.ringRadius) / 2, center.y), colors.target) < 0.05)
+            #expect(distance(pixel(center.x, center.y), colors.target) < 0.05)
+            let tick = (MenuBarBrand.ringRadius + MenuBarBrand.tickGap + size.height / 2 - MenuBarBrand.inset) / 2
+            #expect(distance(pixel(center.x + tick, center.y), colors.target) < 0.05)
+            // The four bars differ from one another, and the first is the coolest: more blue than red.
+            #expect(Set(colors.bars.map(\.top)).count == 4)
+            let first = try #require(pixel(MenuBarBrand.bars[0].midX, center.y))
+            #expect(first.blueComponent > first.redComponent + 0.4)
+        }
+        #expect(MenuBarBrand.colors(darkBar: true) != MenuBarBrand.colors(darkBar: false))
+
+        // Same shape as the one-color mark: ink in the same places.
+        let plain = try drawn(.template)
+        let inColor = try drawn(.color(darkBar: true))
+        var differing = 0
+        for x in 0..<plain.pixelsWide {
+            for y in 0..<plain.pixelsHigh {
+                let one = plain.colorAt(x: x, y: y)?.alphaComponent ?? 0
+                let other = inColor.colorAt(x: x, y: y)?.alphaComponent ?? 0
+                if abs(one - other) > 0.05 { differing += 1 }
+            }
+        }
+        #expect(differing == 0)
+    }
 }

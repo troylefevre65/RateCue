@@ -44,7 +44,7 @@ RateCue is for listeners who want to know what they are hearing, and for develop
 
 ## What the display means
 
-The menu bar item is RateCue's mark, the bars and target ring from its icon, followed by the format of the track that is playing.
+The menu bar item is RateCue's mark, the bars and target ring from its icon, followed by the format of the track that is playing. The mark is in the icon's colors while **Monitor Apple Music** is on, and those colors never change: green and amber belong to the format beside it.
 
 | Display | Meaning |
 | --- | --- |
@@ -55,7 +55,7 @@ The menu bar item is RateCue's mark, the bars and target ring from its icon, fol
 | Amber `≈44.1 kHz / lossy` | **Estimate, for a track that is not a stream.** Music plays some tracks outside its streaming player, such as a file you uploaded or bought, and logs no decoder report for them. When Music describes the file as AAC or MP3, RateCue shows that. |
 | Amber `≈96 kHz / —` | Only Music's reported sample rate is available. The bit depth is unknown and is not guessed. |
 | Neutral `— / —` | A track is playing and RateCue has no format for it. |
-| The mark and `RateCue` | There is no format to show: nothing is playing, or you have hidden both the sample rate and the bit depth. The item is dimmed while **Monitor Apple Music** is off. |
+| The mark and `RateCue` | There is no format to show: nothing is playing, or you have hidden both the sample rate and the bit depth. While **Monitor Apple Music** is off the item is dimmed and the mark has no color. |
 
 Green describes the format Music is decoding. It is Music's own account, cross-checked between separate parts of Music. It is not an independent measurement, and no color says anything about the samples that reach the DAC.
 

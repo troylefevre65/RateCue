@@ -78,6 +78,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var otherSwitchers: [String] = []
     private var otherSwitchersCheckedAt = -Double.infinity
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    /// How the mark in the menu bar item is drawn now, so that its image is replaced only on a change.
+    private var markStyle: MenuBarBrand.Style?
     private let menu = NSMenu()
     private var refresh: Task<Void, Never>?
     private var activationObserver: NSObjectProtocol?
@@ -989,7 +991,14 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
         // The mark leads whatever the title says, and stands alone when the title is empty.
-        if button.image == nil { button.image = MenuBarBrand.mark() }
+        // In the icon's colors while RateCue watches Music, in the set made for the bar's light or dark
+        // look; in the bar's own color, and dimmed, while it does not.
+        let darkBar = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let style = MenuBarBrand.style(monitoring: automation, darkBar: darkBar)
+        if markStyle != style || button.image == nil {
+            markStyle = style
+            button.image = MenuBarBrand.mark(style)
+        }
         let position: NSControl.ImagePosition = title.length == 0 ? .imageOnly : .imageLeading
         if button.imagePosition != position { button.imagePosition = position }
         // Dimmed while RateCue is not watching Music. The item still opens its menu.
