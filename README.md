@@ -10,7 +10,7 @@
   <a href="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml"><img src="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml/badge.svg" alt="macOS checks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue.svg" alt="License: GPL-3.0-only"></a>
   <img src="https://img.shields.io/badge/macOS-15%2B-lightgrey.svg" alt="macOS 15 or later">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.3.0-informational.svg" alt="Version 0.3.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.0-informational.svg" alt="Version 0.4.0"></a>
 </p>
 
 <p align="center">
@@ -40,21 +40,26 @@ The [installation guide](INSTALL.md) covers the permissions macOS asks for, upda
 
 RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch. [How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher and nine other projects.
 
-**Status: development preview (0.3.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. Switching for streamed tracks is experimental and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
+**Status: development preview (0.4.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. Switching for streamed tracks is experimental and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
 
 ## What the display means
+
+The menu bar item is RateCue's mark, the waveform and target ring from its icon, followed by the format of the track that is playing. The mark is in the icon's colors while **Monitor Apple Music** is on, and those colors never change: green and amber belong to the format beside it.
 
 | Display | Meaning |
 | --- | --- |
 | Green `96 kHz / 24-bit` | **Confirmed.** For a streamed track, Music's decoder reported this format for the track, it matches the variant Music selected for the track, and its rate matches the one Music's scripting interface gives. For an authorized local file, the file header agrees with Music's track rate. |
 | Green `44.1 kHz / lossy` | Confirmed in the same way, for a lossy stream. There is a rate and no source bit depth. |
 | Amber `≈96 kHz / 24-bit` | **Estimate.** A decoder report RateCue could not corroborate, usually because the track was already playing when RateCue started, or a snapshot of Music's Lossless panel. |
+| Amber `≈44.1 kHz / 32-bit` | **Estimate, because Music's own records disagree.** The decoder reports one format and the label of the stream Music selected says another. RateCue shows what the decoder reports, in amber, and **Copy Diagnostics** gives both. |
+| Amber `≈44.1 kHz / lossy` | **Estimate, for a track that is not a stream.** Music plays some tracks outside its streaming player, such as a file you uploaded or bought, and logs no decoder report for them. When Music describes the file as AAC or MP3, RateCue shows that. |
 | Amber `≈96 kHz / —` | Only Music's reported sample rate is available. The bit depth is unknown and is not guessed. |
-| Neutral `— / —` | No current source format is available. |
+| Neutral `— / —` | A track is playing and RateCue has no format for it. |
+| The mark and `RateCue` | There is no format to show: nothing is playing, or you have hidden both the sample rate and the bit depth. While **Monitor Apple Music** is off the item is dimmed and the mark has no color. |
 
 Green describes the format Music is decoding. It is Music's own account, cross-checked between separate parts of Music. It is not an independent measurement, and no color says anything about the samples that reach the DAC.
 
-A reading turns green only when separate parts of Music agree on it: the stream Music selected for the item, the format its decoder then reported, and the track's sample rate. Anything less stays amber, and a bit depth RateCue does not know is not guessed. [How a format is confirmed](DEVELOPER-ENGINEER.md#how-a-format-is-confirmed) gives the cross-check, the counts behind it, and the bit-depth model that produces the amber estimates.
+A reading turns green only when separate parts of Music agree on it: the stream Music selected for the item, the format its decoder then reported, and the track's sample rate. Anything less stays amber, and a bit depth RateCue does not know is not guessed. When the cues disagree, RateCue shows the best information it has, as an estimate. [How a format is confirmed](DEVELOPER-ENGINEER.md#how-a-format-is-confirmed) gives the cross-check, the counts behind it, and the bit-depth model that produces the amber estimates.
 
 The menu's **Status** line says how the selected device relates to a confirmed track format: **Device matches the track format**, or the two formats when they differ. For an estimate it says **Track format estimated**. Neither a device's configured rate nor a DAC LED establishes source bit depth.
 
@@ -123,11 +128,13 @@ Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the
 
 - **Music Automation denied:** grant access under **Privacy & Security → Automation**. The bundled app and terminal-launched CLI may require separate grants; `authorize-music` requests access for the CLI.
 - **Accessibility enabled but RateCue reports denied:** check **Music Evidence → Accessibility Access…** for the running build. Development builds should use the persistent `RateCue Local Development` signing identity; if a different identity was used, restore that identity before reauthorizing the exact `RateCue.app`.
+- **Amber for a track or two after RateCue starts:** this is expected. RateCue turns a reading green by checking Music's decoder report against the stream label Music logged before the track played, and it keeps those labels only while it runs. Started or restarted while Music plays, it looks back through Music's log for the label of the playing track and does not always find it, and the next track's label may have been logged before RateCue started too. Those tracks show what the decoder reports, as an amber estimate. Green returns with the first track Music queues after RateCue started. [Known behavior: estimates after RateCue starts](DEVELOPER-ENGINEER.md#known-behavior-estimates-after-ratecue-starts) has a timed example.
 - **Automatic depth waits or shows `—`:** Music must be playing with Now Playing available. The automatic reader can reopen an open panel or briefly open a closed panel, even while Music is active. Check **Advanced Diagnostics** for failures.
+- **`⚠ LosslessSwitcher Is Running…` in the menu:** LosslessSwitcher changes the device's sample rate too. With RateCue's MIDI Setup Switcher on as well, each can undo the other's change. Use one of them. RateCue does not quit other apps.
 - **Preferred device unavailable or route unconfirmed:** reconnect or select the intended device and check Music's actual output. RateCue does not silently select a replacement or reroute audio.
 - **Sensors unavailable:** camera and microphone verification requires a valid calibrated profile and separate permission; the packaged profile list is empty.
 
-Use **Advanced Diagnostics → Copy Diagnostics** for a status summary designed to omit track titles, paths, and device identifiers. **Advanced Diagnostics → Qualification Snapshot…** can copy or save a separate JSON report of qualified source evidence and output names; it does not include amber estimates. Review reports and system error text for sensitive information before sharing. Development builds have no configured updater.
+Use **Advanced Diagnostics → Copy Diagnostics** for a status summary designed to omit track titles, paths, and device identifiers. **Advanced Diagnostics** also shows how much of the processor and of memory RateCue itself is using. **Advanced Diagnostics → Qualification Snapshot…** can copy or save a separate JSON report of qualified source evidence and output names; it does not include amber estimates. Review reports and system error text for sensitive information before sharing. Development builds have no configured updater.
 
 ## Project guide
 

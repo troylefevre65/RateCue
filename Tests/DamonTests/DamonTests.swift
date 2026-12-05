@@ -461,6 +461,71 @@ struct DamonTests {
     }
 
     @MainActor
+    @Test func unconfirmedDecoderReportIsShownInAmberWithItsDepth() {
+        // Music's decoder says 32-bit and the stream's label says 16-bit. The cues disagree, so nothing is
+        // confirmed, and the best information is shown as an estimate.
+        let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 44_100)
+        let report = UnconfirmedDecoderReport(trackID: "catalog", rate: 44_100, depth: 32)
+        let display = FormatDisplay(verified: Format(), playback: playback, decoderReport: report)
+        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        #expect(display.certainty == .decoderReported)
+        #expect(display.certainty.rawValue == "Music's decoder report, unconfirmed")
+        #expect(display.certainty.level == "decoderReported")
+        #expect(display.certainty.isEstimate)
+        #expect(!display.certainty.isConfirmed)
+        #expect(title.string == "≈44.1 kHz / 32-bit")
+        #expect(display.text() == "≈44.1 kHz / 32-bit")
+        #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
+        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "≈32-bit")
+
+        // It outranks a reading of Music's panel and the model's estimate.
+        let estimate = DepthResolution(candidate: .bit16, score: 95, conflict: false, usedHighRatePrior: false, provenance: [])
+        let panel = PanelFormatSnapshot(format: Format(rate: 44_100, depth: 16), epoch: epoch, trackID: "catalog")
+        let ranked = FormatDisplay(
+            verified: Format(), playback: playback, panel: panel, epoch: epoch, depthEstimate: estimate,
+            decoderReport: report
+        )
+        #expect(ranked.certainty == .decoderReported)
+        #expect(ranked.format == Format(rate: 44_100, depth: 32))
+
+        // A confirmed report and an authorized local file's header outrank it.
+        let confirmed = FormatDisplay(
+            verified: Format(), playback: playback,
+            decoder: DecoderConfirmation(trackID: "catalog", rate: 44_100, depth: 16), decoderReport: report
+        )
+        #expect(confirmed.certainty == .decoderConfirmed)
+        #expect(confirmed.text() == "44.1 kHz / 16-bit")
+        let local = FormatDisplay(verified: Format(rate: 44_100, depth: 24), playback: playback, decoderReport: report)
+        #expect(local.certainty == .verified)
+
+        // A report for another track, or at a rate Music's track rate does not give, is not shown.
+        let other = FormatDisplay(
+            verified: Format(), playback: playback,
+            decoderReport: UnconfirmedDecoderReport(trackID: "previous", rate: 44_100, depth: 32)
+        )
+        #expect(other.certainty == .estimated)
+        #expect(other.text() == "≈44.1 kHz / —")
+        let otherRate = FormatDisplay(
+            verified: Format(), playback: playback,
+            decoderReport: UnconfirmedDecoderReport(trackID: "catalog", rate: 48_000, depth: 32)
+        )
+        #expect(otherRate.certainty == .estimated)
+        let paused = Playback(state: .paused, trackID: nil, position: nil, file: nil, reportedRate: nil)
+        #expect(FormatDisplay(verified: Format(), playback: paused, decoderReport: report).certainty == .unknown)
+
+        // A rendition that is not lossless, under a label that says it is.
+        let lossy = FormatDisplay(
+            verified: Format(), playback: playback,
+            decoderReport: UnconfirmedDecoderReport(trackID: "catalog", rate: 44_100, depth: nil)
+        )
+        #expect(lossy.certainty == .decoderReported)
+        #expect(lossy.lossy)
+        let lossyTitle = lossy.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        #expect(lossyTitle.string == "≈44.1 kHz / lossy")
+        #expect(lossyTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
+    }
+
+    @MainActor
     @Test func menuDisplaysCorrelatedDepthAsASeparateEstimate() {
         let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 96_000)
         let estimate = DepthResolution(
@@ -482,8 +547,10 @@ struct DamonTests {
         let stopped = Playback(state: .stopped, trackID: nil, position: nil, file: nil, reportedRate: nil)
         let idle = FormatDisplay(verified: verified, playback: stopped)
         let cleared = idle.statusBarTitle(showRate: true, showDepth: true, warning: false)
-        #expect(cleared.string == "— / —")
+        // Nothing is playing, so there is no format to show: the name stands beside the mark, uncolored.
+        #expect(cleared.string == "RateCue")
         #expect(cleared.attribute(.foregroundColor, at: 0, effectiveRange: nil) == nil)
+        #expect(idle.text() == "— / —")
     }
 
     @MainActor

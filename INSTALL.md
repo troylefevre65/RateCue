@@ -21,7 +21,13 @@ Play something. The menu bar shows the format, for example `44.1 kHz / 24-bit`. 
 
 From then on, when a track's sample rate or bit depth differs from the DAC's current setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup. Turn the switcher off to stop. Nothing is changed while it is off.
 
+**If you use LosslessSwitcher, quit it first.** It changes the device's sample rate too, and with both switching, each can undo the other's change. RateCue shows **⚠ LosslessSwitcher Is Running…** in its menu while it is open, and does not quit it for you.
+
 To have RateCue start with your Mac, turn on **Launch at Login** in its menu.
+
+## Keep the screen on while you listen (optional)
+
+Turn on **Presentation Mode** in the RateCue menu. While Music is playing, the display stays awake, the screen saver does not start, and the Mac does not lock its screen on its own. A minute after Music stops or is paused, your usual settings apply again. It needs **Monitor Apple Music** to be on, and it is off until you turn it on. Lock the screen yourself if you leave the Mac with others around.
 
 ## What macOS will ask for
 
@@ -31,7 +37,7 @@ To have RateCue start with your Mac, turn on **Launch at Login** in its menu.
 | Accessibility | Only if you turn on **Music Evidence → Automatically Read Music Panel (Experimental)** | Reading the format shown in Music's own Lossless panel |
 | Camera and Microphone | Only for the hardware verification features, which are off and need a calibrated profile that this preview does not include | Watching a DAC's indicator lights and listening for its relay |
 
-RateCue does not use the network. The one exception is **Developer Mode**, which is off by default and talks to a model server only if you set one up.
+RateCue uses the network only when you ask it to. **Check for Updates…** asks GitHub for the list of RateCue's releases, when you choose it, or once a day if you turn on **Check for Updates Automatically**. The request shows GitHub your network address, as any visit to a website does, and the version of RateCue you have. It carries nothing about you or what you play. **Developer Mode**, which is off by default, talks to a model server only if you set one up.
 
 ## With or without a log-privacy profile
 
@@ -60,6 +66,8 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
+To find out whether there is a newer version, choose **Check for Updates…** in the RateCue menu. If there is one, RateCue offers to open its download page. It does not download or install anything itself. Turn on **Check for Updates Automatically** to have RateCue look once a day and add a line to its menu when a newer version is out. Both come with the release after 0.3.0; in 0.3.0, look at the [releases page](https://github.com/troylefevre65/RateCue/releases).
+
 ## Uninstalling
 
 1. In the RateCue menu, turn off **Launch at Login**, then choose **Quit RateCue**.
@@ -79,6 +87,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 
 - **There is no "Open Anyway" button.** Try to open RateCue once more so that macOS records the block, then look again in **Privacy & Security**. Or remove the download flag in Terminal: `xattr -dr com.apple.quarantine /Applications/RateCue.app`
 - **No format appears.** Check that **Monitor Apple Music** is on and that Music is playing. Then check **System Settings → Privacy & Security → Automation** and make sure Music is enabled under RateCue.
+- **The DAC changes twice, or ends on the wrong rate.** Another app may be switching it as well. If the RateCue menu shows **⚠ LosslessSwitcher Is Running…**, quit LosslessSwitcher, or turn off **MIDI Setup Switcher** and let RateCue only show the format.
 - **The DAC does not change.** Check that your DAC is the one selected under **Select Output Device**, and that Music is playing through it. RateCue does not reroute audio.
 - **Something else.** See [Troubleshooting](README.md#troubleshooting) in the README, or [open an issue](https://github.com/troylefevre65/RateCue/issues).
 

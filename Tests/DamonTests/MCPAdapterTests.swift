@@ -299,7 +299,7 @@ struct MCPAdapterTests {
         let readMessages = Messages()
         let readOnly = server(control: false, readMessages)
         let listed = names(readMessages, readOnly)
-        #expect(listed.count == 5)
+        #expect(listed.count == 7)
         #expect(listed.values.allSatisfy { $0 })
         let unavailablePlayback = try await call(readOnly, readMessages, "ratecue_playback", ["command": "play"])
         #expect(String(describing: unavailablePlayback).contains("Invalid arguments"))
@@ -326,11 +326,11 @@ struct MCPAdapterTests {
         let controlMessages = Messages()
         let controlled = server(control: true, controlMessages)
         let all = names(controlMessages, controlled)
-        #expect(all.count == 10)
+        #expect(all.count == 14)
         #expect(all.filter { !$0.value }.keys.sorted() == [
             "ratecue_playback", "ratecue_restart_first_track_capture",
-            "ratecue_set_preference", "ratecue_stop_first_track_capture",
-            "ratecue_streamwatch_control"
+            "ratecue_set_launch_at_login", "ratecue_set_preference", "ratecue_set_switch_ahead",
+            "ratecue_stop_first_track_capture", "ratecue_streamwatch_control"
         ])
         let playReply = try await call(controlled, controlMessages, "ratecue_playback", ["command": "play"])
         let played = try #require(playReply["structuredContent"] as? [String: Any])

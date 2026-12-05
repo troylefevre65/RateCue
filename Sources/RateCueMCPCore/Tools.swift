@@ -8,8 +8,13 @@ public enum MCPToolset {
 
     private static let null = NSNull()
     private static let states = ["playing", "paused", "stopped"]
+    /// The on/off options a control tool may set. Left out on purpose: the options that name a device or
+    /// a path, the ones that operate Music's interface or capture hardware, and the two the
+    /// specification lets only a person turn on, after a confirmation: Presentation Mode, which stops
+    /// the screen locking on its own, and the automatic update check, which uses the network.
     private static let preferences = [
-        "monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "developerMode", "midiSetupSwitcher"
+        "monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "developerMode", "midiSetupSwitcher",
+        "midiMatchBitDepth", "midiSwitchPause"
     ]
     private static let commands = AppExchange.Action.playback.arguments!
 
@@ -37,9 +42,56 @@ public enum MCPToolset {
             "relayVerification": value.relayVerification,
             "developerMode": value.developerMode,
             "midiSetupSwitcher": value.midiSetupSwitcher,
+            "midiMatchBitDepth": value.midiSetupMatchBitDepth,
+            "midiSwitchAheadMilliseconds": value.midiSetupPredictiveLeadMilliseconds as Any? ?? null,
+            "midiSwitchPause": value.midiSetupPauseDuringSwitch,
+            "automaticUpdateCheck": value.automaticUpdateCheck,
+            "presentationMode": value.presentationMode,
             "preferredDeviceSelected": value.preferredOutputUID != nil,
             "localAudioAuthorized": value.authorizedAudioPath != nil
         ]
+    }
+
+    /// The format on display and how sure RateCue is of it. Before this tool an assistant could read the
+    /// bit-depth model's scores and not the format the menu bar shows.
+    public static func format(reader: @escaping MCPServer.Reader) -> MCPTool {
+        MCPTool(
+            name: "ratecue_get_format",
+            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, and the device's format. An estimate is unverified.",
+            outputSchema: FormatOutput.schema
+        ) { _, cancelled in try FormatOutput.make(reader(cancelled)) }
+    }
+
+    private static let loginStates = ["enabled", "requiresApproval", "notRegistered", "notFound"]
+
+    /// About, Launch at Login and Accessibility Access, as values. Nothing here is changed or requested.
+    static func appInformation(
+        version: @escaping @Sendable () throws -> String, reader: @escaping MCPServer.Reader,
+        exchange: @escaping Exchange
+    ) -> MCPTool {
+        MCPTool(
+            name: "ratecue_get_app_info",
+            description: "Read RateCue's version, the version of a newer release when a check for updates found one, whether Launch at Login is on, and whether the app has Accessibility access. Makes no network request.",
+            outputSchema: object([
+                "version": ["type": "string", "pattern": "^[0-9]+(\\.[0-9]+){0,3}$"],
+                "availableUpdateVersion": ["type": ["string", "null"], "pattern": "^[0-9]+(\\.[0-9]+){0,3}$"],
+                "launchAtLogin": ["enum": loginStates],
+                "accessibilityAccess": ["type": "boolean"]
+            ]),
+            timeout: 6
+        ) { _, cancelled in
+            // A version is digits and dots. Anything else, such as a development label, is not passed on.
+            func plain(_ text: String) -> String? { ReleaseVersion(text) == nil || text.hasPrefix("v") ? nil : text }
+            guard let own = plain(try version()) else { throw AppExchange.Failure.failed }
+            let update = try reader(cancelled).availableUpdateVersion
+            guard update == nil || update.flatMap(plain) != nil,
+                  let login = (try exchange(.loginItem, "status", 2) as? [String: Any])?["status"] as? String,
+                  loginStates.contains(login),
+                  let access = flag((try exchange(.diagnostics, nil, 2) as? [String: Any])?["accessibilityAccess"])
+            else { throw AppExchange.Failure.invalidResponse }
+            return ["version": own, "availableUpdateVersion": update as Any? ?? null,
+                    "launchAtLogin": login, "accessibilityAccess": access]
+        }
     }
 
     public static func diagnostics(reader: @escaping MCPServer.Reader) -> MCPTool {
@@ -96,25 +148,32 @@ public enum MCPToolset {
     }
 
     /// Read-only tools, plus control tools when the user has explicitly allowed them for this helper.
+    /// `MCP-SPECIFICATION.md` has the table of every RateCue function with its CLI command and tool.
     /// Nothing here writes audio hardware; rate switching stays with RateCue's deterministic engine.
     public static func standard(
         allowControl: Bool,
         reader: @escaping MCPServer.Reader = { try MenuDiagnosticsStore.readValidated(isCancelled: $0) },
         settings: SettingsStore = SettingsStore(),
         developer: StreamWatchDeveloper = StreamWatchDeveloper(),
+        version: @escaping @Sendable () throws -> String = { try AppInformation().version },
         exchange: @escaping Exchange = { try AppExchange.send($0, argument: $1, timeout: $2) }
     ) -> [MCPTool] {
         let boolean: [String: Any] = ["type": "boolean"]
         let integer: [String: Any] = ["type": ["integer", "null"], "minimum": 0]
         let outcome: [String: Any] = ["enum": ["observedByDeadline", "observedAfterDeadline", "notObservedByDeadline", "inconclusive"]]
-        let settingsOutput = object(Dictionary(uniqueKeysWithValues: (preferences + [
-            "autoReadMusicPanel", "cameraVerification", "relayVerification", "preferredDeviceSelected", "localAudioAuthorized"
-        ]).map { ($0, boolean as Any) }))
+        var settingsProperties = Dictionary(uniqueKeysWithValues: (preferences + [
+            "autoReadMusicPanel", "cameraVerification", "relayVerification", "preferredDeviceSelected",
+            "localAudioAuthorized", "automaticUpdateCheck", "presentationMode"
+        ]).map { ($0, boolean as Any) })
+        settingsProperties["midiSwitchAheadMilliseconds"] = ["type": ["integer", "null"], "minimum": 0, "maximum": 1_000]
+        let settingsOutput = object(settingsProperties)
         var tools = [
             diagnostics(reader: reader),
+            format(reader: reader),
+            appInformation(version: version, reader: reader, exchange: exchange),
             MCPTool(
                 name: "ratecue_get_settings",
-                description: "Read RateCue's on/off preferences. Device identity and local paths are reported only as present or absent.",
+                description: "Read RateCue's preferences: every on/off option and the Switch Ahead lead in milliseconds (null when off). Device identity and local paths are reported only as present or absent.",
                 outputSchema: settingsOutput
             ) { _, _ in try settingsObject(settings) },
             MCPTool(
@@ -254,7 +313,7 @@ public enum MCPToolset {
             },
             MCPTool(
                 name: "ratecue_set_preference",
-                description: "Turn one RateCue on/off preference on or off. Turning autoSwitch on lets RateCue's own qualified engine change the device rate; this tool never writes hardware itself.",
+                description: "Turn one RateCue on/off preference on or off. Turning autoSwitch or midiSetupSwitcher on lets RateCue's own engine change the device's format; this tool never writes hardware itself.",
                 inputSchema: [
                     "type": "object", "additionalProperties": false, "required": ["name", "enabled"],
                     "properties": ["name": ["enum": preferences], "enabled": boolean]
@@ -273,10 +332,42 @@ public enum MCPToolset {
                 case "showBitDepth": .showBitDepth(on)
                 case "developerMode": .developerMode(on)
                 case "midiSetupSwitcher": .midiSetupSwitcher(on)
+                case "midiMatchBitDepth": .midiSetupMatchBitDepth(on)
+                case "midiSwitchPause": .midiSetupPauseDuringSwitch(on)
                 default: throw AppExchange.Failure.failed
                 }
                 try settings.apply([edit])
                 return try settingsObject(settings)
+            },
+            MCPTool(
+                name: "ratecue_set_switch_ahead",
+                description: "Set Switch Ahead of Track Change: how many milliseconds before the predicted end of a track the MIDI Setup Switcher writes the next track's format, or null to turn it off. Experimental; an early write cuts into the end of the current track.",
+                inputSchema: [
+                    "type": "object", "additionalProperties": false, "required": ["leadMilliseconds"],
+                    "properties": ["leadMilliseconds": ["type": ["integer", "null"], "minimum": 0, "maximum": 1_000]]
+                ],
+                outputSchema: settingsOutput, readOnly: false,
+                accepts: {
+                    $0.count == 1 && ($0["leadMilliseconds"] is NSNull || whole($0["leadMilliseconds"], 0...1_000) != nil)
+                }
+            ) { arguments, _ in
+                try settings.apply([.midiSetupPredictiveLead(whole(arguments["leadMilliseconds"], 0...1_000))])
+                return try settingsObject(settings)
+            },
+            MCPTool(
+                name: "ratecue_set_launch_at_login",
+                description: "Turn Launch at Login on or off through the menu app. macOS may still ask the person to approve the login item.",
+                inputSchema: [
+                    "type": "object", "additionalProperties": false, "required": ["enabled"],
+                    "properties": ["enabled": boolean]
+                ],
+                outputSchema: object(["launchAtLogin": ["enum": loginStates]]), readOnly: false, timeout: 5,
+                accepts: { $0.count == 1 && flag($0["enabled"]) != nil }
+            ) { arguments, _ in
+                let argument = flag(arguments["enabled"])! ? "on" : "off"
+                guard let status = (try exchange(.loginItem, argument, 3) as? [String: Any])?["status"] as? String,
+                      loginStates.contains(status) else { throw AppExchange.Failure.invalidResponse }
+                return ["launchAtLogin": status]
             }
         ]
         return tools

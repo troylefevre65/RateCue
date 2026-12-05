@@ -16,9 +16,10 @@ In scope:
 - The experimental MCP helper, including any way to reach control tools without `RATECUE_MCP_ALLOW_CONTROL=1` or to bypass the output allowlist.
 - Diagnostics or traces that leak track titles, paths, device identifiers, or other private data despite their documented redaction.
 - Any path by which an estimate triggers a device write.
+- The update check: any way for an answer from the network to make RateCue open an address outside the project's release pages, or download or run anything.
 
 Out of scope:
 
 - The local app exchange does not authenticate other processes running as the same user; see [MCP-SPECIFICATION.md](MCP-SPECIFICATION.md).
 - Behavior of third-party model servers configured with `Scripts/local-agent.py`.
-- Development builds are not notarized and have no updater.
+- Development builds are not notarized and have no updater. The update check reports a newer release and installs nothing.

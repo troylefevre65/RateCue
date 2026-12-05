@@ -452,6 +452,81 @@ struct DecoderLifecycleTests {
         #expect(tracker.upcoming(now: Self.at(341))?.changesCurrentItem == true)
     }
 
+    // The item Music reported as 32-bit on 2026-12-04: the records above with that item's values. Its label
+    // says 16-bit, and its average bit rate is one that a 16-bit or a 24-bit stream at 44.1 kHz cannot have.
+    @Test func reportTheLabelDoesNotBackIsKeptAsAnEstimateWithWhatTheLabelSays() throws {
+        let start = Self.startRecord.replacingOccurrences(of: "[Peak/Avg 1140470/1001241]", with: "[Peak/Avg 2346352/2307880]")
+        let report = Self.reportRecord.replacingOccurrences(of: "[BitDepth 16]", with: "[BitDepth 32]")
+        #expect(start != Self.startRecord && report != Self.reportRecord)
+        let events = [
+            try #require(MusicDecoderEventParser.event(message: start, at: Self.at(0))),
+            try #require(MusicDecoderEventParser.event(message: report, at: Self.at(20)))
+        ]
+        #expect(events[0].depth == 16)
+        #expect(events[1].depth == 32)
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest(events)
+        let disputed = try #require(tracker.evidence(trackID: "t", estimatedStart: Self.at(20)))
+        #expect(!disputed.corroborated)
+        #expect(disputed.report.depth == 32)
+        #expect(disputed.selection == .variant(rate: 44_100, depth: 16))
+        #expect(disputed.selectionText == "the stream's label says 44.1 kHz / 16-bit")
+        #expect(disputed.statusText(time: "2:01:00 PM")
+            == "decoder 44100 Hz / 32-bit at 2:01:00 PM; shown as an estimate: the stream's label says 44.1 kHz / 16-bit")
+        // The bit-depth model weighs 16 bits against 24 and has no place for 32, so the report itself is shown.
+        #expect(UnconfirmedDecoderReport(trackID: "t", trackRate: 44_100, evidence: disputed)
+            == UnconfirmedDecoderReport(trackID: "t", rate: 44_100, depth: 32))
+        // Music's track rate has to stand behind it.
+        #expect(UnconfirmedDecoderReport(trackID: "t", trackRate: 48_000, evidence: disputed) == nil)
+
+        func evidence(_ events: [MusicDecoderEvent]) throws -> DecoderLifecycleTracker.Evidence {
+            var tracker = DecoderLifecycleTracker()
+            tracker.ingest(events)
+            return try #require(tracker.evidence(trackID: "t", estimatedStart: Self.at(20)))
+        }
+        func shown(_ evidence: DecoderLifecycleTracker.Evidence, rate: Int = 44_100) -> UnconfirmedDecoderReport? {
+            UnconfirmedDecoderReport(trackID: "t", trackRate: rate, evidence: evidence)
+        }
+        let tag = "<0x1|I/AAA.01>"
+
+        // Label and report agree on 32 bits: that is confirmed, and there is nothing to estimate.
+        let agreed = try evidence([Self.prebuffered(tag, 0, 44_100, 32), Self.reported(tag, 20, 44_100, 32)])
+        #expect(agreed.corroborated)
+        #expect(agreed.statusText(time: "noon") == "decoder 44100 Hz / 32-bit at noon")
+        #expect(shown(agreed) == nil)
+
+        // A 16- or 24-bit report the label does not back goes to the bit-depth model, which shows it.
+        let modelled = try evidence([Self.prebuffered(tag, 0, 96_000, 24), Self.reported(tag, 20, 96_000, 16)])
+        #expect(!modelled.corroborated)
+        #expect(shown(modelled, rate: 96_000) == nil)
+        #expect(modelled.statusText(time: "noon")
+            == "decoder 96000 Hz / 16-bit at noon; shown as an estimate: the stream's label says 96 kHz / 24-bit")
+
+        // No label was seen: the app started in the middle of the track.
+        let unseen = try evidence([Self.reported(tag, 20, 44_100, 32)])
+        #expect(unseen.selection == .unseen)
+        #expect(unseen.selectionText == "the stream's label was not seen")
+        #expect(shown(unseen)?.depth == 32)
+
+        // A rendition that is not lossless under a lossless label.
+        let lossyReport = try evidence([Self.prebuffered(tag, 0, 44_100, 16), Self.reported(tag, 20, 44_100, nil)])
+        #expect(lossyReport.statusText(time: "noon")
+            == "decoder 44100 Hz, not lossless, at noon; shown as an estimate: the stream's label says 44.1 kHz / 16-bit")
+        #expect(shown(lossyReport) == UnconfirmedDecoderReport(trackID: "t", rate: 44_100, depth: nil))
+
+        // A lossless report under a label that is not lossless, at a depth the model does not weigh either.
+        let lossyStart = MusicDecoderEvent(kind: .prebufferedLossy, lifecycle: tag, at: Self.at(0))
+        let lossyLabel = try evidence([lossyStart, Self.reported(tag, 20, 44_100, 20)])
+        #expect(lossyLabel.selection == .lossy)
+        #expect(lossyLabel.selectionText == "the stream's label is not lossless")
+        #expect(shown(lossyLabel)?.depth == 20)
+
+        // The variant Music logged when it queued the item stands in when it names none at buffering.
+        let queuedOnly = try evidence([Self.queued(tag, 0, 44_100, 16), Self.reported(tag, 20, 44_100, 32)])
+        #expect(queuedOnly.selection == .variant(rate: 44_100, depth: 16))
+        #expect(shown(queuedOnly)?.depth == 32)
+    }
+
     @Test func reportIsCorroboratedByTheVariantMusicBuffered() {
         func evidence(_ events: [MusicDecoderEvent], start: TimeInterval = 20) -> DecoderLifecycleTracker.Evidence? {
             var tracker = DecoderLifecycleTracker()

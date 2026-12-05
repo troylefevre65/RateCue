@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.3.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.4.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -17,6 +17,10 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 - [How a format is confirmed](#how-a-format-is-confirmed)
 - [Core Audio: what RateCue reads and writes](#core-audio-what-ratecue-reads-and-writes)
 - [Command line](#command-line)
+- [Checking for updates](#checking-for-updates)
+- [Presentation Mode](#presentation-mode)
+- [Other rate switchers](#other-rate-switchers)
+- [Processor and memory use](#processor-and-memory-use)
 - [Developer Mode](#developer-mode)
 - [Experimental MCP adapter](#experimental-mcp-adapter)
 - [Build, test and package](#build-test-and-package)
@@ -59,6 +63,10 @@ RateCue menu app
 - **Core Audio.** Property reads and listeners on the system, device, stream and process objects. Two properties are ever written, both behind the guards in [Writing a format](#writing-a-format). RateCue does no audio input or output.
 - **The snapshot.** The app writes `menu-status.json` atomically. `menu-status`, the MCP helper and [StreamWatch](https://github.com/troylefevre65/StreamWatch) read it.
 - **The request channel.** A client posts a distributed notification naming an allowlisted action, and the app answers in one owner-only file. See [How the channels work](#how-the-channels-work).
+- **Other apps.** RateCue reads the list of running apps to see whether LosslessSwitcher is among them, and only reports it. See [Other rate switchers](#other-rate-switchers).
+- **Its own cost.** RateCue reads the system's accounting for itself and for the processes it started, and shows it in **Advanced Diagnostics**. See [Processor and memory use](#processor-and-memory-use).
+- **The display.** With **Presentation Mode** on, one power assertion against display sleep while Music plays. See [Presentation Mode](#presentation-mode).
+- **The network.** One request, to GitHub, for the list of RateCue's releases, and only when the listener asks or has turned on the daily check. See [Checking for updates](#checking-for-updates). Developer Mode's model checks are the only other use.
 
 ### The refresh loop
 
@@ -78,6 +86,37 @@ The menu app runs one loop on the main actor: observe, decide, wait. How long it
 
 The wait ends at once when a Core Audio property listener fires or a decoder record other than a queueing record arrives. Calls that can block (Apple Events, log reads, device writes, panel reads) run in detached tasks, and their results are applied back on the main actor.
 
+### The menu bar item
+
+The item is an `NSStatusItem` whose button carries an image and a title ([`main.swift`](Sources/Damon/main.swift), `updateButton()`).
+
+- **The image** is RateCue's mark: the waveform from the left of the app icon, joined by a line to the target ring from its right. [`MenuBarBrand.swift`](Sources/DamonPlatform/MenuBarBrand.swift) draws it in code, 34 by 16 points. The icon's own picture is not used, because it is unreadable at that size. The icon's four tall bars, between its waveform and its ring, are left out.
+- **The waveform** keeps the icon's eleven bars. Their heights were measured in [`Branding/RateCue-Icon-1024.png`](Branding/RateCue-Icon-1024.png): 24, 53, 94, 147, 203, 283, 207, 145, 93, 49 and 24 pixels. In the mark they are 1, 2.5, 4.5, 7, 10, 14, 10, 7, 4.5, 2.5 and 1 points: the same proportions, made symmetric, and rounded to half points so that the ends are sharp on a Retina display. Each bar is 1 point wide with 1 point between bars, the narrowest that stays sharp. In the icon the bars and the spaces between them narrow toward the ends; in the mark they do not.
+- **Its colors.** While **Monitor Apple Music** is on, the mark is in the icon's colors, read from the same file: the waveform runs from one cyan at the bottom of the mark to another at its top, and the line, ring, dot and ticks are one gold. `updateButton()` reads the button's `effectiveAppearance` on every pass and picks the set made for a dark or a light bar; the image is replaced only when the style changes. While monitoring is off, the mark is a template image, which has no color of its own: macOS draws it in the menu bar's color and dims it with the button.
+
+  | Part | Dark menu bar (the icon's colors) | Light menu bar |
+  | --- | --- | --- |
+  | Waveform, bottom to top | `#00D6FE` to `#2FFAFE` | `#007FB4` to `#00A6D8` |
+  | Line, ring, dot and ticks | `#FEC130` | `#C08F00` |
+
+  The light set is not from the icon. The icon's cyan all but vanishes on a light bar, so each color there is a darker one of the same hue. The mark's colors never follow the reading: green and amber belong to the title. The target is gold, not the orange of an estimate, and on a light bar it was moved further from that orange for the same reason.
+- **The title** comes from `FormatDisplay.statusBarTitle`. While a track plays and at least one field is switched on, it is the format, with `—` for a field that is not known. Otherwise it is `MenuBarBrand.idleName`, which is `RateCue`.
+- **Dimming.** `appearsDisabled` is set while **Monitor Apple Music** is off. The item still opens its menu.
+
+| State | Menu bar |
+| --- | --- |
+| **Monitor Apple Music** off | One-color mark and `RateCue`, dimmed |
+| Monitoring, and Music is closed, paused or stopped | Colored mark and `RateCue` |
+| A track is playing, both fields hidden | Colored mark and `RateCue` |
+| A track is playing, format known | Colored mark and the format, green or amber |
+| A track is playing, nothing known | Colored mark and `— / —` |
+
+Two values in `MenuBarBrand` decide the look. To show the mark alone in the first three states, set `idleName` to `nil`: the title is then empty and the button shows its image only. To draw the mark in the menu bar's own color in every state, set `inColor` to `false`. Nothing else changes, and the tests pin both answers of each ([`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift)).
+
+`menuTitle` in `menu-status` is the title, without the mark. It reads `RateCue` where it read `— / —` before the mark was added. A reader that wants the format should take `displayRateHz` and the fields beside it, which do not depend on the title's wording. VoiceOver reads the format and its certainty, or the name and the reason there is no format, such as `RateCue. Music monitoring is off.`
+
+**What has been checked, and what has not.** The title, the spoken label, the shape of the mark, its colors and when it has them are tested. The mark was rendered from this code and looked at on light and dark backgrounds beside text in the menu bar's font. That rendering is a drawing of the item, not the item. Two earlier forms of the mark, with the icon's four tall bars in place of its waveform, were loaded in the app on Dec 5, 2026, on a dark menu bar: first in one color, then in the icon's colors. The mark with the waveform was loaded the same day at 12:39:44 PM, also on a dark menu bar, and is the one that was kept. A light menu bar has not been tried at all, so the choice between the two sets from `effectiveAppearance` is untested there.
+
 ### Code map
 
 | Path | What it does |
@@ -88,7 +127,9 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 | [`Sources/DamonPlatform/DecoderLifecycle.swift`](Sources/DamonPlatform/DecoderLifecycle.swift) | The parser for the three log records, the lifecycle tracker, and the `log stream` feed. |
 | [`Sources/DamonPlatform/MusicLogEvidence.swift`](Sources/DamonPlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing. |
 | [`Sources/DamonPlatform/MusicFormatPanel.swift`](Sources/DamonPlatform/MusicFormatPanel.swift) | The Accessibility reader for Music's Lossless panel. |
-| [`Sources/DamonPlatform/FormatDisplay.swift`](Sources/DamonPlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown. |
+| [`Sources/DamonPlatform/FormatDisplay.swift`](Sources/DamonPlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown, and the name when there is no format to show. |
+| [`Sources/DamonPlatform/MenuBarBrand.swift`](Sources/DamonPlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code: the icon's waveform and target ring, its colors for a dark and a light bar, when it has them, and whether the name stands beside it. |
+| [`Sources/DamonPlatform/TrackKind.swift`](Sources/DamonPlatform/TrackKind.swift) | What Music's description of a track's file says about its codec, for a track with no decoder report. |
 | [`Sources/DamonPlatform/AudioHardware.swift`](Sources/DamonPlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the two write functions. |
 | [`Sources/DamonPlatform/AudioChangeMonitor.swift`](Sources/DamonPlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
 | [`Sources/DamonPlatform/MIDISetupSwitcher.swift`](Sources/DamonPlatform/MIDISetupSwitcher.swift) | The experimental switcher: decision, deadline, write, readback, continuity check and predictive timing. |
@@ -98,8 +139,12 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 | [`Sources/DamonPlatform/MenuDiagnostics.swift`](Sources/DamonPlatform/MenuDiagnostics.swift), [`AppExchange.swift`](Sources/DamonPlatform/AppExchange.swift) | The `menu-status.json` snapshot and the request and response channel. |
 | [`Sources/DamonPlatform/FirstTrackDiagnostics.swift`](Sources/DamonPlatform/FirstTrackDiagnostics.swift) | The first-track trace recorder, its assessment and timeline. |
 | [`Sources/DamonPlatform/SettingsStore.swift`](Sources/DamonPlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/DamonPlatform/AppInformation.swift) | Preferences, in the `org.damon.BitStreamManager` domain; version and build. |
+| [`Sources/DamonPlatform/UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift) | The check for a newer release: the request to GitHub, version comparison, the daily schedule and the wording of the result. |
+| [`Sources/DamonPlatform/PresentationMode.swift`](Sources/DamonPlatform/PresentationMode.swift), [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift) | Keeping the display awake while Music plays; recognising LosslessSwitcher among the running apps and wording the warning. |
+| [`Sources/DamonPlatform/ResourceUse.swift`](Sources/DamonPlatform/ResourceUse.swift) | What RateCue and the processes it started use of the processor and of memory, for **Advanced Diagnostics**. |
 | [`Sources/DamonPlatform/DamonCLI.swift`](Sources/DamonPlatform/DamonCLI.swift) | Every CLI command. |
 | [`Sources/DamonPlatform/StreamWatchDeveloper.swift`](Sources/DamonPlatform/StreamWatchDeveloper.swift), [`StreamWatchModels.swift`](Sources/DamonPlatform/StreamWatchModels.swift) | Developer Mode: LaunchAgent status and control, saved models, keys in the Keychain. |
+| [`Sources/DamonPlatform/StreamWatchStatusText.swift`](Sources/DamonPlatform/StreamWatchStatusText.swift) | The wording for StreamWatch status, shared by the Developer Mode menu, its alerts, the session log and the CLI, and where the report is. |
 | [`Sources/Damon/main.swift`](Sources/Damon/main.swift) | `DamonApp`: the menu, the refresh loop, and the wiring between evidence, display and switching. |
 | [`Sources/Damon/ModelEditor.swift`](Sources/Damon/ModelEditor.swift), [`VerificationMonitor.swift`](Sources/Damon/VerificationMonitor.swift) | The Add Model form; the sensor monitor. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
@@ -121,6 +166,7 @@ RateCue asks Music for a small set of properties with raw Apple Events sent to M
 | Sample rate | `pSRt` | Music's reported rate for the track. |
 | Finish | `pStp` | The position at which Music stops playing the track, for the predicted boundary. |
 | Class and location | `pcls`, `pLoc` | The file behind a file track (`cFlT`), for header inspection. |
+| Kind | `pKnd` | Music's description of the track's file, read once for a track that has no decoder report. See [A track Music does not stream](#a-track-music-does-not-stream). |
 
 Events are sent with `.neverInteract` and a 0.35-second timeout, so a background read never raises a permission prompt. Only the **Monitor Apple Music** toggle and `authorize-music` ask. Error −1743 is reported as Automation denied. A read that straddles a track change is thrown away: the persistent ID is read twice and the state again, and if either moved, the observation fails and the next pass tries again.
 
@@ -289,6 +335,28 @@ There are two layers. A **confirmation** is what turns the reading green: Music'
 
 The cross-check is what earns the green. Stream selection and rendering are separate parts of Music, and each logs the format on its own. In two days of collected records (macOS 27.2), the variant chosen at buffering matched the format the decoder then reported for all 346 items that had both. The ALAC codec's own description of the stream was logged alongside 173 of them and included the same format each time. A lossy report was never preceded by a lossless variant. Music logs no record naming the variant at buffering for about one item in six; the variant it logged when it queued the item then stands in, and it agreed with the report on all 69 such items. Those are observations on one Mac and one listener's catalog. A track for which RateCue saw neither record stays amber.
 
+**When the cross-check fails.** The first item for which the two records disagreed was seen on Dec 4, 2026. Music selected the variant labelled `audio-alac-stereo-44100-16`, and the decoder reported 44.1 kHz / 32-bit. Its bit rate says the label is the one that is wrong. Apple's published ALAC encoder compresses the top 16 bits of a sample and writes the rest as they are: one byte for a 24-bit stream, two for a 32-bit one ([`ALACEncoder.cpp`](https://github.com/macosforge/alac/blob/master/codec/ALACEncoder.cpp), `bytesShifted`). At 44.1 kHz stereo each such byte costs 705,600 bits per second. Against the average bit rates Music logged on this Mac from Nov 27 to Dec 4, 2026:
+
+| Stream | Streams | Predicted, bits per second | Logged |
+| --- | --- | --- | --- |
+| Labelled 44.1 kHz / 16-bit | 539 | — | 897,603 (median) |
+| Labelled 44.1 kHz / 24-bit | 115 | 1,603,203 | 1,600,878 (median) |
+| That item, as 32-bit | 1 | 2,308,803 | 2,307,880 |
+
+So the stream holds 32 bits a sample. Whether the low 16 hold music, noise or zeros cannot be told from a bit rate, because they are stored as they are in every case. Of 1,330 decoder reports with a depth, 867 were 16-bit, 459 were 24-bit, and 4 were 32-bit, all four for that item.
+
+The rule for a disagreement is that **the best information is shown as an estimate**. Nothing is confirmed, and nothing known is left out:
+
+- A report the label does not back is never green. That is unchanged.
+- A 16- or 24-bit report goes to the bit-depth model below as direct evidence, and is shown in amber as the model's estimate. That is unchanged too.
+- A report at a depth the model does not weigh, such as 32-bit, or of a rendition that is not lossless, is shown from the report itself: `≈44.1 kHz / 32-bit`, with the certainty **Music's decoder report, unconfirmed** (`decoderReported` in `menu-status`). Until this change the depth was left out, and the menu read `≈44.1 kHz / —`. The code is `UnconfirmedDecoderReport` in [`FormatDisplay.swift`](Sources/DamonPlatform/FormatDisplay.swift).
+- It ranks below a confirmed format and above a panel snapshot and the model's estimate. Music's track rate must agree with it, as for a confirmation.
+- The decoder evidence line in **Copy Diagnostics** and `menu-status` gives both cues: `decoder 44100 Hz / 32-bit at 2:01:00 PM; shown as an estimate: the stream's label says 44.1 kHz / 16-bit`. When no label was seen it says so.
+
+**MIDI Setup Switcher** acts on the decoder's report whether or not the label backs it, as before, so the device was and is set to 32-bit for that item where the device offers it.
+
+One kind of disagreement still leaves the depth out: when accepted evidence inside the bit-depth model points both ways, 16-bit and 24-bit, the model publishes no candidate. See [The bit-depth model](#the-bit-depth-model).
+
 ### The bit-depth model
 
 Under the green there is still the correlated bit-depth model, which you see when a reading is amber. It starts from provisional, uncalibrated rate-conditioned priors (44.1 kHz: 70% 16-bit / 30% 24-bit; 88.2/96/176.4 kHz: 30% / 70%; 192 kHz: 5% / 95%; otherwise 50% / 50%), then updates the candidate probabilities with bounded evidence likelihood weights. Music panel and Music log/decoder observations share one independence family, so only the strongest non-conflicting weight from that family is multiplied; duplicate influences remain visible with zero log-odds effect. Accepted observations persist only within the unchanged playback context. A candidate is published only when accepted evidence exists, its posterior is at least 90%, and no conflict exists. These model outputs are not calibrated confidence claims.
@@ -310,6 +378,64 @@ A worked example at 44.1 kHz, where the prior is 70% 16-bit. A 24-bit decoder re
 **Advanced Diagnostics** shows the same arithmetic for the track that is playing. In this capture of a 44.1 kHz / 16-bit track, the rate prior contributes log-odds of −0.847 for 24-bit, which is ln(30/70), and the decoder report contributes −3.584, which is −ln 36. Their sum, −4.431, is a 24-bit probability of 1.2%, shown as 16-bit 99% / 24-bit 1%.
 
 `menu-status` prints the prior, each contribution and the unrounded posterior, so any reading can be recomputed by hand. The [specification](SPECIFICATION.md#4-confidence-model) has the rules the model must keep.
+
+### A track Music does not stream
+
+Not every track is a stream. Music played a file the listener had uploaded, and later one the listener had bought, outside its streaming player, and logged none of the three records for either. RateCue is left with the track rate from Music's scripting interface. A matched file may be played the same way; that was not checked.
+
+**Observed on Dec 5, 2026.** A track that began at 10:45:52 AM read `≈44.1 kHz / —`, **Music-reported rate, unverified**. Music gave it as class `shared track`, kind `AAC audio file`, cloud status `uploaded`, 256 kbps. In the log, the item before it stopped at 10:45:52 (`fpfs_StopPlayingItem`) and the item after it was created at 10:45:53 (`fpfs_CreatePlaybackItem`), and no item was logged for the track itself. Catalog streams come as `shared track` too, so the class does not tell the two apart. The kind does:
+
+| Cloud status | Kind, as Music gave it on this Mac |
+| --- | --- |
+| Subscription (the Apple Music catalog) | `Apple Music AAC audio file` |
+| Uploaded | `AAC audio file` |
+| Purchased | `Purchased AAC audio file` |
+| Unknown | `AAC audio file` |
+
+The rule is the one for disagreeing cues: **the best information is shown as an estimate**, and a field is not left blank when a cue gives it a value. So such a track now reads `≈44.1 kHz / lossy`, with the certainty **Music's track rate and file kind, unverified** (`trackKind` in `menu-status`).
+
+- **What a kind is taken to mean** (`TrackKind` in [`TrackKind.swift`](Sources/DamonPlatform/TrackKind.swift)). A kind that names AAC or MP3 is lossy. One that names Apple Lossless, AIFF or WAV is lossless, and gives no bit depth, so the depth stays `—`. A catalog item reads `Apple Music AAC audio file` whichever stream Music chooses for it, lossless ones included, so that kind says nothing and is not used. The text is in the language Music runs in; the codec names are what is matched, and they were checked in English only.
+- **When it is read.** Once for a track, after the search for a decoder report has ended without one and only while the display would otherwise show the rate alone. It costs three Apple Events: the persistent ID, the kind, and the persistent ID again. A stream has its report within about a second of starting, so the kind is not read for one.
+- **Where it ranks.** Below everything else: a confirmed format, an unconfirmed decoder report, a panel snapshot and the model's estimate all outrank it. If Music streams a track of such a kind after all and logs a decoder report, the report is what is shown.
+- **Where it shows.** The session log has one line, `Track kind: AAC audio file; shown as lossy, an estimate from Music's description of the file`. **Copy Diagnostics** has the same as **Track kind**, and `menu-status` carries Music's own text, `AAC audio file`, as `trackKind`. `probe-format` prints the kind for any playing track.
+
+**MIDI Setup Switcher** does not act on it. It acts on a decoder report or a fresh panel reading, and such a track has neither, so the device stays at the format of the track before.
+
+**What has been checked, and what has not.** The kinds in the table were read from Music on Dec 5, 2026, and `probe-format` from this build printed `Apple Music AAC audio file` for a catalog track that was playing. The classification, the display and its rank are tested ([`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift)). A matched file and an MP3 were not in the library to read.
+
+**Seen in the app on Dec 5, 2026**, with the build of `fb8059d`, for a bought file. A track of kind `Purchased AAC audio file` was playing and read `≈44.1 kHz / —`. Music's log had no item for it: the item before it stopped at 11:00:49.6 AM, and the next item, created at 11:00:50.9, began to play at 11:05:20.6. RateCue was started at 11:04:22 with that track playing. At 11:04:54, when its search of the log had ended without a report, it read the kind, logged `Track kind: Purchased AAC audio file; shown as lossy, an estimate from Music's description of the file`, and showed `≈44.1 kHz / lossy`, `trackKind` in `menu-status`. The next track, a catalog stream, was confirmed at `44.1 kHz / 16-bit` at 11:05:35. Not yet seen: an uploaded file with this build, and how soon the kind is read for a track that begins while RateCue is running.
+
+### Known behavior: estimates after RateCue starts
+
+Start or restart RateCue while Music plays, and the track that is playing can show as an amber estimate, and so can the one after it. The reading turns green again at the first track whose label Music logs after RateCue started. This is expected, and it follows from what RateCue is. It gathers the cues Music gives about a track and correlates them. It has no reading of the format of its own, and it keeps the cues only in memory:
+
+- The tracker (`DecoderLifecycleTracker`) is empty at launch.
+- Music names an item's variant when it queues the item and when it starts buffering it, both before the item plays. In the run below it did not name it again when the track was resumed or started over.
+- A decoder report whose label only an earlier run of RateCue saw cannot be confirmed by this run. By [the cross-check](#the-cross-check), anything less than both records stays amber.
+
+At launch RateCue tries to recover the records with the [backfill](#backfill-from-log-show). It reads the log for 30 seconds on either side of where the track should have started, which for a new run is the time now less the track's position. That misses when the track did not play straight through from its start.
+
+**Observed on Dec 5, 2026.** RateCue was restarted at 9:35:44 AM during a 44.1 kHz / 16-bit track that the run before had shown in green. The track had been paused at 4:31:02 PM the day before, 89 seconds in, and resumed at 9:34:37 AM.
+
+| Time | What Music logged | What RateCue showed |
+| --- | --- | --- |
+| 9:34:37 AM | Resume: one decoder report for the item, 44.1 kHz / 16-bit. No record naming a variant. | Green `44.1 kHz / 16-bit` (the earlier run) |
+| 9:35:44 AM | Nothing. RateCue was restarted. | By 9:36:01 AM, `≈44.1 kHz / 16-bit` from Music's panel; `No current rate-consistent decoder format event in backfill.` |
+| 9:36:17 AM | A go-back command, then `ordered rendering` and a report of 44.1 kHz / 16-bit for the same item. No variant. | `≈44.1 kHz / 16-bit`, **Correlated bit depth, unverified** |
+| 9:40:07 AM | `ordered rendering` for the next item. No variant. | |
+| 9:40:21 AM | That item's report, 44.1 kHz / 16-bit. | `≈44.1 kHz / 16-bit`, as above |
+| 9:40:22 AM | The item after it is queued: `audio-alac-stereo-96000-24`. | |
+| 9:43:41 AM | That item starts buffering, with the same variant named. | |
+| 9:43:58 AM | Its report, 96 kHz / 24-bit. | Green `96 kHz / 24-bit` |
+
+- **The playing track.** The backfill read from about 9:32:40 to 9:33:40 AM, around 9:33:10, which is 9:35:44 less the position of 154 seconds. Music's only record for the item that morning was the report at 9:34:37, and it names no variant. The label was logged the afternoon before. By the morning the log no longer held that afternoon's decoder records: a query for 4:20 to 4:32 PM, when three tracks had started, returned none. So a deeper read of the log would not have found it either.
+- **The track after it.** Music queued the two later items 0.7 and 0.9 seconds after the track before each began. By that pattern it queued this one when the paused track began, at 4:29:33 PM the day before, for the earlier run to see. That morning it logged only `ordered rendering` and the report.
+- **What the estimates said.** Both read `≈44.1 kHz / 16-bit`, which is what the decoder reported. A 16-bit report without a label goes to [the bit-depth model](#the-bit-depth-model) as direct evidence. The evidence line read `decoder 44100 Hz / 16-bit at 9:36:17 AM; shown as an estimate: the stream's label was not seen`.
+- **The device.** It was already at 44.1 kHz / 16-bit, so nothing had to be written for either track. At 9:43:58 AM it was set to 96 kHz / 24-bit ahead of the track change, decided 169 ms before the predicted boundary.
+
+**What has not been observed.** A track without a label that needs a change of device format. [MIDI Setup Switcher](#midi-setup-switcher) acts on the decoder's report with or without the label. **Switch Ahead of Track Change** needs the variant Music queued or buffered, so by its rules the write for such a track would come after the track's report, not before the track. On Dec 4, 2026 a restart during a 44.1 kHz / 24-bit track left that track at `≈44.1 kHz / —` until it ended; why the backfill missed was not recorded.
+
+RateCue does not save cues between runs. Saving the formats it has confirmed and reading them back at launch would keep the green across a restart; it has not been built.
 
 ## Core Audio: what RateCue reads and writes
 
@@ -760,33 +886,42 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Experimental: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `config set --midi-switch-pause on\|off` | Experimental: pause Music while that early write takes effect, and start it again afterwards (default off). |
+| `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
+| `config set --presentation-mode on\|off` | Keep the display awake, and the screen saver away, while Music is playing (default off). It needs `--monitor-music on`. |
+| `check-for-updates` | Ask GitHub for RateCue's releases and compare the newest with this version. Returns JSON. It makes one network request, and downloads and installs nothing. See [Checking for updates](#checking-for-updates). |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, automatic-panel status, and the timing of the last predicted switch (`predictedSwitch`) from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
 | `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
 | `developer control <collector\|agent> <start\|stop\|restart>` | Start, stop or restart an already-installed user StreamWatch LaunchAgent. Requires Developer Mode. |
+| `developer report [--open]` | Say where the StreamWatch report is, whether it can be read and how old it is, as JSON. `--open` opens it, as **Open StreamWatch Report** does, and returns 1 when it cannot. |
+| `developer model check` | Ask the endpoint in use whether it answers and offers the model, as **Check Model Endpoint** does. Returns JSON with `readiness` (`ready`, `notConfigured`, `keyRefused`, `unreachable`, `modelNotOffered`) and exits 0 only when it is `ready`. A hosted endpoint is asked too, because a person ran the command. |
 | `developer model list` | List the models saved for the StreamWatch agent, where each one runs, and which is in use. Never prints a key. |
 | `developer model add --name <name> --url <endpoint> --model <id>` | Save a model. `--key-stdin` reads an API key from standard input; `--disable-thinking on`, `--cycle-pause <seconds>`; `--allow-internet` is required for a hosted endpoint. |
+| `developer model edit <name> [options]` | Change a saved model, as **Edit Model…** does: `--name <new-name>`, `--url`, `--model`, `--disable-thinking on\|off`, `--cycle-pause <seconds>`, and one of `--key-stdin`, `--clear-key` or `--anthropic-login`. Only what is named changes. The model in use is written to the agent's settings again and the agent is restarted if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model use <name>` | Point the agent at a saved model and restart it if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model models <name>` | List the models that endpoint offers. |
 | `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
 | `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report and the buffered or queued next format. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
-| `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
+| `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device: the track's rate and kind as Music gives them, with `kindSaysLossy` when the kind names a codec. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
 | `test-fixture --kit <folder> [--device <uid-or-name>] [--allow-interrupt]` | Play and check a known local fixture. It can alter Music's playback and queue but does not write the DAC rate. |
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
 ### Automating the menu app
 
 Every menu function has a CLI entry point, so scripts and test harnesses never
-need the menu or the clipboard. Commands that need the running app talk to it
-over a local request/response channel:
+need the menu or the clipboard. The rule is tested:
+[`InterfaceParityTests`](Tests/DamonTests/InterfaceParityTests.swift) reads the
+menu's source, and fails when a menu item has no command listed for it or when
+a listed command is missing from `RateCue --help`. Commands that need the
+running app talk to it over a local request/response channel:
 
 ```sh
 "$ratecue" app diagnostics             # the Copy Diagnostics text, plus access state
@@ -798,7 +933,19 @@ over a local request/response channel:
 "$ratecue" --credits
 ```
 
-The verification options do not request camera or microphone access; grant
+**A menu item tells you what it did.** A setting shows its new state in the
+menu. An item that only reads or checks something shows what it found when the
+read ends, because the menu has closed by then: **Check Model Endpoint** and
+**Refresh Status** in Developer Mode work this way. The items that start, stop
+or restart a StreamWatch service, and those that restart or stop the
+first-track capture, leave a line in the session log, whether the menu or a
+command asked.
+
+Two menu functions differ from their commands on purpose. **Read Open Music
+Lossless Panel…** asks you to confirm the reading before RateCue displays it,
+because Music's panel can hold the previous track's format; `probe-format
+--panel` prints the reading and does not put it in the menu bar. The
+verification options do not request camera or microphone access; grant
 that in the menu first. Any process running as you can use this channel, just
 as it can run the CLI. The full function-to-command table is in the
 [automation interface](MCP-SPECIFICATION.md#automation-interface).
@@ -887,6 +1034,207 @@ For reproducible local input, generate the kit in a **new** directory:
   dist/QualificationKit/ALAC/Damon-96000Hz-24bit.m4a
 ```
 
+## Checking for updates
+
+RateCue can say whether a newer release is published. It cannot update itself: nothing is downloaded and nothing is installed. The code is [`UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift). It is new in 0.4.0.
+
+**When it runs.** When the listener chooses **Check for Updates…**, when a script runs `check-for-updates`, and once a day while **Check for Updates Automatically** is on. That option is off by default, and the menu asks for confirmation before turning it on.
+
+**The request.** One `GET` to GitHub's public API:
+
+```
+https://api.github.com/repos/troylefevre65/RateCue/releases?per_page=20
+Accept: application/vnd.github+json
+User-Agent: RateCue/<version>
+```
+
+It is sent in an ephemeral `URLSession` with no cookie store, cache or credential store, and it times out after 15 seconds. GitHub sees the network address the request comes from and the running version. Nothing about the listener, Music, the library or the device is sent, and nothing but this request is sent to anyone. Outside Developer Mode it is the only network request RateCue makes.
+
+**Why the list and not `releases/latest`.** GitHub's `releases/latest` leaves out pre-releases, and every RateCue preview is published as one. On December 4, 2026, with 0.2.1 and 0.3.0 published, it answered 404. So RateCue reads the list and chooses for itself.
+
+**Choosing the newest.** From the list, RateCue keeps each entry that is not a draft and whose tag is a version: an optional `v`, then one to four whole numbers separated by dots, such as `v0.3.0`. A tag such as `nightly` or `v0.4.0-rc1` is passed over. The newest is the one with the highest version, compared number by number, so 0.10.0 is newer than 0.9.9 and 0.3 equals 0.3.0. The position of an entry in the list does not matter.
+
+| Running version against the newest | Result |
+| --- | --- |
+| Older | A newer release is available |
+| The same, or newer (a build from source ahead of the releases) | Up to date |
+| No entry with a version for a tag | Up to date; no release is listed |
+
+**The page it offers.** The address is built from the tag: `https://github.com/troylefevre65/RateCue/releases/tag/<tag>`. A tag that passed the test above holds only digits, dots and a leading `v`. The `html_url` in GitHub's answer is not used, so no address from the network is ever opened.
+
+**Failures.** A check that fails says why and changes nothing.
+
+| What happened | What RateCue reports |
+| --- | --- |
+| No connection, or no answer within 15 seconds | GitHub could not be reached, with the system's reason |
+| HTTP 429, or 403 with `x-ratelimit-remaining: 0` | GitHub is limiting requests from this network |
+| Any other status but 200 | The status |
+| A 200 whose body is not a JSON list, or is over 4 MB | The answer was not a list of releases |
+| A running version that is not a version, as in a bundle with an edited `Info.plist` | No request is made |
+
+GitHub allows 60 requests an hour from one network address without an account. One check is one request.
+
+**The automatic check.** It first runs 30 seconds after the option is turned on or the app starts, if a day has passed since the last answer. After an answer it waits 24 hours; after a failure, one hour. A check made by hand counts, so choosing **Check for Updates…** puts the next automatic one a day off, including one that was already waiting. The time of the last answer is kept in the app's preferences as `updateCheckedAt`. The time of the last failure is kept in memory only.
+
+**What the listener sees.**
+
+- After **Check for Updates…**: an alert with the result. When a newer release exists, its first button opens the release's page.
+- After an automatic check: no alert. When a newer release exists, the menu gains a line, **RateCue <version> Is Available…**, which opens the same alert. The line stays until the app is quit.
+- While a check is in flight, the menu shows **Checking for Updates…**.
+- Every check adds one line to the session log, such as `Update check: 0.3.0 is up to date; the newest release is 0.3.0.`
+
+**From the command line.**
+
+```sh
+"$ratecue" check-for-updates
+```
+
+```json
+{
+  "currentVersion" : "0.3.0",
+  "newestVersion" : "0.3.0",
+  "page" : "https:\/\/github.com\/troylefevre65\/RateCue\/releases\/tag\/v0.3.0",
+  "updateAvailable" : false
+}
+```
+
+It exits 0 when GitHub answered, whether or not there is an update, and 1 with a message when the check failed. It does not need the menu app to be running.
+
+**What a release must do to be found.** Be published, not a draft, with a tag of the form `vX.Y.Z` that matches `CFBundleShortVersionString` in that build. Marking it a pre-release is fine.
+
+## Presentation Mode
+
+**Presentation Mode** keeps the display awake while Music is playing. With the display kept awake, macOS does not start the screen saver, and so the screen does not lock on its own. It is off by default, the menu asks before turning it on, and it is new in 0.4.0. The code is [`PresentationMode.swift`](Sources/DamonPlatform/PresentationMode.swift).
+
+**What it holds.** One power assertion, taken with `ProcessInfo.beginActivity(options: .idleDisplaySleepDisabled)`. `pmset -g assertions` lists it as:
+
+```
+PreventUserIdleDisplaySleep named: "RateCue Presentation Mode: Music is playing"
+```
+
+That is the assertion a video player holds. RateCue changes no system setting and sends no input events.
+
+**When it holds it.** After every refresh, RateCue holds the assertion if all of these are true, and gives it up otherwise:
+
+| Condition | Why |
+| --- | --- |
+| **Presentation Mode** is on | The listener's choice |
+| **Monitor Apple Music** is on | It is how RateCue knows what Music is doing |
+| Music is playing, or was seen playing less than 60 seconds ago | The 60 seconds cover a track change, a short pause, the pause RateCue makes around an early write, and a reading of Music that failed |
+
+So when an album ends, or Music is paused for more than a minute, the display follows the system's settings again. The assertion is also given up when RateCue quits.
+
+**Why the screen saver stays away.** The screen saver is started by `loginwindow`. Its program on macOS 27.2 carries the name `PreventUserIdleDisplaySleep` and the log message `PMNoDisplaySleepEnabled so do not launch screen saver`, beside `PMDisplaySleepIsBlocked IS blocked`. It also carries a managed setting, `DisableDisplaySleepBlockedForScreensaverLaunch`, by which an administrator can make the screen saver start anyway. That setting is not present on the development Mac.
+
+**What has been checked, and what has not.** The assertion is taken and given back, once, and `pmset` lists it as a display-sleep assertion: a test does this for real ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). In the running app on Dec 4, 2026, with the option turned on from the menu while Music played, `pmset -g assertions` listed `PreventUserIdleDisplaySleep` against RateCue with the reason above. The Mac has not yet been left idle for its screen saver delay (20 minutes on the development Mac) with Presentation Mode on, so the screen saver staying away is read from `loginwindow`, not yet watched. A report from macOS 12.1 on Apple's developer forum says a display-sleep assertion did not hold the screen saver off there.
+
+**What it does not do.** It does not stop a screen lock the listener asks for, a hot corner, or sleep from closing a lid. It does not keep the Mac awake when Music is not playing.
+
+`menu-status` carries `displayKeptAwake`, true while the assertion is held. The session log notes each time it is taken and given up.
+
+## Other rate switchers
+
+Two apps that each set the device's sample rate to follow Music will undo each other's work. RateCue looks for one it knows of and says so. It does nothing else about it: it does not quit, pause or change the other app, and its own switching carries on as set. The code is [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift). It is new in 0.4.0.
+
+**What is looked for.** The list holds one app:
+
+| App | Recognised by |
+| --- | --- |
+| [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher) | Bundle identifier `com.vincent-neo.LosslessSwitcher`, in any letter case, or an executable named `LosslessSwitcher` |
+
+Both were read from LosslessSwitcher 3.0 as installed. The executable name is there for a copy built from source under another identifier. A name that only begins the same way, such as `LosslessSwitcherHelper`, is not a match.
+
+**How.** Every five seconds, and each time the menu opens, RateCue reads the list of running apps from `NSWorkspace` and compares it with the list above. It reads only each app's bundle identifier and executable name.
+
+**What the listener sees.**
+
+- A line in the menu under **Status**: **⚠ LosslessSwitcher Is Running…**. Choosing it explains the conflict and what to do. The wording depends on whether RateCue is itself set to switch.
+- The warning mark `⚠` in the menu bar, only while **MIDI Setup Switcher** or **Auto Switch Sample Rate** is on. With RateCue only showing the format there is no conflict, and no mark.
+- A paragraph in the confirmation for **MIDI Setup Switcher**, if LosslessSwitcher is running when it is turned on.
+- A line in the session log when it starts and when it quits.
+
+`menu-status` carries `otherRateSwitchers`, the names of those running, and **Copy Diagnostics** has the same.
+
+**What has been checked, and what has not.** Matching is tested against LosslessSwitcher's identifiers ([`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift)). It was run with LosslessSwitcher 3.0 open on Dec 4, 2026: RateCue was started while LosslessSwitcher ran, logged that it was running one second after launch, showed the warning mark and carried the name in `menu-status`, and logged that it was no longer running when it was quit 20 seconds later. What the two apps do to a device when both switch has not been measured.
+
+## Processor and memory use
+
+**Advanced Diagnostics** has two lines for what RateCue itself costs the Mac. They are new in 0.4.0. The code is [`ResourceUse.swift`](Sources/DamonPlatform/ResourceUse.swift).
+
+```
+Processor: 2.9% of one core over the last minute (app 2.7%, helpers 0.2%); 3.1% since launch
+Memory: 29 MB (app 26 MB, helpers 3.1 MB)
+```
+
+**What is counted.**
+
+- **The app** is the RateCue process, the row named RateCue in Activity Monitor.
+- **Helpers** are the processes RateCue started. While **Monitor Apple Music** is on there is one that stays: the `log stream` child that reads Music's decoder records. A `log show` that fills a gap runs for a moment now and then. Activity Monitor lists them as `log`. With monitoring off there is no helper, and the lines leave the split out.
+- **Not counted:** work other processes do because RateCue asked. Music answers RateCue's Apple Events, the system's log service filters Music's records for the `log stream`, and `coreaudiod` carries out a format write. None of that can be told apart from the rest of what those processes do.
+
+**How to read the figures.**
+
+| Figure | Meaning |
+| --- | --- |
+| `2.9% of one core` | Processor time used, as a share of the time that passed. 100% is one core kept busy. It is the scale of **% CPU** in Activity Monitor and `top`. |
+| `over the last minute` | From the oldest sample in the last 60 seconds to the newest. In the first minute after launch the line says how long it covers, such as `over the last 25 seconds`. Before two samples three seconds apart it says `measuring`. |
+| `since launch` | All the processor time of the app and its helpers, over the time the Mac has been awake since the app started. Launch is in it. |
+| `Memory` | The memory charged to the process: the **Memory** column in Activity Monitor, MEM in `top`. A megabyte is 1,048,576 bytes, as in `top`. Helpers that have ended hold none. |
+
+Pointing at either line shows the app's resident memory and the most memory it has held. **Copy Diagnostics** has both lines with those two figures, and the names of the helpers.
+
+**How it is measured.** The refresh loop takes a sample every five seconds, and the menu takes one as it opens. A sample is three reads: `proc_pid_rusage` with `RUSAGE_INFO_V4` for the app, the same for each child that `proc_listchildpids` lists, and `getrusage(RUSAGE_CHILDREN)` for the children that have ended. The meter keeps the samples of the last minute.
+
+Two details matter:
+
+- `proc_pid_rusage` gives processor time in the units of the Mac's clock, not in nanoseconds. On Apple silicon a unit is 125/3 ns. Read as nanoseconds, the figure comes out some forty times too small. RateCue converts with `mach_timebase_info`, and a test compares the result with `getrusage`.
+- When a helper ends, there is a moment in which it is no longer listed and not yet counted among the ended. A sample taken then shows less helper time than the one before. The meter uses that sample's memory and leaves its processor time out, so nothing is lost or counted twice.
+
+Neither clock runs while the Mac sleeps.
+
+**`menu-status`** carries the same figures as `resourceUse`:
+
+| Field | Meaning |
+| --- | --- |
+| `processorPercent` | App and helpers, over the last `processorWindowSeconds`. Absent until measured. |
+| `appProcessorPercent`, `helperProcessorPercent` | The two parts of it. |
+| `processorPercentSinceLaunch` | App and helpers since the app started. |
+| `memoryBytes` | App and running helpers. |
+| `appMemoryBytes`, `helperMemoryBytes` | The two parts of it. |
+| `appResidentBytes`, `appPeakMemoryBytes` | The app's resident memory, and the most memory it has held. |
+| `helperProcesses` | The names of the helpers that are running. |
+
+The fields are not part of what makes RateCue rewrite the snapshot, so they change with it and do not cause a write of their own. The snapshot is rewritten at least every two seconds while the app runs.
+
+**Against the specification.** The [specification](SPECIFICATION.md#6-release-acceptance-criteria) limits RateCue to 1% of one core and 50 MB resident when idle, and 3% and 80 MB resident during normal playback. `processorPercent` and `appResidentBytes` are the figures to hold against those.
+
+**What has been checked, and what has not.** The reader was run from outside against the app on Dec 4, 2026, while it played a 44.1 kHz / 16-bit album with **MIDI Setup Switcher**, **Switch Ahead of Track Change** and Presentation Mode on:
+
+| Measure | RateCue | `log` |
+| --- | --- | --- |
+| This reader, over 25 s | 2.69% of one core, 25.8 MB | 0.25%, 3.1 MB |
+| `top`, over 5 s, straight after | 2.6%, 26M | 0.2%, 3136K |
+| This reader, over 90 s, six minutes later | 3.81%, 27.1 MB | 0.23%, 3.1 MB |
+| Since launch, 15 minutes | 3.30% | 0.30% |
+
+The reader agrees with `top`. The app's resident memory was 41.7 MB at the end, inside the 80 MB allowed during playback. The processor figures are another matter: with the helper, the 15 minutes since launch come to 3.6% of one core, which is over the 3% the specification allows during playback. These are spot samples on one Mac, taken while this session's own `menu-status` and `app logs` commands were being answered by the app, and they include launch and track changes. They are not a qualification run, and what the processor time goes on has not been looked into.
+
+Tests check the units against `getrusage`, follow a real child process from start to end, and cover the meter and the wording ([`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift)).
+
+**Readings in the app, and what Developer Mode costs.** The table above counts the app and its `log` child, which is all the outside reader followed. The lines count every process the app starts, so they read higher while Developer Mode is on: its status refresh starts short-lived processes every five seconds. `sqlite3` and `curl` were seen among the app's children, and the code also runs `launchctl print`. With the build loaded in the app the same day and a 44.1 kHz / 16-bit album playing, Developer Mode was turned off and on again from the command line, and `menu-status` gave these figures, each over the minute before:
+
+| Developer Mode | Window ending | App and helpers | App | Helpers |
+| --- | --- | --- | --- | --- |
+| On | 3:15:03 PM | 3.93% | 3.01% | 0.91% |
+| On | 3:16:14 PM | 3.65% | 2.69% | 0.96% |
+| Off | 3:17:22 PM | 2.50% | 2.27% | 0.23% |
+| Off, with a track change at 3:17:46 PM | 3:18:30 PM | 3.06% | 2.50% | 0.55% |
+| On | 3:19:38 PM | 3.68% | 2.70% | 0.98% |
+
+Without a track change in the window, Developer Mode on averaged 3.75% of one core and Developer Mode off read 2.50%, inside the 3% the specification allows during playback. The difference is about 1.2 points: 0.7 in the helpers and 0.5 in the app, which starts them and reads their output. That rests on one clean minute with Developer Mode off. With it off, only the `log` child was seen. Memory stayed between 25.8 and 28.0 MB throughout. The first minute after launch, which had a format switch in it, read 5.96%.
+
+The two lines in the menu itself have not been compared with `menu-status`.
+
 ## Developer Mode
 
 Developer Mode is off by default. Enable it explicitly with:
@@ -901,6 +1249,23 @@ StreamWatch collector and agent LaunchAgents, configured model, endpoint
 health, report/database age and aggregate observation/cycle/finding counts.
 The panel can start, stop or restart either LaunchAgent and open or copy the
 current report/status.
+
+Each item reports what it did:
+
+| Menu item | What you see | Command |
+| --- | --- | --- |
+| **Check Model Endpoint** | An alert when the check ends: **The model endpoint is ready**, **did not answer**, **refused the API key**, or **The endpoint does not offer the model**, with the model's name and where it runs. Also a line in the session log. A hosted endpoint is asked. Choosing the model already in use under **Agent Model** does the same. | `developer model check` |
+| **Refresh Status** | An alert with the five status rows as they are after a full read. | `developer status` |
+| **Start**, **Stop**, **Restart** Collector or Agent | The status rows change, and the session log gets a line such as `StreamWatch collector: restart requested; now running (PID 412)`. A failure shows an alert. | `developer control` |
+| **Open StreamWatch Report** | The report opens; an alert if it has not been written. | `developer report --open` |
+| **Copy Developer Status** | The status JSON is on the clipboard. | `developer status` |
+
+Before this, **Check Model Endpoint** and **Refresh Status** both refreshed the
+rows of a menu that had already closed, so choosing them showed nothing. If a
+status read is already under way when you choose one, the check runs when that
+read ends. The wording is in
+[`StreamWatchStatusText.swift`](Sources/DamonPlatform/StreamWatchStatusText.swift),
+so the menu, the alert, the log and the command say the same thing.
 
 <p align="center">
   <img src="Branding/RateCue-Developer-Mode.png" alt="RateCue's Developer Mode menu. It shows the StreamWatch collector running and the agent stopped, the model in use, the report's age, and counts of observed tracks, cycles and findings, above commands to start, stop and restart each one. The Agent Model submenu lists a model on the local network and a hosted one.">
@@ -939,6 +1304,10 @@ pbpaste | "$ratecue" developer model add --name "Claude" \
 "$ratecue" developer model add --name "Claude Haiku" \
   --url https://api.anthropic.com/v1 --model claude-haiku-5-5 \
   --anthropic-login --allow-internet
+
+# Change a saved model, then ask its endpoint whether it is ready.
+"$ratecue" developer model edit "Ollama" --model qwen3:30b --cycle-pause 60
+"$ratecue" developer model check && echo ready
 ```
 
 A model on this Mac or your local network keeps everything the agent reads at
@@ -993,11 +1362,19 @@ environment override are needed. The helper does not start RateCue or Music.
 Remove the host configuration to disable it; rebuilding, moving, or removing
 the app can break the configured path.
 
-By default the helper offers five read-only tools:
+By default the helper offers seven read-only tools:
 
-- `ratecue_get_diagnostics`: the redacted menu snapshot.
-- `ratecue_get_settings`: on/off preferences; device and local-audio choices
-  only as present or absent.
+- `ratecue_get_format`: the format on display (rate, depth or lossy), its
+  certainty level and whether it is confirmed or an estimate, the next track's
+  buffered or queued format, the device's format, which other rate switchers
+  are running, and RateCue's processor and memory use.
+- `ratecue_get_diagnostics`: the redacted menu snapshot, with the bit-depth
+  model's scores.
+- `ratecue_get_settings`: every on/off preference and the Switch Ahead lead;
+  device and local-audio choices only as present or absent.
+- `ratecue_get_app_info`: the version, the version of a newer release when a
+  check the app made found one, the Launch at Login state and whether the app
+  has Accessibility access. It makes no network request.
 - `ratecue_get_qualification_snapshot`: playback state, displayed source rate
   and depth, preferred device rate.
 - `ratecue_get_first_track_assessment`: delays, facts, rule hypothesis and
@@ -1005,14 +1382,22 @@ By default the helper offers five read-only tools:
 - `ratecue_get_streamwatch_status`: typed collector, agent and model status
   when Developer Mode is enabled.
 
-Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds five control
+Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds seven control
 tools: `ratecue_playback` (play, pause, next), `ratecue_set_preference`
-(Monitor Music, Auto Switch, MIDI Setup Switcher, Show Rate, Show Depth, Developer Mode),
+(Monitor Music, Auto Switch, MIDI Setup Switcher, Match Bit Depth, Pause Music
+While the Device Switches, Show Rate, Show Depth, Developer Mode),
+`ratecue_set_switch_ahead` (the Switch Ahead lead in milliseconds, or null for
+off), `ratecue_set_launch_at_login`,
 `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture`,
 and `ratecue_streamwatch_control` (start, stop or restart one existing
 StreamWatch LaunchAgent when Developer Mode is enabled).
 No tool writes audio hardware, selects a device, or returns device names,
-paths, titles or free-form text. Leave control off for a model-driven host
+paths, titles or free-form text. A control tool can set what the CLI can,
+apart from what the [automation interface](MCP-SPECIFICATION.md#automation-interface)
+lists with its reason: identifiers and paths, options that operate Music's
+interface or capture hardware, Presentation Mode and the automatic update
+check (a person confirms those), network requests, model endpoints and keys,
+and Quit. Leave control off for a model-driven host
 unless you accept that a model can misuse it.
 
 Scripts can call the helper without a model:
@@ -1174,12 +1559,18 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`AudioChangeMonitorTests.swift`](Tests/DamonTests/AudioChangeMonitorTests.swift) | Listener bookkeeping and the refresh gate, with a substitute driver. |
 | [`FirstTrackDiagnosticsTests.swift`](Tests/DamonTests/FirstTrackDiagnosticsTests.swift) | The trace recorder and its assessment. |
 | [`MCPAdapterTests.swift`](Tests/DamonTests/MCPAdapterTests.swift) | The MCP server and tools. |
+| [`InterfaceParityTests.swift`](Tests/DamonTests/InterfaceParityTests.swift) | The rule that every menu action has a command: the menu's source is read and each action is checked against `RateCue --help`. Also the wording of the Developer Mode results, `developer report`, and the MCP tools for the displayed format, the app information and the settings a control tool may change. |
+| [`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
+| [`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
+| [`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
+| [`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |
+| [`UpdateCheckTests.swift`](Tests/DamonTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/DamonTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/DamonTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |
 
 ### Versions
 
-The app and bundled CLI use `CFBundleShortVersionString` and `CFBundleVersion` in [`Packaging/Info.plist`](Packaging/Info.plist). About and `"$ratecue" --version` read the same values. Update both deliberately for a release; the build scripts do not increment them and have no independent version numbers. Script changes are tracked with the project revision.
+The app and bundled CLI use `CFBundleShortVersionString` and `CFBundleVersion` in [`Packaging/Info.plist`](Packaging/Info.plist). About and `"$ratecue" --version` read the same values. Update both deliberately for a release; the build scripts do not increment them and have no independent version numbers. The release's tag must be `v` followed by the same version, or [the update check](#checking-for-updates) will not find it. Script changes are tracked with the project revision.
 
 The menu's **About RateCue**, **Help**, and **Credits** entries show the installed version and build, usage and build guidance, and project attribution.
 

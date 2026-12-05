@@ -118,6 +118,18 @@ public enum MusicObserver {
         return Playback(state: .playing, trackID: id, position: position, file: file, reportedRate: rate, finish: finish)
     }
 
+    /// Music's description of the current track's file, such as "AAC audio file". Three Apple Events, meant
+    /// to be sent once for a track that has no decoder report. Nil when the track changed during the read
+    /// or Music gave no kind.
+    public static func trackKind(pid: pid_t) throws -> TrackKindCue? {
+        let track = try property("pTrk")
+        let persistentID = try property("pPIS", in: track)
+        guard let id = try get(persistentID, pid: pid).stringValue, !id.isEmpty,
+              let kind = try get(property("pKnd", in: track), pid: pid).stringValue, !kind.isEmpty,
+              try get(persistentID, pid: pid).stringValue == id else { return nil }
+        return TrackKindCue(trackID: id, kind: kind)
+    }
+
     /// The least that tells a write made ahead of a track change whether to go on: Music is playing, and
     /// which track. That is two Apple Events where `observe` sends seven, each about one display frame.
     /// The sample rate is read only when the ending track is no longer the current one.
@@ -143,6 +155,9 @@ public enum MusicObserver {
             let status: String
             var rateHz: Int?
             var appleEventError: Int?
+            /// Music's description of the track's file, and what it says about the codec: see `TrackKind`.
+            var kind: String?
+            var kindSaysLossy: Bool?
         }
 
         struct Panel: Encodable {
@@ -166,20 +181,22 @@ public enum MusicObserver {
         let track = try property("pTrk")
         let persistentID = try property("pPIS", in: track)
         let rateProperty = try property("pSRt", in: track)
+        let kindProperty = try property("pKnd", in: track)
         return try probePlayingFormat(
             trackID: { try get(persistentID, pid: pid).stringValue },
             trackRate: { Int(try get(rateProperty, pid: pid).int32Value) },
+            trackKind: { try get(kindProperty, pid: pid).stringValue },
             panel: readPanel ? { MusicFormatPanel.read(pid: pid) } : nil,
             stillPlaying: { try playbackState(pid: pid) == .playing }
         )
     }
 
     static func probePlayingFormat(
-        trackID: () throws -> String?, trackRate: () throws -> Int, panel: (() -> MusicFormatPanel.Result)?,
-        stillPlaying: () throws -> Bool
+        trackID: () throws -> String?, trackRate: () throws -> Int, trackKind: (() throws -> String?)? = nil,
+        panel: (() -> MusicFormatPanel.Result)?, stillPlaying: () throws -> Bool
     ) throws -> FormatProbe {
         guard let initialID = try trackID(), !initialID.isEmpty else { throw MusicObservationError.changedDuringRead }
-        let property: FormatProbe.TrackRate
+        var property: FormatProbe.TrackRate
         do {
             let rate = try trackRate()
             property = rate > 0 ? .init(status: "reported", rateHz: rate) : .init(status: "notReported")
@@ -187,6 +204,11 @@ public enum MusicObserver {
             property = .init(status: "unavailable", appleEventError: code)
         } catch {
             property = .init(status: "unavailable", appleEventError: (error as NSError).code)
+        }
+        // The kind is a second reading of the same track; a failure to read it leaves the rate standing.
+        if let kind = (try? trackKind?()) ?? nil, !kind.isEmpty {
+            property.kind = kind
+            property.kindSaysLossy = TrackKind.isLossy(kind)
         }
         let reading: FormatProbe.Panel? = switch panel?() {
         case .none: nil
