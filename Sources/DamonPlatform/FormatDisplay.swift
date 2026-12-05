@@ -71,6 +71,7 @@ public struct FormatDisplay {
         case decoderConfirmed = "Confirmed by Music's decoder"
         case decoderReported = "Music's decoder report, unconfirmed"
         case estimated = "Music-reported rate, unverified"
+        case trackKind = "Music's track rate and file kind, unverified"
         case panelSnapshot = "Music panel snapshot, unverified"
         case correlated = "Correlated bit depth, unverified"
         case unknown = "Unknown source format"
@@ -82,6 +83,7 @@ public struct FormatDisplay {
             case .decoderConfirmed: "decoderConfirmed"
             case .decoderReported: "decoderReported"
             case .estimated: "estimated"
+            case .trackKind: "trackKind"
             case .panelSnapshot: "panelSnapshot"
             case .correlated: "correlated"
             case .unknown: "unknown"
@@ -93,19 +95,21 @@ public struct FormatDisplay {
 
         /// Shown in amber with a leading `≈`.
         public var isEstimate: Bool {
-            self == .decoderReported || self == .estimated || self == .panelSnapshot || self == .correlated
+            self == .decoderReported || self == .estimated || self == .trackKind || self == .panelSnapshot
+                || self == .correlated
         }
     }
 
     public let format: Format
     public let certainty: Certainty
-    /// Music reported a lossy rendition: there is a rate and no source bit depth.
+    /// Music reported a lossy rendition, or describes the track's file as one: there is a rate and no
+    /// source bit depth.
     public let lossy: Bool
 
     public init(
         verified: Format, playback: Playback?, panel: PanelFormatSnapshot? = nil, epoch: Epoch? = nil,
         depthEstimate: DepthResolution? = nil, decoder: DecoderConfirmation? = nil,
-        decoderReport: UnconfirmedDecoderReport? = nil
+        decoderReport: UnconfirmedDecoderReport? = nil, trackKind: TrackKindCue? = nil
     ) {
         var lossy = false
         if playback?.state != .playing {
@@ -135,7 +139,14 @@ public struct FormatDisplay {
             certainty = .correlated
         } else if let rate = playback?.reportedRate, rate > 0 {
             format = Format(rate: rate)
-            certainty = .estimated
+            if let trackKind, trackKind.trackID == playback?.trackID, trackKind.isLossy == true {
+                // Nothing else says anything about the depth, and Music describes the file as a lossy
+                // one. That is better information than a blank, and still only Music's description.
+                certainty = .trackKind
+                lossy = true
+            } else {
+                certainty = .estimated
+            }
         } else {
             format = Format()
             certainty = .unknown

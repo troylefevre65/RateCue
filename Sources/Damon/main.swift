@@ -103,6 +103,11 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var logEvidenceFailures = 0
     private var logEvidenceAttempts = 0
     private var logEvidenceStatus = "Not attempted"
+    /// Music's description of the file of a track that has no decoder report, read once for the track.
+    private var trackKindCue: TrackKindCue?
+    private var trackKindReadFor: String?
+    private var trackKindTask: Task<Void, Never>?
+    private var trackKindRetryAt: TimeInterval = 0
     private var logPlaybackAnchor = MusicPlaybackLogAnchor()
     private var rateDetectionMilliseconds: Int?
     private var depthDetectionMilliseconds: Int?
@@ -536,6 +541,45 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// The kind Music gives for the track now playing, if it was read.
+    private var currentTrackKind: TrackKindCue? {
+        guard let cue = trackKindCue, let playback = previous?.playback, playback.state == .playing,
+              playback.trackID == cue.trackID else { return nil }
+        return cue
+    }
+
+    /// Reads Music's description of the track's file, once, for a track left with nothing but its rate
+    /// after the search for a decoder report has ended. Music plays a file the listener uploaded, matched
+    /// or bought outside its streaming player and logs no report for it. A stream has its report within
+    /// about a second of starting, so this is not sent for one.
+    private func scheduleTrackKindRead() {
+        // The cheap tests come first: for a track with a decoder report this returns at the fifth line.
+        guard trackKindTask == nil, automation, logEvidenceBackfilledEpoch == epoch,
+              let pid = previousMusicPID, let playback = previous?.playback, playback.state == .playing,
+              let trackID = playback.trackID, trackKindReadFor != trackID,
+              appliedDecoderEvidence?.context != depthContext(for: previous),
+              ProcessInfo.processInfo.systemUptime >= trackKindRetryAt,
+              formatDisplay().certainty == .estimated else { return }
+        trackKindTask = Task { [weak self] in
+            let outcome = await Task.detached { Result { try MusicObserver.trackKind(pid: pid) } }.value
+            guard let self else { return }
+            self.trackKindTask = nil
+            guard !Task.isCancelled, self.automation, self.previousMusicPID == pid else { return }
+            switch outcome {
+            case let .success(cue?) where cue.trackID == trackID:
+                self.trackKindReadFor = trackID
+                self.trackKindCue = cue
+                self.appendLog("Track kind: \(cue.statusText)")
+                self.updateButton()
+            case .success:
+                // The track changed during the read. The next pass reads the new one if it needs it.
+                break
+            case .failure:
+                self.trackKindRetryAt = ProcessInfo.processInfo.systemUptime + 10
+            }
+        }
+    }
+
     /// Music can restart the position before its scripting interface shows the next track. While a decoder
     /// report says another item just began, wait briefly for the track to change instead of treating the
     /// sample as a replay of the old one. A track that really did replay is accepted once the wait ends.
@@ -767,6 +811,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         scheduleAutomaticPanelRead()
         scheduleLogEvidenceRead()
+        scheduleTrackKindRead()
         traceAlignment()
         if panelSnapshot != nil,
            let resolution = depthResolution(for: previous),
@@ -892,7 +937,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return FormatDisplay(
             verified: currentFormat, playback: previous?.playback, panel: panelSnapshot, epoch: epoch,
             depthEstimate: depthResolution(for: previous), decoder: decoderConfirmation(),
-            decoderReport: unconfirmedDecoderReport()
+            decoderReport: unconfirmedDecoderReport(), trackKind: currentTrackKind
         )
     }
 
@@ -935,7 +980,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
         // The model's scores explain an estimate; a confirmed format does not need them.
         // Nor does a decoder report shown as an estimate: its depth is one the model does not weigh.
+        // Nor does a file Music describes as lossy: it has no bit depth to weigh.
         let correlation = display.certainty.isConfirmed || display.certainty == .decoderReported
+            || display.certainty == .trackKind
             ? "" : depthResolution(for: previous).map {
             " • Bit depth: 16-bit \($0.posterior16)% / 24-bit \($0.posterior24)%"
         } ?? ""
@@ -1093,7 +1140,8 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             predictedSwitch: predictedSwitchRecord?.timing,
             displayKeptAwake: displayWake.isHeld,
             otherRateSwitchers: otherSwitchers,
-            resourceUse: resourceMeter.report
+            resourceUse: resourceMeter.report,
+            trackKind: currentTrackKind?.kind
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
@@ -1104,7 +1152,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + "\(snapshot.rateDetectionMilliseconds ?? -1)|\(snapshot.depthDetectionMilliseconds ?? -1)|"
             + "\(snapshot.decoderFeed ?? "")|\(snapshot.upcoming?.stage ?? "")|\(snapshot.upcoming?.rateHz ?? 0)|"
             + "\(snapshot.upcoming?.bitDepth ?? 0)|\(snapshot.deviceRateHz ?? 0)|\(snapshot.deviceBitDepth ?? 0)|"
-            + "\(snapshot.midiSetupStatus ?? "")|"
+            + "\(snapshot.midiSetupStatus ?? "")|\(snapshot.trackKind ?? "")|"
             + "\(snapshot.predictedSwitch.map { "\($0.decidedAt.timeIntervalSince1970):\($0.timingText)" } ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }
@@ -2388,6 +2436,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Decoder feed: \(decoderFeedDescription)
             Up next: \(decoderTracker.upcoming(now: Date()).map(upcomingText) ?? "unknown")
             Decoder evidence: \(logEvidenceStatus)
+            Track kind: \(currentTrackKind?.statusText ?? "not read; it is read when a track has no decoder report")
             Presentation Mode: \(settings.presentationMode ? "on" : "off")\(displayWake.isHeld ? "; keeping the display awake" : "")
             Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))
             \((resourceMeter.report?.diagnosticsLines ?? ["Processor and memory: no reading"]).joined(separator: "\n"))

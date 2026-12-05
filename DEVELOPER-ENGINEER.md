@@ -97,6 +97,7 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 | [`Sources/DamonPlatform/MusicLogEvidence.swift`](Sources/DamonPlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing. |
 | [`Sources/DamonPlatform/MusicFormatPanel.swift`](Sources/DamonPlatform/MusicFormatPanel.swift) | The Accessibility reader for Music's Lossless panel. |
 | [`Sources/DamonPlatform/FormatDisplay.swift`](Sources/DamonPlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown. |
+| [`Sources/DamonPlatform/TrackKind.swift`](Sources/DamonPlatform/TrackKind.swift) | What Music's description of a track's file says about its codec, for a track with no decoder report. |
 | [`Sources/DamonPlatform/AudioHardware.swift`](Sources/DamonPlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the two write functions. |
 | [`Sources/DamonPlatform/AudioChangeMonitor.swift`](Sources/DamonPlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
 | [`Sources/DamonPlatform/MIDISetupSwitcher.swift`](Sources/DamonPlatform/MIDISetupSwitcher.swift) | The experimental switcher: decision, deadline, write, readback, continuity check and predictive timing. |
@@ -132,6 +133,7 @@ RateCue asks Music for a small set of properties with raw Apple Events sent to M
 | Sample rate | `pSRt` | Music's reported rate for the track. |
 | Finish | `pStp` | The position at which Music stops playing the track, for the predicted boundary. |
 | Class and location | `pcls`, `pLoc` | The file behind a file track (`cFlT`), for header inspection. |
+| Kind | `pKnd` | Music's description of the track's file, read once for a track that has no decoder report. See [A track Music does not stream](#a-track-music-does-not-stream). |
 
 Events are sent with `.neverInteract` and a 0.35-second timeout, so a background read never raises a permission prompt. Only the **Monitor Apple Music** toggle and `authorize-music` ask. Error −1743 is reported as Automation denied. A read that straddles a track change is thrown away: the persistent ID is read twice and the state again, and if either moved, the observation fails and the next pass tries again.
 
@@ -343,6 +345,30 @@ A worked example at 44.1 kHz, where the prior is 70% 16-bit. A 24-bit decoder re
 **Advanced Diagnostics** shows the same arithmetic for the track that is playing. In this capture of a 44.1 kHz / 16-bit track, the rate prior contributes log-odds of −0.847 for 24-bit, which is ln(30/70), and the decoder report contributes −3.584, which is −ln 36. Their sum, −4.431, is a 24-bit probability of 1.2%, shown as 16-bit 99% / 24-bit 1%.
 
 `menu-status` prints the prior, each contribution and the unrounded posterior, so any reading can be recomputed by hand. The [specification](SPECIFICATION.md#4-confidence-model) has the rules the model must keep.
+
+### A track Music does not stream
+
+Not every track is a stream. Music played a file the listener had uploaded outside its streaming player, and logged none of the three records for it. RateCue is left with the track rate from Music's scripting interface. A matched or bought file may be played the same way; that was not checked.
+
+**Observed on Dec 5, 2026.** A track that began at 10:45:52 AM read `≈44.1 kHz / —`, **Music-reported rate, unverified**. Music gave it as class `shared track`, kind `AAC audio file`, cloud status `uploaded`, 256 kbps. In the log, the item before it stopped at 10:45:52 (`fpfs_StopPlayingItem`) and the item after it was created at 10:45:53 (`fpfs_CreatePlaybackItem`), and no item was logged for the track itself. Catalog streams come as `shared track` too, so the class does not tell the two apart. The kind does:
+
+| Cloud status | Kind, as Music gave it on this Mac |
+| --- | --- |
+| Subscription (the Apple Music catalog) | `Apple Music AAC audio file` |
+| Uploaded | `AAC audio file` |
+| Purchased | `Purchased AAC audio file` |
+| Unknown | `AAC audio file` |
+
+The rule is the one for disagreeing cues: **the best information is shown as an estimate**, and a field is not left blank when a cue gives it a value. So such a track now reads `≈44.1 kHz / lossy`, with the certainty **Music's track rate and file kind, unverified** (`trackKind` in `menu-status`).
+
+- **What a kind is taken to mean** (`TrackKind` in [`TrackKind.swift`](Sources/DamonPlatform/TrackKind.swift)). A kind that names AAC or MP3 is lossy. One that names Apple Lossless, AIFF or WAV is lossless, and gives no bit depth, so the depth stays `—`. A catalog item reads `Apple Music AAC audio file` whichever stream Music chooses for it, lossless ones included, so that kind says nothing and is not used. The text is in the language Music runs in; the codec names are what is matched, and they were checked in English only.
+- **When it is read.** Once for a track, after the search for a decoder report has ended without one and only while the display would otherwise show the rate alone. It costs three Apple Events: the persistent ID, the kind, and the persistent ID again. A stream has its report within about a second of starting, so the kind is not read for one.
+- **Where it ranks.** Below everything else: a confirmed format, an unconfirmed decoder report, a panel snapshot and the model's estimate all outrank it. If Music streams a track of such a kind after all and logs a decoder report, the report is what is shown.
+- **Where it shows.** The session log has one line, `Track kind: AAC audio file; shown as lossy, an estimate from Music's description of the file`. **Copy Diagnostics** has the same as **Track kind**, and `menu-status` carries Music's own text, `AAC audio file`, as `trackKind`. `probe-format` prints the kind for any playing track.
+
+**MIDI Setup Switcher** does not act on it. It acts on a decoder report or a fresh panel reading, and such a track has neither, so the device stays at the format of the track before.
+
+**What has been checked, and what has not.** The kinds in the table were read from Music on Dec 5, 2026, and `probe-format` from this build printed `Apple Music AAC audio file` for a catalog track that was playing. The classification, the display and its rank are tested ([`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift)). The `lossy` estimate has not yet been seen in the app for an uploaded track. A matched file and an MP3 were not in the library to read.
 
 ### Known behavior: estimates after RateCue starts
 
@@ -839,7 +865,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `developer model models <name>` | List the models that endpoint offers. |
 | `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
 | `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report and the buffered or queued next format. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
-| `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
+| `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device: the track's rate and kind as Music gives them, with `kindSaysLossy` when the kind names a codec. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
 | `test-fixture --kit <folder> [--device <uid-or-name>] [--allow-interrupt]` | Play and check a known local fixture. It can alter Music's playback and queue but does not write the DAC rate. |
@@ -1445,6 +1471,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`MCPAdapterTests.swift`](Tests/DamonTests/MCPAdapterTests.swift) | The MCP server and tools. |
 | [`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
 | [`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
+| [`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
 | [`UpdateCheckTests.swift`](Tests/DamonTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/DamonTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/DamonTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |
