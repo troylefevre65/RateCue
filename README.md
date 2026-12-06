@@ -146,6 +146,7 @@ Use **Advanced Diagnostics → Copy Diagnostics** for a status summary designed 
 - [Specification](SPECIFICATION.md): observable behavior, confidence model, privacy boundaries, and release criteria.
 - [Development and test plan](PLAN.md): CLI cookbook, lab procedures, measured results, and outstanding qualification gates.
 - [Proposed local agent and MCP adapter](MCP-SPECIFICATION.md): staged evaluation of diagnostics and format estimation, with a [development plan](MCP-PLAN.md).
+- [Proposed support bundle](SUPPORT-BUNDLE-SPECIFICATION.md): a file a listener can export when asking for help, what it holds, what it never holds, and what a tool must check before reading one. Not implemented.
 - [Contributing](CONTRIBUTING.md): development workflow and what to include in a report or proposed change.
 - [Security policy](SECURITY.md) and [code of conduct](CODE_OF_CONDUCT.md): private vulnerability reporting and participation expectations.
 
