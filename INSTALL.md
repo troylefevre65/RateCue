@@ -8,7 +8,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 1. Download `RateCue-0.4.1.zip` from the [0.4.1 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.4.1) and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
-3. macOS will say it could not verify RateCue. That is expected: this preview is not notarized by Apple. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once.
+3. macOS will say it could not verify RateCue. That is expected: this preview is not notarized by Apple. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once. If your account on the Mac is not an administrator, do this step from an administrator account first: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
 5. macOS asks whether RateCue may control Music. Click **Allow**. RateCue uses this to read what is playing.
 
@@ -86,6 +86,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## If something goes wrong
 
 - **There is no "Open Anyway" button.** Try to open RateCue once more so that macOS records the block, then look again in **Privacy & Security**. Or remove the download flag in Terminal: `xattr -dr com.apple.quarantine /Applications/RateCue.app`
+- **RateCue will not open from an account that is not an administrator.** Sign in to an administrator account on the same Mac, open RateCue from Applications there and approve it as in step 3, then go back to your own account and open it. This was seen on Dec 5, 2026 with 0.4.1 on a MacBook Air: from a standard account RateCue could not be opened for the first time, and once it had been opened from an administrator account it opened from the standard account too. It has been seen on that one Mac. What macOS showed in the standard account was not recorded, so this guide cannot say whether an administrator's name and password entered there would do as well.
 - **No format appears.** Check that **Monitor Apple Music** is on and that Music is playing. Then check **System Settings → Privacy & Security → Automation** and make sure Music is enabled under RateCue.
 - **The DAC changes twice, or ends on the wrong rate.** Another app may be switching it as well. If the RateCue menu shows **⚠ LosslessSwitcher Is Running…**, quit LosslessSwitcher, or turn off **MIDI Setup Switcher** and let RateCue only show the format.
 - **The DAC does not change.** Check that your DAC is the one selected under **Select Output Device**, and that Music is playing through it. RateCue does not reroute audio.
