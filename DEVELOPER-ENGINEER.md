@@ -1152,6 +1152,48 @@ that in the menu first. Any process running as you can use this channel, just
 as it can run the CLI. The full function-to-command table is in the
 [automation interface](MCP-SPECIFICATION.md#automation-interface).
 
+### Run a script when the device format changes
+
+LosslessSwitcher has a **Select Script…** item in its **Scripting** menu: it runs a shell script you choose, with the sample rate in Hz as the first argument. People use it to load the filter set that matches the rate into an equalizer or room-correction program. RateCue has no such menu and runs nothing you give it. A script of your own can do the same by reading `menu-status`, which is how [StreamWatch](https://github.com/troylefevre65/StreamWatch) follows RateCue.
+
+LosslessSwitcher's release notes describe the first argument only. Its source, as it stood on Dec 6, 2026, also passes the bit depth as a second argument when it has one, and runs the script each time it works out a track's format, which can be more than once for a track and with the same values.
+
+`deviceRateHz` and `deviceBitDepth` in `menu-status` are the format of the device chosen under **Select Output Device**, as RateCue last read it from that device. They are a reading of the device, not an estimate of the track, so a script that acts on them acts on a change that has happened. While no device is chosen, or the chosen device is not connected, the snapshot has neither field. The app rewrites the snapshot when anything in it changes and at least every two seconds, and `menu-status` refuses one that is more than five seconds old or was not written by a running RateCue.
+
+This loop calls a script with the same arguments, the sample rate in Hz and then the bit depth:
+
+```sh
+#!/bin/sh
+# Usage: on-format-change.sh /path/to/your-script
+# Runs your script with the device's sample rate in Hz as its first argument and its bit depth as the
+# second, once at the start and then each time the device's format changes. The bit depth is left out
+# when the device does not report one.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+[ -f "${1:-}" ] && [ -x "$1" ] || { echo "usage: $0 /path/to/your-script (an executable file)" >&2; exit 2; }
+last=
+while sleep 1; do
+    status=$("$ratecue" menu-status 2>/dev/null) || continue
+    rate=$(printf '%s' "$status" | plutil -extract deviceRateHz raw -o - - 2>/dev/null) || continue
+    depth=$(printf '%s' "$status" | plutil -extract deviceBitDepth raw -o - - 2>/dev/null) || depth=
+    [ "$rate $depth" = "$last" ] && continue
+    last="$rate $depth"
+    "$1" "$rate" ${depth:+"$depth"}
+done
+```
+
+A script written for LosslessSwitcher receives the same arguments in the same order, so it needs no change. Run the loop in a terminal, or from a LaunchAgent of your own with `KeepAlive` so that it starts at login. While RateCue is not running, or the snapshot has no `deviceRateHz`, the loop waits and calls nothing.
+
+What differs from LosslessSwitcher:
+
+- The loop calls the script once when it starts, and after that only when the rate or the bit depth is different from the last call. LosslessSwitcher can call it again with the same values.
+- The script runs in your own process, not inside RateCue. A script that is slow or fails cannot delay a switch.
+- The loop notices a change up to a second after it happens, plus the time `menu-status` takes. A filter set loaded then is loaded after the device has changed, not before.
+- A script that asks LosslessSwitcher for the rate through AppleScript addresses that app by name and has to be changed to call `menu-status`.
+
+**What has been run.** On Dec 6, 2026 the loop was run on one Mac with macOS 27.2.1, against a development build of RateCue, for five minutes while Music played. It called a test script once, with `44100 16`; the device's format did not change during the run. `plutil` read the snapshot from standard input, and `deviceRateHz` was present while Music was playing and while it was paused. Four cases were run against stand-in snapshots, not a device: a change of format, a device that reports no bit depth, a snapshot with no device fields, and RateCue not running.
+
+Not run: macOS versions before 27.2.1, **Monitor Apple Music** off, and RateCue with no device chosen or with the chosen device disconnected. What this section says about the last two comes from the code ([`PlaybackSample.swift`](Sources/DamonPlatform/PlaybackSample.swift)): RateCue reads the output devices whether or not it is monitoring Music, and it fills the two fields only from a connected device whose identifier is the chosen one.
+
 ### How the channels work
 
 Two local mechanisms connect the running menu app to everything else.
