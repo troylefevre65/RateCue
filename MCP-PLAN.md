@@ -12,7 +12,8 @@ The experimental observation-only subset of pilot A is implemented; see the
 It does not complete A's independent session labeling, human scoring, or agent
 comparison. The separate snapshot MCP adapter is not part of the pilot.
 
-- Menu monitor: `Sources/RateCue/main.swift`; exact environment opt-in, bounded
+- Menu monitor: `Sources/RateCue/main.swift` and
+  `Sources/RateCue/RateCueApp+Diagnostics.swift`; exact environment opt-in, bounded
   memory-only callbacks from existing collection, epoch, log, display and
   alignment paths; explicit clipboard export, restart and delete/stop actions.
 - Schema/recorder/offline diagnostic: `Sources/RateCuePlatform/FirstTrackDiagnostics.swift`.

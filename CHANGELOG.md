@@ -13,6 +13,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 - For developers: the package, its targets and folders, and the types that carried the project's earlier name now carry RateCue. That is `Sources/RateCue`, `Sources/RateCuePlatform`, `Sources/RateCuePolicy` and `Tests/RateCueTests`, the types `RateCueApp`, `RateCueCLI` and `RateCueSettings`, `Packaging/RateCue.entitlements`, and the Info.plist keys `RateCueSensorProfiles` and `RateCueQualifiedLocalOutputs`. Nothing changes for a listener. The bundle identifier is not changed.
 - `RATECUE_SIGN_IDENTITY` replaces `DAMON_SIGN_IDENTITY` for `Packaging/build-app.sh`. The earlier variable is still read, with a warning, and is to be removed after one release.
+- For developers: `RateCueApp`, which was almost all of the 3,200 lines of `Sources/RateCue/main.swift`, is now written in ten files. `main.swift` keeps its state, start-up and the refresh loop, and is 1,000 lines. The rest is in nine `RateCueApp+….swift` files, one concern each. The code was moved, not changed.
 - The files of a new qualification kit are named `RateCue-<rate>Hz-<depth>bit`. A kit made by an earlier build still serves `test-fixture` and `test-switch`.
 
 ## [0.4.1] - 2026-12-05
