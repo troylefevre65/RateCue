@@ -61,12 +61,12 @@ private enum TrackChangeHold {
 
 @MainActor
 final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private let defaults = UserDefaults.standard
+    let defaults = UserDefaults.standard
     private let store = SettingsStore()
     var settings = RateCueSettings()
     /// What GitHub answered the last time it was asked for the releases.
     var updateOutcome: UpdateCheck.Outcome?
-    private var updateCheckInFlight = false
+    var updateCheckInFlight = false
     /// True when the listener asked for the check in flight, so its result is shown and not only logged.
     private var updateCheckAnnounces = false
     private var updateCheckFailedAt: Date?
@@ -78,9 +78,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var otherSwitchers: [String] = []
     private var otherSwitchersCheckedAt = -Double.infinity
     /// What Keep Alerts Off the Output Device found on the last pass.
-    private var alertsDecision = AlertsOutput.Decision.leave(.alertsDeviceUnknown)
+    var alertsDecision = AlertsOutput.Decision.leave(.alertsDeviceUnknown)
     /// The name of the device macOS plays alerts and sound effects through.
-    private var alertsDeviceName: String?
+    var alertsDeviceName: String?
     /// True when that device is the one chosen under Select Output Device; nil when that is not known.
     var alertsOnOutputDevice: Bool?
     private var alertsMoveTask: Task<Void, Never>?
@@ -90,7 +90,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     /// How the mark in the menu bar item is drawn now, so that its image is replaced only on a change.
     private var markStyle: MenuBarBrand.Style?
-    private let menu = NSMenu()
+    let menu = NSMenu()
     private var refresh: Task<Void, Never>?
     private var activationObserver: NSObjectProtocol?
     let audioRefresh = AudioRefreshGate()
@@ -102,7 +102,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var epoch = Epoch(playback: 0, route: 0)
     var playbackBoundary: TimeInterval = 0
     private var observedTrackChange = false
-    private let verifier = VerificationMonitor()
+    let verifier = VerificationMonitor()
     var previous: PlaybackSample?
     var previousDevice: OutputDevice?
     var previousMusicPID: pid_t?
@@ -194,18 +194,18 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var logs: [String] = []
     var preferenceGeneration = 0
     var appliedPreferenceGeneration = -1
-    private var showRate: Bool { settings.showSampleRate }
-    private var showDepth: Bool { settings.showBitDepth }
+    var showRate: Bool { settings.showSampleRate }
+    var showDepth: Bool { settings.showBitDepth }
     var automatic: Bool { settings.autoSwitch }
     var automation: Bool { settings.monitorMusic }
     /// True when RateCue is set to change the device's format itself.
     private var rateCueSwitches: Bool { settings.midiSetupSwitcher || settings.autoSwitch }
     var preferredUID: String? { settings.preferredOutputUID }
-    private var approvedFolder: URL? { settings.authorizedAudio }
-    private let qualifiedConfigurations = Bundle.main.object(forInfoDictionaryKey: "RateCueQualifiedLocalOutputs") as? [[String: String]] ?? []
+    var approvedFolder: URL? { settings.authorizedAudio }
+    let qualifiedConfigurations = Bundle.main.object(forInfoDictionaryKey: "RateCueQualifiedLocalOutputs") as? [[String: String]] ?? []
     private var verificationProfiles: [SensorProfile] = []
 
-    private var profile: SensorProfile? { verificationProfiles.first { $0.deviceUID == preferredUID } }
+    var profile: SensorProfile? { verificationProfiles.first { $0.deviceUID == preferredUID } }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if firstTrackTraceEnabled { restartFirstTrackTrace() }
@@ -805,337 +805,34 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        refreshOtherSwitchers(force: true)
-        sampleResources(force: true)
-        let sample = previous
-        let preferred = previousDevice
-        let display = formatDisplay()
-        menu.removeAllItems()
-
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        append(version.map { "RateCue \($0)" } ?? "RateCue")
-        append("Track Format: \(display.text())")
-        append("Evidence: \(display.certainty.rawValue)")
-        append(
-            "Detection: rate "
-                + (rateDetectionMilliseconds.map { "\($0) ms" } ?? "—")
-                + "; depth "
-                + (depthDetectionMilliseconds.map { "\($0) ms" } ?? "—")
-        )
-        if automation, sample?.playback?.state == .playing, let upcoming = decoderTracker.upcoming(now: Date()) {
-            append("Up Next: \(upcomingText(upcoming))")
-        }
-        append("Status: \(status(sample: sample))")
-        if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers) {
-            append(title, action: #selector(showOtherSwitcherWarning))
-        }
-        append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
-        let active = sample?.activeOutputs ?? []
-        append("Active Output: " + (active.isEmpty ? "Unconfirmed" : active.map(\.name).joined(separator: ", ")))
-        menu.addItem(.separator())
-
-        let devices = NSMenu(title: "Select Output Device")
-        for device in sample?.outputs ?? [] {
-            let entry = NSMenuItem(title: device.name, action: #selector(selectDevice(_:)), keyEquivalent: "")
-            entry.target = self
-            entry.representedObject = device.uid
-            entry.state = device.uid == preferredUID ? .on : .off
-            entry.toolTip = device.uid
-            devices.addItem(entry)
-        }
-        if devices.items.isEmpty {
-            devices.addItem(NSMenuItem(title: "No output devices", action: nil, keyEquivalent: ""))
-        }
-        append("Select Output Device").submenu = devices
-        let keepAlertsOff = append("Keep Alerts Off the Output Device", action: #selector(toggleKeepAlertsOffOutput))
-        keepAlertsOff.state = settings.keepAlertsOffOutput ? .on : .off
-        keepAlertsOff.toolTip = "When macOS plays alerts and sound effects through the device chosen above, "
-            + "RateCue sends them to this Mac's built-in output. Now: " + alertsStatusText() + "."
-        append("Monitor Apple Music", action: #selector(toggleAutomation)).state = automation ? .on : .off
-        let canAutoSwitch = !qualifiedConfigurations.isEmpty
-        if canAutoSwitch {
-            append("Auto Switch Sample Rate", action: #selector(toggleAutomatic)).state =
-                automatic ? .on : .off
-        }
-        append(
-            "MIDI Setup Switcher (Experimental)",
-            action: #selector(toggleMIDISetupSwitcher)
-        ).state = settings.midiSetupSwitcher ? .on : .off
-        if settings.midiSetupSwitcher {
-            let matchDepth = append("Match Bit Depth", action: #selector(toggleMIDIMatchBitDepth))
-            matchDepth.indentationLevel = 1
-            matchDepth.state = settings.midiSetupMatchBitDepth ? .on : .off
-            let predictive = NSMenu(title: "Switch Ahead of Track Change")
-            let lead = settings.midiSetupPredictiveLeadMilliseconds
-            for choice in [nil] + RateCueSettings.predictiveLeadChoices.map(Optional.some) {
-                let title = switch choice {
-                case nil: "Off"
-                case 0?: "At the Predicted Track End"
-                case let value?: "\(value) ms Before the Predicted Track End"
-                }
-                let entry = append(title, action: #selector(selectPredictiveLead(_:)), to: predictive)
-                entry.tag = choice ?? -1
-                entry.state = choice == lead ? .on : .off
-            }
-            predictive.addItem(.separator())
-            append(
-                "Pause Music While the Device Switches (Experimental)",
-                action: #selector(togglePauseDuringSwitch), to: predictive
-            ).state = settings.midiSetupPauseDuringSwitch ? .on : .off
-            let parent = append("Switch Ahead of Track Change (Experimental)")
-            parent.indentationLevel = 1
-            parent.submenu = predictive
-        }
-
-        let displayOptions = NSMenu(title: "Display Options")
-        append("Show Sample Rate", action: #selector(toggleRate), to: displayOptions).state = showRate ? .on : .off
-        append("Show Bit Depth", action: #selector(toggleDepth), to: displayOptions).state = showDepth ? .on : .off
-        append("Display Options").submenu = displayOptions
-        menu.addItem(.separator())
-
-        let musicEvidence = NSMenu(title: "Music Evidence")
-        append(
-            "Automatically Read Music Panel (Experimental)",
-            action: #selector(toggleAutomaticPanelRead), to: musicEvidence
-        ).state = settings.autoReadMusicPanel ? .on : .off
-        let panelAvailable = panelTask == nil && automaticPanelTask == nil
-        append(
-            "Read Open Music Lossless Panel…",
-            action: panelAvailable ? #selector(readMusicFormatPanel) : nil, to: musicEvidence
-        )
-        append(
-            panelAvailable ? "Read Fresh Music Lossless Panel…" : "Reading Music Lossless Panel…",
-            action: panelAvailable ? #selector(readFreshMusicFormatPanel) : nil, to: musicEvidence
-        )
-        musicEvidence.addItem(.separator())
-        append("Accessibility Access…", action: #selector(showAccessibilityAccess), to: musicEvidence)
-        append("Music Evidence").submenu = musicEvidence
-
-        let verification = NSMenu(title: "Verification")
-        verification.addItem(NSMenuItem(
-            title: profile == nil ? "No calibrated profile for the preferred device" : verifier.description,
-            action: nil, keyEquivalent: ""
-        ))
-        if let profile {
-            if profile.camera?.isValid == true {
-                let camera = NSMenuItem(
-                    title: "Verify DAC LEDs with Camera", action: #selector(toggleCamera), keyEquivalent: ""
-                )
-                camera.target = self
-                camera.state = defaults.bool(forKey: "cameraVerification") ? .on : .off
-                verification.addItem(camera)
-            }
-            if profile.microphone?.isValid == true {
-                let relay = NSMenuItem(
-                    title: "Confirm DAC Relay with Microphone", action: #selector(toggleRelay), keyEquivalent: ""
-                )
-                relay.target = self
-                relay.state = defaults.bool(forKey: "relayVerification") ? .on : .off
-                verification.addItem(relay)
-            }
-        }
-        verification.addItem(NSMenuItem(
-            title: "Digital sample integrity not established", action: nil, keyEquivalent: ""
-        ))
-        append("Verification").submenu = verification
-
-        let diagnostics = NSMenu(title: "Advanced Diagnostics")
-        if let resolution = depthResolution(for: sample) {
-            let candidate = resolution.candidate.map { "\($0.rawValue)-bit" } ?? "unknown"
-            let provenance = resolution.provenance.map(\.rawValue).joined(separator: ", ")
-            let sources = provenance.isEmpty ? "no contributing observations" : provenance
-            let prior = resolution.usedHighRatePrior ? "; high-rate prior" : ""
-            append(
-                "Bit-depth: 16-bit \(resolution.posterior16)% / 24-bit \(resolution.posterior24)%",
-                to: diagnostics
-            )
-            append(
-                "Correlation: \(resolution.evidenceAvailable ? "evidence" : "prior only")"
-                    + " (\(candidate); \(sources)\(prior))",
-                to: diagnostics
-            )
-            append(
-                "Depth prior: 16-bit \(resolution.prior16)% / 24-bit \(resolution.prior24)%",
-                to: diagnostics
-            )
-            for contribution in resolution.contributions {
-                let candidate = contribution.candidate.map { "\($0.rawValue)-bit" } ?? "unknown"
-                let ratio = contribution.likelihoodRatio.map { String(format: "%.2fx", $0) } ?? "—"
-                let odds = String(format: "%+.3f", contribution.logOddsContribution)
-                append(
-                    "Influence: \(contribution.source) → \(candidate), "
-                        + "\(contribution.strength), LR \(ratio), log-odds \(odds)",
-                    to: diagnostics
-                )
-            }
-        } else {
-            append("Bit-depth: 50% / 50% (no current playback context)", to: diagnostics)
-        }
-        if settings.autoReadMusicPanel, let automaticPanelStatus {
-            append("Automatic depth: \(automaticPanelStatus)", to: diagnostics)
-        }
-        append(
-            "MIDI Setup Switcher: \(settings.midiSetupSwitcher ? "on" : "off")"
-                + (midiSetupStatus.map { "; \($0)" } ?? ""),
-            to: diagnostics
-        )
-        append("Preferred Device Format: \(deviceFormatText(preferred))", to: diagnostics)
-        if let preferred, let rate = sample?.playback?.reportedRate {
-            let depths = preferred.bitDepths(at: rate)
-            append(
-                "Device bit depths at \(FormatText.rate(rate)): "
-                    + (depths.isEmpty ? "not switchable" : depths.map(FormatText.depth).joined(separator: ", ")),
-                to: diagnostics
-            )
-        }
-        append("Decoder feed: \(decoderFeedDescription)", to: diagnostics)
-        if let upcoming = decoderTracker.upcoming(now: Date()) {
-            append("Up Next: \(upcomingText(upcoming))", to: diagnostics)
-        }
-        if let sample, sample.message != status(sample: sample) {
-            append("Music: \(sample.message)", to: diagnostics)
-        }
-        if let resources = resourceMeter.report {
-            diagnostics.addItem(.separator())
-            append(resources.processorLine, to: diagnostics).toolTip = resources.explanation
-            append(resources.memoryLine, to: diagnostics).toolTip = resources.explanation
-        }
-        diagnostics.addItem(.separator())
-        append("Logs…", action: #selector(showLogs), to: diagnostics)
-        append("Copy Diagnostics", action: #selector(copyDiagnostics), to: diagnostics)
-        if firstTrackTraceEnabled {
-            if firstTrackTrace != nil {
-                append("Copy First-Track Trace (Experimental)", action: #selector(copyFirstTrackTrace), to: diagnostics)
-                append("Delete First-Track Trace / Stop Capture", action: #selector(deleteFirstTrackTrace), to: diagnostics)
-            }
-            append("Restart First-Track Capture", action: #selector(restartFirstTrackTrace), to: diagnostics)
-        }
-        append("Qualification Snapshot…", action: #selector(showQualificationSnapshot), to: diagnostics)
-        diagnostics.addItem(.separator())
-        append("Choose Authorized Local Audio…", action: #selector(chooseLocalAudio), to: diagnostics)
-        if approvedFolder != nil {
-            append("Stop Inspecting Local Audio Files", action: #selector(removeFolder), to: diagnostics)
-        }
-        let developer = NSMenu(title: "Developer Mode")
-        append(
-            "Developer Mode (Experimental)",
-            action: #selector(toggleDeveloperMode), to: developer
-        ).state = settings.developerMode ? .on : .off
-        developer.addItem(.separator())
-        if settings.developerMode {
-            if let snapshot = developerStatus {
-                for line in snapshot.statusLines { append(line, to: developer) }
-                developer.addItem(.separator())
-                append(
-                    snapshot.collector.running ? "Stop Collector" : "Start Collector",
-                    action: #selector(toggleDeveloperCollector), to: developer
-                )
-                append("Restart Collector", action: #selector(restartDeveloperCollector), to: developer)
-                append(
-                    snapshot.agent.running ? "Stop Agent" : "Start Agent",
-                    action: #selector(toggleDeveloperAgent), to: developer
-                )
-                append("Restart Agent", action: #selector(restartDeveloperAgent), to: developer)
-                append("Agent Model", to: developer).submenu = agentModelMenu()
-                append("Check Model Endpoint", action: #selector(checkDeveloperModel), to: developer)
-                append("Open StreamWatch Report", action: #selector(openDeveloperReport), to: developer)
-                append("Copy Developer Status", action: #selector(copyDeveloperStatus), to: developer)
-                append("Refresh Status", action: #selector(refreshDeveloperStatusNow), to: developer)
-            } else {
-                append("Checking StreamWatch services…", to: developer)
-                refreshDeveloperStatus(check: .localOnly)
-            }
-        } else {
-            append("Enable Developer Mode to show and control StreamWatch services.", to: developer)
-        }
-        diagnostics.addItem(.separator())
-        append("Developer Mode…", to: diagnostics).submenu = developer
-        append("Advanced Diagnostics").submenu = diagnostics
-        menu.addItem(.separator())
-
-        append("About RateCue…", action: #selector(showAbout))
-        if case let .available(release, _) = updateOutcome {
-            append(UpdateCheck.menuTitle(for: release), action: #selector(showAvailableUpdate))
-        }
-        if updateCheckInFlight {
-            append("Checking for Updates…")
-        } else {
-            append("Check for Updates…", action: #selector(checkForUpdates))
-        }
-        append("Help…", action: #selector(showHelp))
-        append("Credits…", action: #selector(showCredits))
-        menu.addItem(.separator())
-        append("Check for Updates Automatically", action: #selector(toggleAutomaticUpdateCheck)).state =
-            settings.automaticUpdateCheck ? .on : .off
-        let presentation = append(
-            "Presentation Mode (Keep Display Awake While Music Plays)", action: #selector(togglePresentationMode)
-        )
-        presentation.state = settings.presentationMode ? .on : .off
-        presentation.toolTip = !settings.presentationMode ? nil
-            : !automation ? "Waiting for Monitor Apple Music to be turned on."
-            : displayWake.isHeld ? "Keeping the display awake." : "Music is not playing."
-        let login = SMAppService.mainApp.status
-        append("Launch at Login", action: #selector(toggleLogin)).state =
-            login == .enabled ? .on : login == .requiresApproval ? .mixed : .off
-        append("Quit RateCue", action: #selector(quit), key: "q")
-    }
-
-    @discardableResult
-    func append(
-        _ title: String, action: Selector? = nil, key: String = "", to targetMenu: NSMenu? = nil
-    ) -> NSMenuItem {
-        let row = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        row.target = self
-        (targetMenu ?? menu).addItem(row)
-        return row
-    }
-
     func appendLog(_ message: String) {
         logs.append("\(Date().formatted(date: .omitted, time: .standard))  \(message)")
         if logs.count > 100 { logs.removeFirst(logs.count - 100) }
     }
 
-    @objc private func toggleRate() {
+    @objc func toggleRate() {
         updatePreference(.showSampleRate(!showRate))
     }
 
-    @objc private func toggleDepth() {
+    @objc func toggleDepth() {
         updatePreference(.showBitDepth(!showDepth))
     }
 
-    @objc private func toggleKeepAlertsOffOutput() {
+    @objc func toggleKeepAlertsOffOutput() {
         updatePreference(.keepAlertsOffOutput(!settings.keepAlertsOffOutput))
         // The next pass acts on the new setting, and writes what it did to the session log.
         audioRefresh.signal()
     }
 
-    func alertsStatusText() -> String {
-        AlertsOutput.statusText(
-            enabled: settings.keepAlertsOffOutput, decision: alertsDecision,
-            alerts: alertsDeviceName, chosen: previousDevice?.name
-        )
-    }
-
-    @objc private func toggleAutomatic() {
+    @objc func toggleAutomatic() {
         updatePreference(.autoSwitch(!automatic))
     }
 
-    func upcomingText(_ upcoming: DecoderLifecycleTracker.Upcoming) -> String {
-        let format = FormatText.format(rate: upcoming.rate, depth: upcoming.depth)
-        return switch (upcoming.stage, upcoming.changesCurrentItem) {
-        case (.prebuffered, true): "\(format) (this track, buffering)"
-        case (.prebuffered, false): "\(format) (buffered)"
-        // What Music queued is the best variant on offer, not necessarily the one it will play.
-        case (.queued, _): "≈\(format) (queued)"
-        }
-    }
-
-    @objc private func toggleMIDIMatchBitDepth() {
+    @objc func toggleMIDIMatchBitDepth() {
         updatePreference(.midiSetupMatchBitDepth(!settings.midiSetupMatchBitDepth))
     }
 
-    @objc private func selectPredictiveLead(_ sender: NSMenuItem) {
+    @objc func selectPredictiveLead(_ sender: NSMenuItem) {
         guard sender.tag >= 0 else {
             updatePreference(.midiSetupPredictiveLead(nil))
             return
@@ -1156,7 +853,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updatePreference(.midiSetupPredictiveLead(sender.tag))
     }
 
-    @objc private func togglePauseDuringSwitch() {
+    @objc func togglePauseDuringSwitch() {
         guard !settings.midiSetupPauseDuringSwitch else {
             updatePreference(.midiSetupPauseDuringSwitch(false))
             return
@@ -1175,7 +872,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updatePreference(.midiSetupPauseDuringSwitch(true))
     }
 
-    @objc private func toggleMIDISetupSwitcher() {
+    @objc func toggleMIDISetupSwitcher() {
         if settings.midiSetupSwitcher {
             updatePreference(.midiSetupSwitcher(false))
             return
@@ -1195,7 +892,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleAutomation() {
+    @objc func toggleAutomation() {
         permissionMessage = nil
         preferenceGeneration += 1
         if automation {
@@ -1219,12 +916,12 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func selectDevice(_ sender: NSMenuItem) {
+    @objc func selectDevice(_ sender: NSMenuItem) {
         guard let uid = sender.representedObject as? String else { return }
         updatePreference(.device(uid))
     }
 
-    @objc private func chooseLocalAudio() {
+    @objc func chooseLocalAudio() {
         let panel = NSOpenPanel()
         panel.title = "Authorize inspection of local stereo lossless files"
         panel.message = "Choose one fixture file or a dedicated folder. RateCue checks only the file associated with the current Music track."
@@ -1238,12 +935,12 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func removeFolder() {
+    @objc func removeFolder() {
         updatePreference(.localAudio(nil))
     }
 
-    @objc private func toggleCamera() { toggleVerification("cameraVerification", media: .video) }
-    @objc private func toggleRelay() { toggleVerification("relayVerification", media: .audio) }
+    @objc func toggleCamera() { toggleVerification("cameraVerification", media: .video) }
+    @objc func toggleRelay() { toggleVerification("relayVerification", media: .audio) }
 
     private func toggleVerification(_ key: String, media: AVMediaType) {
         if defaults.bool(forKey: key) {
@@ -1327,7 +1024,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleLogin() {
+    @objc func toggleLogin() {
         do {
             if SMAppService.mainApp.status == .requiresApproval {
                 SMAppService.openSystemSettingsLoginItems()
@@ -1342,7 +1039,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func showAbout() {
+    @objc func showAbout() {
         do {
             let info = try AppInformation()
             let credits = try AppInformation.credits()
@@ -1375,7 +1072,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateButton()
     }
 
-    @objc private func togglePresentationMode() {
+    @objc func togglePresentationMode() {
         guard !settings.presentationMode else {
             updatePreference(.presentationMode(false))
             updatePresentationMode()
@@ -1397,7 +1094,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Reads what RateCue and the processes it started have used, for the Processor and Memory lines.
-    private func sampleResources(force: Bool = false) {
+    func sampleResources(force: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
         guard force || now - resourcesSampledAt >= ResourceMeter.interval else { return }
         resourcesSampledAt = now
@@ -1405,7 +1102,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Looks for other apps that change the device's sample rate. It only reports them.
-    private func refreshOtherSwitchers(force: Bool = false) {
+    func refreshOtherSwitchers(force: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
         guard force || now - otherSwitchersCheckedAt >= 5 else { return }
         otherSwitchersCheckedAt = now
@@ -1418,16 +1115,16 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateButton()
     }
 
-    @objc private func showOtherSwitcherWarning() {
+    @objc func showOtherSwitcherWarning() {
         guard let warning = OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches) else { return }
         alert(warning.title, detail: warning.detail)
     }
 
-    @objc private func checkForUpdates() {
+    @objc func checkForUpdates() {
         Task { [weak self] in await self?.runUpdateCheck(announce: true) }
     }
 
-    @objc private func showAvailableUpdate() {
+    @objc func showAvailableUpdate() {
         guard let updateOutcome else { return }
         show(UpdateCheck.notice(for: .success(updateOutcome)))
     }
@@ -1505,7 +1202,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleAutomaticUpdateCheck() {
+    @objc func toggleAutomaticUpdateCheck() {
         guard !settings.automaticUpdateCheck else {
             updatePreference(.automaticUpdateCheck(false))
             return
@@ -1524,7 +1221,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updatePreference(.automaticUpdateCheck(true))
     }
 
-    @objc private func showHelp() {
+    @objc func showHelp() {
         alert("RateCue Help", detail: """
             Getting started
             Open Music, turn on Monitor Apple Music, and pick your output under Select Output Device. Allow Music Automation when macOS asks; if you declined, enable it in System Settings > Privacy & Security > Automation.
@@ -1558,7 +1255,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             """)
     }
 
-    @objc private func showCredits() {
+    @objc func showCredits() {
         do {
             alert("RateCue Credits", detail: try AppInformation.credits())
         } catch {
@@ -1566,7 +1263,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func quit() { NSApp.terminate(self) }
+    @objc func quit() { NSApp.terminate(self) }
 
     func alert(_ title: String, detail: String) {
         let alert = NSAlert()
