@@ -99,7 +99,7 @@ ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
 "$ratecue" decoder-status   # what Music is rendering and what it has buffered next
 ```
 
-The [command reference](DEVELOPER-ENGINEER.md#command-line) lists every command and says which ones change anything. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
+The [command reference](DEVELOPER-ENGINEER.md#command-line) lists every command and says which ones change anything. If you ran a script from LosslessSwitcher's **Select Script** menu, [Run a script when the device format changes](DEVELOPER-ENGINEER.md#run-a-script-when-the-device-format-changes) shows how to run the same script from `menu-status`. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
 ## Build and run
 
