@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import AppKit
+import RateCuePlatform
+import RateCuePolicy
+
+// What Music says about the track's format outside its scripting interface: the decoder records
+// followed as they are written, the read of Music's log for records that stream did not deliver,
+// and the track's kind for a file that has no decoder record.
+extension RateCueApp {
+    /// Follows Music's decoder records as they are written while monitoring is on.
+    func updateDecoderFeed() {
+        if automation, decoderFeed == nil {
+            let feed = MusicDecoderFeed(
+                onEvents: { [weak self] events in
+                    Task { @MainActor [weak self] in self?.receiveDecoderEvents(events) }
+                },
+                onState: { [weak self] state in
+                    Task { @MainActor [weak self] in self?.decoderFeedChanged(state) }
+                }
+            )
+            decoderFeed = feed
+            feed.start()
+        } else if !automation, let feed = decoderFeed {
+            feed.stop()
+            decoderFeed = nil
+            decoderFeedState = .stopped
+            decoderFeedNote = nil
+            resetDecoderTracking()
+        }
+    }
+
+    func resetDecoderTracking() {
+        decoderTracker = DecoderLifecycleTracker()
+        appliedDecoderEvidence = nil
+        predictiveSwitch = nil
+        settlePredictedSwitch("cancelled")
+        preparedLifecycle = nil
+        predictiveAttemptLifecycle = nil
+        predictiveWakeAt = nil
+        trackChangeHoldSince = nil
+    }
+
+    private func decoderFeedChanged(_ state: MusicDecoderFeed.State) {
+        guard decoderFeed != nil else { return }
+        decoderFeedState = state
+        if case let .retrying(reason) = state, decoderFeedNote != reason {
+            decoderFeedNote = reason
+            appendLog("Decoder feed: \(reason) Retrying; log backfill continues.")
+        }
+        audioRefresh.signal()
+    }
+
+    private func receiveDecoderEvents(_ events: [MusicDecoderEvent]) {
+        guard automation, decoderFeed != nil else { return }
+        var look = false
+        var skip: (at: Date, origin: TransportCommandWatch.Origin)?
+        for event in events {
+            let taken = decoderTracker.ingest(event)
+            if event.kind == .skipRequested || event.kind == .backRequested {
+                look = true
+                // Music logs a command made in its window twice. The second record is the same command:
+                // it starts nothing, and for a step back it tells the watch where Music is going.
+                if let origin = transportCommands.origin(of: event) {
+                    if event.kind == .skipRequested { skip = (event.at, origin) } else { stepBackOrigin = origin }
+                }
+            }
+            let backAt = stepBack.note(
+                event, taken: taken, age: Date().timeIntervalSince(event.at),
+                now: ProcessInfo.processInfo.systemUptime
+            )
+            if let backAt { considerBackSwitch(queued: event, requestedAt: backAt, origin: stepBackOrigin) }
+            switch event.kind {
+            case .queued, .queuedLossy, .skipRequested, .backRequested: break
+            // Video items order rendering every few seconds; the tracker sets those records aside.
+            case .prebuffered, .prebufferedLossy, .orderedRendering, .reported: look = look || taken
+            }
+        }
+        if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
+        // A report is the audible boundary and a prebuffer arms the next one: look at Music now.
+        if look { audioRefresh.signal() }
+    }
+
+    var decoderFeedDescription: String {
+        switch decoderFeedState {
+        case .stopped: "off"
+        case let .running(since): "live since \(since.formatted(date: .omitted, time: .standard))"
+        case let .retrying(reason): "unavailable (\(reason))"
+        }
+    }
+
+    private func estimatedStart(of playback: Playback, trackID: String) -> Date {
+        let elapsed = max(0, playback.position ?? ProcessInfo.processInfo.systemUptime - playbackBoundary)
+        return logPlaybackAnchor.startedAt(for: trackID) ?? Date().addingTimeInterval(-elapsed)
+    }
+
+    /// The decoder evidence for the track now showing, if the tracker holds any.
+    private func currentDecoderEvidence() -> (trackID: String, reportedRate: Int, evidence: DecoderLifecycleTracker.Evidence)? {
+        guard automation, let sample = previous, let playback = sample.playback, playback.state == .playing,
+              let trackID = playback.trackID, let reportedRate = playback.reportedRate else { return nil }
+        // Music can show a track while it is still buffering it: the position stays at zero and the report
+        // comes when the audio starts. The current position then places the start better than the anchor.
+        let observedAt = Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - sample.at))
+        let starts = [estimatedStart(of: playback, trackID: trackID)]
+            + (playback.position.map { [observedAt.addingTimeInterval(-max(0, $0))] } ?? [])
+        guard let evidence = starts.lazy.compactMap({
+            self.decoderTracker.evidence(
+                trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt, now: Date()
+            )
+        }).first else { return nil }
+        return (trackID, reportedRate, evidence)
+    }
+
+    /// The report shown as confirmed: it agrees with the variant Music buffered and with Music's track rate.
+    /// Music's track rate is asked once for each item. A later change of format inside that item is
+    /// confirmed by the variant Music switched it to.
+    func decoderConfirmation() -> DecoderConfirmation? {
+        guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
+              evidence.corroborated, evidence.agrees(withTrackRate: reportedRate) else { return nil }
+        return DecoderConfirmation(
+            trackID: trackID, rate: evidence.report.rate, depth: evidence.report.depth,
+            followsConfirmedItem: evidence.report.rate != reportedRate
+        )
+    }
+
+    /// A report the stream's label does not back, and that the bit-depth model has no place for. It is
+    /// shown as an estimate: when cues disagree, the display gives the best information in amber.
+    func unconfirmedDecoderReport() -> UnconfirmedDecoderReport? {
+        guard let (trackID, reportedRate, evidence) = currentDecoderEvidence() else { return nil }
+        return UnconfirmedDecoderReport(trackID: trackID, trackRate: reportedRate, evidence: evidence)
+    }
+
+    /// Publishes Music's decoder report for the track now showing as soon as the tracker holds it.
+    func applyDecoderEvidence() {
+        guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
+              let context = depthContext(for: previous) else { return }
+        if evidence.attributable { decoderTracker.attribute(evidence.lifecycle, to: trackID) }
+        let applied = AppliedDecoderEvidence(context: context, lifecycle: evidence.lifecycle, report: evidence.report)
+        guard applied != appliedDecoderEvidence else { return }
+        guard evidence.agrees(withTrackRate: reportedRate) else {
+            // Music can show the rate of a rendition it is still buffering; its report follows.
+            logEvidenceStatus = "Decoder reports \(evidence.report.rate) Hz; Music's track rate is \(reportedRate) Hz."
+            return
+        }
+        // Music's track rate vouches for an item once, when the item is confirmed for the track.
+        let followsItem = evidence.report.rate != reportedRate
+        if !followsItem, evidence.corroborated {
+            decoderTracker.noteRateAgreement(evidence.lifecycle, trackID: trackID)
+        }
+        appliedDecoderEvidence = applied
+        logEvidenceBackfilledEpoch = epoch
+        let now = ProcessInfo.processInfo.systemUptime
+        let time = evidence.report.at.formatted(date: .omitted, time: .standard)
+            + (followsItem ? "; Music's track rate reads \(reportedRate) Hz" : "")
+        if let depth = evidence.report.depth, let candidate = DepthCandidate(rawValue: depth) {
+            depthCorrelation.observe(
+                DepthObservation(
+                    context: context, at: now, source: .decoderLog, candidate: candidate,
+                    strength: .direct, persistsForContext: true
+                )
+            )
+        }
+        logEvidenceStatus = evidence.statusText(time: time)
+        // The report time, not the moment Music's scripting interface caught up, bounds a switch.
+        considerMIDISetupSwitch(
+            rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
+            boundary: now - max(0, Date().timeIntervalSince(evidence.since)),
+            trackID: trackID, observedSample: previous, trackRate: reportedRate
+        )
+    }
+
+    /// Reads the log around the track start for records the live stream did not deliver: the app or the
+    /// stream started after them, or the stream is unavailable.
+    func scheduleLogEvidenceRead() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard logEvidenceTask == nil,
+              now >= nextLogEvidenceProbeAt,
+              logEvidenceBackfilledEpoch != epoch,
+              logEvidenceAttempts < MusicLogProbeTiming.maximumAttempts,
+              automation, let pid = previousMusicPID,
+              let playback = previous?.playback, playback.state == .playing,
+              let trackID = playback.trackID, playback.reportedRate != nil else { return }
+        let estimatedStart = estimatedStart(of: playback, trackID: trackID)
+        if case let .running(since) = decoderFeedState,
+           since < estimatedStart.addingTimeInterval(-DecoderLifecycleTracker.startTolerance),
+           resumedAt.map({ since < $0.addingTimeInterval(-DecoderLifecycleTracker.startTolerance) }) ?? true {
+            // The stream covered this track from before it began. One late read guards against a dropped record.
+            guard now >= playbackBoundary + 3 else {
+                nextLogEvidenceProbeAt = playbackBoundary + 3
+                return
+            }
+            guard logEvidenceAttempts == 0 else {
+                logEvidenceBackfilledEpoch = epoch
+                if appliedDecoderEvidence?.context != depthContext(for: previous) {
+                    logEvidenceStatus = "No rate-consistent decoder report for the current track."
+                }
+                return
+            }
+        }
+        let selectedEpoch = epoch
+        logEvidenceAttempts += 1
+        let attempt = logEvidenceAttempts
+        trace(.probeStarted, epoch: selectedEpoch, attempt: attempt)
+        logEvidenceTask = Task { [weak self] in
+            let outcome = await Task.detached {
+                Result { try MusicLogEvidenceReader.collectEvents(around: estimatedStart, radius: 30) }
+            }.value
+            guard let self else { return }
+            self.logEvidenceTask = nil
+            defer { self.audioRefresh.signal() }
+            guard !Task.isCancelled, self.automation, self.previousMusicPID == pid else {
+                self.trace(.probeCompleted, epoch: selectedEpoch, attempt: attempt, probeOutcome: .discarded)
+                return
+            }
+            switch outcome {
+            case let .success(events):
+                self.logEvidenceFailures = 0
+                // Records stay useful to the tracker even when playback has moved on since the read began.
+                self.decoderTracker.ingest(events)
+                guard self.epoch == selectedEpoch, self.previous?.playback?.trackID == trackID,
+                      self.previous?.playback?.state == .playing else {
+                    self.trace(.probeCompleted, epoch: selectedEpoch, attempt: attempt, probeOutcome: .discarded)
+                    return
+                }
+                self.applyDecoderEvidence()
+                let selected = self.logEvidenceBackfilledEpoch == selectedEpoch ? self.appliedDecoderEvidence : nil
+                if self.firstTrackTrace != nil {
+                    self.trace(
+                        .probeCompleted, epoch: selectedEpoch, attempt: attempt,
+                        probeOutcome: selected == nil ? .noSelection : .selected,
+                        parsedEventCount: events.count,
+                        eligibleEventCount: events.filter { $0.kind == .reported }.count,
+                        selectedLogWallOffsetMilliseconds: selected.flatMap {
+                            self.firstTrackTrace?.logWallOffset($0.report.at)
+                        },
+                        depth: selected?.report.depth
+                    )
+                }
+                if selected == nil {
+                    self.logEvidenceStatus = "No current rate-consistent decoder format event in backfill."
+                    if self.logEvidenceAttempts >= MusicLogProbeTiming.maximumAttempts {
+                        self.logEvidenceBackfilledEpoch = selectedEpoch
+                    } else if let next = MusicLogProbeTiming.nextProbe(
+                        after: ProcessInfo.processInfo.systemUptime, attempts: self.logEvidenceAttempts
+                    ) {
+                        self.nextLogEvidenceProbeAt = next
+                    }
+                }
+                self.updateButton()
+            case let .failure(error):
+                self.trace(.probeCompleted, epoch: selectedEpoch, attempt: attempt, probeOutcome: .failed)
+                self.logEvidenceFailures += 1
+                self.nextLogEvidenceProbeAt = ProcessInfo.processInfo.systemUptime
+                    + (self.logEvidenceFailures == 1 ? 12 : 57)
+                let message = "Music log read failed: \(error.localizedDescription)"
+                self.logEvidenceStatus = message
+                self.appendLog(message)
+                if self.logEvidenceAttempts >= MusicLogProbeTiming.maximumAttempts {
+                    self.logEvidenceBackfilledEpoch = selectedEpoch
+                }
+            }
+        }
+    }
+
+    /// The kind Music gives for the track now playing, if it was read.
+    var currentTrackKind: TrackKindCue? {
+        guard let cue = trackKindCue, let playback = previous?.playback, playback.state == .playing,
+              playback.trackID == cue.trackID else { return nil }
+        return cue
+    }
+
+    /// Reads Music's description of the track's file, once, for a track left with nothing but its rate
+    /// after the search for a decoder report has ended. Music plays a file the listener uploaded, matched
+    /// or bought outside its streaming player and logs no report for it. A stream has its report within
+    /// about a second of starting, so this is not sent for one.
+    func scheduleTrackKindRead() {
+        // The cheap tests come first: for a track with a decoder report this returns at the fifth line.
+        guard trackKindTask == nil, automation, logEvidenceBackfilledEpoch == epoch,
+              let pid = previousMusicPID, let playback = previous?.playback, playback.state == .playing,
+              let trackID = playback.trackID, trackKindReadFor != trackID,
+              appliedDecoderEvidence?.context != depthContext(for: previous),
+              ProcessInfo.processInfo.systemUptime >= trackKindRetryAt,
+              formatDisplay().certainty == .estimated else { return }
+        trackKindTask = Task { [weak self] in
+            let outcome = await Task.detached { Result { try MusicObserver.trackKind(pid: pid) } }.value
+            guard let self else { return }
+            self.trackKindTask = nil
+            guard !Task.isCancelled, self.automation, self.previousMusicPID == pid else { return }
+            switch outcome {
+            case let .success(cue?) where cue.trackID == trackID:
+                self.trackKindReadFor = trackID
+                self.trackKindCue = cue
+                self.appendLog("Track kind: \(cue.statusText)")
+                self.updateButton()
+            case .success:
+                // The track changed during the read. The next pass reads the new one if it needs it.
+                break
+            case .failure:
+                self.trackKindRetryAt = ProcessInfo.processInfo.systemUptime + 10
+            }
+        }
+    }
+}

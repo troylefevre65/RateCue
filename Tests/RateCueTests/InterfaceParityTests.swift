@@ -66,11 +66,17 @@ struct InterfaceParityTests {
         "quit": "app quit"
     ]
 
+    /// The source of `RateCueApp`: `main.swift` and each `RateCueApp+….swift` beside it.
     private static var menuSource: String {
         get throws {
             let root = URL(fileURLWithPath: #filePath)
                 .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            return try String(contentsOf: root.appendingPathComponent("Sources/RateCue/main.swift"), encoding: .utf8)
+            let files = try FileManager.default
+                .contentsOfDirectory(at: root.appendingPathComponent("Sources/RateCue"), includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent == "main.swift" || $0.lastPathComponent.hasPrefix("RateCueApp+") }
+                .filter { $0.pathExtension == "swift" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            return try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
         }
     }
 
@@ -97,7 +103,9 @@ struct InterfaceParityTests {
         // These three ask for their result to be announced when the read ends.
         let source = try Self.menuSource
         for handler in ["checkDeveloperModel", "refreshDeveloperStatusNow"] {
-            let body = try #require(source.range(of: "@objc private func \(handler)() {").map {
+            // A handler in a file of its own is not `private` when the menu, in another file, names it.
+            let opening = ["@objc private func \(handler)() {", "@objc func \(handler)() {"]
+            let body = try #require(opening.compactMap { source.range(of: $0) }.first.map {
                 String(source[$0.upperBound...].prefix(120))
             })
             #expect(body.contains("announce:"), "\(handler) does not announce its result")

@@ -153,11 +153,22 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/RateCueCLI.swift`](Sources/RateCuePlatform/RateCueCLI.swift) | Every CLI command. |
 | [`Sources/RateCuePlatform/StreamWatchDeveloper.swift`](Sources/RateCuePlatform/StreamWatchDeveloper.swift), [`StreamWatchModels.swift`](Sources/RateCuePlatform/StreamWatchModels.swift) | Developer Mode: LaunchAgent status and control, saved models, keys in the Keychain. |
 | [`Sources/RateCuePlatform/StreamWatchStatusText.swift`](Sources/RateCuePlatform/StreamWatchStatusText.swift) | The wording for StreamWatch status, shared by the Developer Mode menu, its alerts, the session log and the CLI, and where the report is. |
-| [`Sources/RateCue/main.swift`](Sources/RateCue/main.swift) | `RateCueApp`: the menu, the refresh loop, and the wiring between evidence, display and switching. |
+| [`Sources/RateCue/main.swift`](Sources/RateCue/main.swift) | `RateCueApp`: its state, start-up, the refresh loop, and the wiring between evidence, display and switching. After the class, the dispatch of CLI commands and the start of the app. |
+| [`RateCueApp+Switcher.swift`](Sources/RateCue/RateCueApp+Switcher.swift) | When the MIDI Setup Switcher writes the device's format, and the writes **Switch Ahead of Track Change** makes before a boundary, on a skip and on a step back. |
+| [`RateCueApp+DecoderEvidence.swift`](Sources/RateCue/RateCueApp+DecoderEvidence.swift), [`RateCueApp+MusicPanel.swift`](Sources/RateCue/RateCueApp+MusicPanel.swift) | Music's decoder records as they are written, the read of its log and the track's kind; the reads of Music's Lossless panel. |
+| [`RateCueApp+Menu.swift`](Sources/RateCue/RateCueApp+Menu.swift), [`RateCueApp+Options.swift`](Sources/RateCue/RateCueApp+Options.swift) | The menu, built each time it opens; the items that change an option. |
+| [`RateCueApp+Diagnostics.swift`](Sources/RateCue/RateCueApp+Diagnostics.swift) | The first-track trace, the `menu-status.json` snapshot, **Copy Diagnostics**, the log and the qualification snapshot. |
+| [`RateCueApp+DeveloperMode.swift`](Sources/RateCue/RateCueApp+DeveloperMode.swift), [`RateCueApp+Updates.swift`](Sources/RateCue/RateCueApp+Updates.swift), [`RateCueApp+About.swift`](Sources/RateCue/RateCueApp+About.swift) | Developer Mode; the check for a newer release; About, Help and Credits. |
 | [`Sources/RateCue/ModelEditor.swift`](Sources/RateCue/ModelEditor.swift), [`VerificationMonitor.swift`](Sources/RateCue/VerificationMonitor.swift) | The Add Model form; the sensor monitor. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
 | [`Scripts`](Scripts) | `check.sh` (the full check), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
 | [`Packaging`](Packaging) | `build-app.sh`, `package-release.sh`, `Info.plist` and the entitlements. |
+
+`RateCueApp` is one class written in ten files, in the folder `Sources/RateCue`. The split moved its code and changed none of it.
+
+- **State stays in `main.swift`.** Swift allows a stored property only in the class's own declaration, so every one is declared there. The other files are extensions and hold methods and computed properties.
+- **A member is `private` unless another file uses it.** Swift has no access level for "this class, in any file", so a member that two files share is visible to the whole app target. Keep a new member `private` until a second file needs it.
+- **A new file is named `RateCueApp+<Concern>.swift`.** [`InterfaceParityTests`](Tests/RateCueTests/InterfaceParityTests.swift) finds the menu's actions in `main.swift` and in the files so named. A menu item added in a file named otherwise is not checked for a command.
 
 ## How RateCue reads Music
 
