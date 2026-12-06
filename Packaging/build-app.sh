@@ -46,10 +46,10 @@ sign_identity=${DAMON_SIGN_IDENTITY:-RateCue Local Development}
 if security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$sign_identity\"" > /dev/null; then
     :
 elif [ -n "${DAMON_SIGN_IDENTITY:-}" ]; then
-    printf 'Missing signing identity "%s".\\n' "$sign_identity" >&2
+    printf 'Missing signing identity "%s".\n' "$sign_identity" >&2
     exit 1
 else
-    printf 'Stable signing identity unavailable; falling back to ad-hoc signing. Create RateCue Local Development to preserve permissions.\\n' >&2
+    printf 'Stable signing identity unavailable; falling back to ad-hoc signing. Create RateCue Local Development to preserve permissions.\n' >&2
     sign_identity=-
 fi
 codesign --force --options runtime --sign "$sign_identity" "$app/Contents/MacOS/RateCueMCP"
