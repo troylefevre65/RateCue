@@ -16,7 +16,7 @@ public enum MCPToolset {
     /// that could turn it on could meet that condition for itself.
     private static let preferences = [
         "monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "midiSetupSwitcher",
-        "midiMatchBitDepth", "midiSwitchPause"
+        "midiMatchBitDepth", "midiSwitchPause", "keepAlertsOffOutput"
     ]
     private static let commands = AppExchange.Action.playback.arguments!
 
@@ -49,6 +49,7 @@ public enum MCPToolset {
             "midiSwitchPause": value.midiSetupPauseDuringSwitch,
             "automaticUpdateCheck": value.automaticUpdateCheck,
             "presentationMode": value.presentationMode,
+            "keepAlertsOffOutput": value.keepAlertsOffOutput,
             "preferredDeviceSelected": value.preferredOutputUID != nil,
             "localAudioAuthorized": value.authorizedAudioPath != nil
         ]
@@ -59,7 +60,7 @@ public enum MCPToolset {
     public static func format(reader: @escaping MCPServer.Reader) -> MCPTool {
         MCPTool(
             name: "ratecue_get_format",
-            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, and the device's format. An estimate is unverified.",
+            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, the device's format, and whether macOS plays alerts and sound effects through that device. An estimate is unverified.",
             outputSchema: FormatOutput.schema
         ) { _, cancelled in try FormatOutput.make(reader(cancelled)) }
     }
@@ -315,7 +316,7 @@ public enum MCPToolset {
             },
             MCPTool(
                 name: "ratecue_set_preference",
-                description: "Turn one RateCue on/off preference on or off. Turning autoSwitch or midiSetupSwitcher on lets RateCue's own engine change the device's format; this tool never writes hardware itself.",
+                description: "Turn one RateCue on/off preference on or off. Turning autoSwitch or midiSetupSwitcher on lets RateCue's own engine change the device's format, and turning keepAlertsOffOutput on lets it send macOS alerts and sound effects to the Mac's built-in output; this tool never writes hardware itself.",
                 inputSchema: [
                     "type": "object", "additionalProperties": false, "required": ["name", "enabled"],
                     "properties": ["name": ["enum": preferences], "enabled": boolean]
@@ -335,6 +336,7 @@ public enum MCPToolset {
                 case "midiSetupSwitcher": .midiSetupSwitcher(on)
                 case "midiMatchBitDepth": .midiSetupMatchBitDepth(on)
                 case "midiSwitchPause": .midiSetupPauseDuringSwitch(on)
+                case "keepAlertsOffOutput": .keepAlertsOffOutput(on)
                 default: throw AppExchange.Failure.failed
                 }
                 try settings.apply([edit])

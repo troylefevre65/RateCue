@@ -2,6 +2,13 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- **Keep Alerts Off the Output Device** (on by default). When macOS plays its alerts and sound effects through the device chosen under **Select Output Device**, and that device is not the Mac's built-in output, RateCue sends them to the built-in output. This changes one macOS setting, the one Audio MIDI Setup shows as **Play Alerts and Sound Effects Through This Device**. Where Music plays is not changed. RateCue does not put alerts back when the option is turned off, another device is chosen or RateCue quits. Also `config set --keep-alerts-off-output on|off`.
+- `alertsOnOutputDevice` in `menu-status` and in the MCP tool `ratecue_get_format`: whether macOS plays alerts and sound effects through the chosen device. `devices` marks the built-in output (`builtIn`) and the device that plays alerts (`playsAlerts`).
+
 ## [0.4.1] - 2026-12-05
 
 ### Changed

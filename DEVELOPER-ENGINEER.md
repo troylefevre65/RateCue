@@ -19,6 +19,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 - [Command line](#command-line)
 - [Checking for updates](#checking-for-updates)
 - [Presentation Mode](#presentation-mode)
+- [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)
 - [Other rate switchers](#other-rate-switchers)
 - [Processor and memory use](#processor-and-memory-use)
 - [Developer Mode](#developer-mode)
@@ -62,7 +63,7 @@ RateCue menu app
 
 - **Music.** RateCue reads Music with Apple Events addressed to its process ID. It sends a playback command only when a client asks for one (the `playback` command, the MCP control tool) or during a fixture trial.
 - **The unified log.** While **Monitor Apple Music** is on, the app keeps one `/usr/bin/log stream --style ndjson` child with a fixed predicate. Bounded `log show` reads fill gaps.
-- **Core Audio.** Property reads and listeners on the system, device, stream and process objects. Two properties are ever written, both behind the guards in [Writing a format](#writing-a-format). RateCue does no audio input or output.
+- **Core Audio.** Property reads and listeners on the system, device, stream and process objects. Three properties are ever written: two set a device's format, behind the guards in [Writing a format](#writing-a-format), and one chooses the device for alerts and sound effects ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)). RateCue does no audio input or output.
 - **The snapshot.** The app writes `menu-status.json` atomically. `menu-status`, the MCP helper and [StreamWatch](https://github.com/troylefevre65/StreamWatch) read it.
 - **The request channel.** A client posts a distributed notification naming an allowlisted action, and the app answers in one owner-only file. See [How the channels work](#how-the-channels-work).
 - **Other apps.** RateCue reads the list of running apps to see whether LosslessSwitcher is among them, and only reports it. See [Other rate switchers](#other-rate-switchers).
@@ -143,6 +144,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/DamonPlatform/SettingsStore.swift`](Sources/DamonPlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/DamonPlatform/AppInformation.swift) | Preferences, in the `org.damon.BitStreamManager` domain; version and build. |
 | [`Sources/DamonPlatform/UpdateCheck.swift`](Sources/DamonPlatform/UpdateCheck.swift) | The check for a newer release: the request to GitHub, version comparison, the daily schedule and the wording of the result. |
 | [`Sources/DamonPlatform/PresentationMode.swift`](Sources/DamonPlatform/PresentationMode.swift), [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift) | Keeping the display awake while Music plays; recognising LosslessSwitcher among the running apps and wording the warning. |
+| [`Sources/DamonPlatform/AlertsOutput.swift`](Sources/DamonPlatform/AlertsOutput.swift) | Keep Alerts Off the Output Device: when alerts and sound effects are sent to the Mac's built-in output, and the wording of the result. |
 | [`Sources/DamonPlatform/ResourceUse.swift`](Sources/DamonPlatform/ResourceUse.swift) | What RateCue and the processes it started use of the processor and of memory, for **Advanced Diagnostics**. |
 | [`Sources/DamonPlatform/DamonCLI.swift`](Sources/DamonPlatform/DamonCLI.swift) | Every CLI command. |
 | [`Sources/DamonPlatform/StreamWatchDeveloper.swift`](Sources/DamonPlatform/StreamWatchDeveloper.swift), [`StreamWatchModels.swift`](Sources/DamonPlatform/StreamWatchModels.swift) | Developer Mode: LaunchAgent status and control, saved models, keys in the Keychain. |
@@ -451,27 +453,28 @@ Every read is a property read on a HAL object ([`AudioHardware.swift`](Sources/D
 | Object | Property | Why |
 | --- | --- | --- |
 | System | `kAudioHardwarePropertyDevices` | The device list. A device is listed when it has an output stream and `kAudioDevicePropertyDeviceIsAlive` is set. |
-| Device | `kAudioDevicePropertyDeviceUID`, `kAudioObjectPropertyName`, `kAudioDevicePropertyTransportType` | Identity, and whether the device is USB or Thunderbolt. |
+| Device | `kAudioDevicePropertyDeviceUID`, `kAudioObjectPropertyName`, `kAudioDevicePropertyTransportType` | Identity, and whether the device is USB or Thunderbolt, or the Mac's built-in output. |
+| System | `kAudioHardwarePropertyDefaultSystemOutputDevice` | The device macOS plays alerts and sound effects through, for [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device). |
 | Device | `kAudioDevicePropertyNominalSampleRate`, `kAudioDevicePropertyAvailableNominalSampleRates` | The current rate, the rates the device can take, and whether the rate can be set. |
 | Device | `kAudioDevicePropertyStreams`, output scope | The output stream. Bit depth belongs to the stream, so a device with no output stream, or several, is managed by rate only. |
 | Stream | `kAudioStreamPropertyPhysicalFormat`, `kAudioStreamPropertyAvailablePhysicalFormats` | The format the stream presents to the hardware, and the formats the device advertises for it. |
 | System | `kAudioHardwarePropertyProcessObjectList` | The audio process objects. |
 | Process | `kAudioProcessPropertyPID`, `kAudioProcessPropertyBundleID`, `kAudioProcessPropertyIsRunningOutput`, `kAudioProcessPropertyDevices` | Which devices Music is playing to, and whether another process is playing to the same one. |
 
-**Route confirmation.** The selected device is route-confirmed when the set of devices that Music's process objects are running output on is exactly that device. It is exclusive to Music when, in addition, no other process with running output lists it. RateCue never changes the route and never picks a replacement device.
+**Route confirmation.** The selected device is route-confirmed when the set of devices that Music's process objects are running output on is exactly that device. It is exclusive to Music when, in addition, no other process with running output lists it. RateCue never changes the route and never picks a replacement device. The device for alerts and sound effects is a separate setting, with its own section: [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device).
 
 **Change notifications.** [`AudioChangeMonitor.swift`](Sources/DamonPlatform/AudioChangeMonitor.swift) installs property listeners on the device list, the default output device and the process list; on the selected device's rate, liveness and available rates; and on the device list and running state of Music's process objects. If a listener cannot be installed, periodic monitoring continues.
 
 ### Writing a format
 
-There are two write sites in the code base, both calls to `AudioObjectSetPropertyData`.
+There are three write sites in the code base, all calls to `AudioObjectSetPropertyData`. Two write a device's format and are described here. The third, `AudioHardware.setAlertsOutput`, chooses the device for alerts and sound effects and changes no format: see [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device).
 
 | Function | Property | Effect |
 | --- | --- | --- |
 | `AudioHardware.setRate` | `kAudioDevicePropertyNominalSampleRate`, on the device | The sample rate only. |
 | `AudioHardware.setPhysicalFormat` | `kAudioStreamPropertyPhysicalFormat`, on the device's single output stream | One advertised physical format: the sample rate and the bit depth in one reconfiguration. |
 
-Both functions check the following again at the moment of the write, and refuse if any of it fails:
+Both format functions check the following again at the moment of the write, and refuse if any of it fails:
 
 - Music is the only process with running output on the device.
 - The device's UID is still the one that was observed.
@@ -1084,7 +1087,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 
 | Command | Purpose and effects |
 | --- | --- |
-| `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON. Neither changes audio settings. |
+| `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON, and marks the Mac's built-in output (`builtIn`) and the device macOS plays alerts and sound effects through (`playsAlerts`). Neither changes audio settings. |
 | `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The experimental panel option is set in the menu. |
 | `config set --midi-setup-switcher on\|off` | Enable the separate experimental Core Audio format switcher for current RateCue decoder/panel candidates. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
@@ -1092,6 +1095,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --midi-switch-pause on\|off` | Experimental: pause Music while that early write takes effect, and start it again afterwards (default off). |
 | `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
 | `config set --presentation-mode on\|off` | Keep the display awake, and the screen saver away, while Music is playing (default off). It needs `--monitor-music on`. |
+| `config set --keep-alerts-off-output on\|off` | When macOS plays alerts and sound effects through the device chosen with `--device`, send them to the Mac's built-in output (default on). See [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device). |
 | `check-for-updates` | Ask GitHub for RateCue's releases and compare the newest with this version. Returns JSON. It makes one network request, and downloads and installs nothing. See [Checking for updates](#checking-for-updates). |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
@@ -1114,7 +1118,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -1378,6 +1382,50 @@ So when an album ends, or Music is paused for more than a minute, the display fo
 
 `menu-status` carries `displayKeptAwake`, true while the assertion is held. The session log notes each time it is taken and given up.
 
+## Keep Alerts Off the Output Device
+
+**Keep Alerts Off the Output Device** sends macOS's alerts and sound effects to the Mac's built-in output when macOS is playing them through the device chosen under **Select Output Device**. It is on by default. The code is [`AlertsOutput.swift`](Sources/DamonPlatform/AlertsOutput.swift).
+
+**The setting it changes.** One: `kAudioHardwarePropertyDefaultSystemOutputDevice` on the system object, written by `AudioHardware.setAlertsOutput`. Audio MIDI Setup shows it as **Play Alerts and Sound Effects Through This Device**, and System Settings as **Play sound effects through**. macOS has no "off" for it, only a choice of device, so keeping alerts off one device means sending them to another. RateCue never writes the default output device, `kAudioHardwarePropertyDefaultOutputDevice`, so where Music plays is not changed. It changes no device's format, volume or mute for this.
+
+**When it acts.** The refresh loop reads the alerts device with every sample, and `AlertsOutput.decide` gives one of these:
+
+| Case | What RateCue does |
+| --- | --- |
+| The option is off | Nothing |
+| No device is chosen, or the chosen device is not connected | Nothing |
+| The chosen device is a built-in output (`kAudioDeviceTransportTypeBuiltIn`) | Nothing: alerts may play through the Mac's own output |
+| Alerts play through a device other than the chosen one | Nothing, whichever device that is |
+| macOS does not say which device plays alerts | Nothing |
+| Alerts play through the chosen device, and the Mac has no built-in output | Nothing. The session log says so once for that device, and Copy Diagnostics says so for as long as it lasts |
+| Alerts play through the chosen device, and the Mac has a built-in output | Sends alerts to the built-in output |
+
+The decision is made on every pass, so it covers a device being chosen, RateCue starting, the chosen device reconnecting, the option being turned on, and alerts being sent to the chosen device again while RateCue runs, by a person or by macOS. To play alerts through the chosen device, turn the option off.
+
+**Which built-in output.** A device whose transport is built-in. When there are several, such as speakers and a headphone socket in use, it is the speakers, which Apple silicon Macs give the UID `BuiltInSpeakerDevice`. Otherwise it is the first built-in output in the device list.
+
+**The write.** `setAlertsOutput` checks that the target's UID is still the one that was observed, then writes. `AlertsOutput.move` reads the setting back for up to half a second. A refusal, or a write that macOS accepted without the setting changing, is written to the session log and is not tried again until the chosen device or the option changes. The write has none of the guards of a [format write](#writing-a-format): it changes no device's format, and it is made whether or not Music is playing.
+
+**Nothing is put back.** RateCue does not record where alerts played before. Turning the option off, choosing another device or quitting RateCue leaves them where they are; otherwise they would return to the DAC whenever RateCue is not running. Audio MIDI Setup and System Settings move them by hand.
+
+**Where it shows.** The session log notes each move. Copy Diagnostics has a `Keep alerts off the output device` line, and the menu item's tooltip says the same. `menu-status` carries `alertsOnOutputDevice`: true when alerts play through the chosen device, false when they play through another, and absent when no chosen device is connected or macOS did not say. `devices` marks the built-in output (`builtIn`) and the device that plays alerts (`playsAlerts`). The option is `config set --keep-alerts-off-output on|off`, and `ratecue_set_preference` can set it when control is allowed.
+
+**What has been checked, and what has not.** On Dec 6, 2026, on a Mac mini running macOS 27.2.1 with a Schiit Eitr 2 chosen and Music playing to it, alerts were put on the Eitr 2 by hand and a separate process watched the setting:
+
+| Case | Result |
+| --- | --- |
+| Alerts already on the Mac mini Speakers | Left alone; nothing in the session log |
+| Alerts put on the Eitr 2 while RateCue ran | On the speakers 0.27 s later |
+| The same with the option off | Still on the Eitr 2 after 4 s; `alertsOnOutputDevice` true |
+| The option turned on with alerts on the Eitr 2 | On the speakers 0.12 s later |
+| No device chosen | Still on the Eitr 2 after 3 s |
+| The Eitr 2 chosen with alerts on it | On the speakers 0.35 s later |
+| RateCue started with alerts on the Eitr 2 | On the speakers 0.51 s after it was opened |
+
+RateCue reported Music playing, and the device at the same format, at every step. Not checked: the chosen device being unplugged and plugged in again, a Mac with no built-in output, a Mac with more than one built-in output, a refused write, and a chosen device that is wireless or a display. The decision for each of those is covered by [`AlertsOutputTests.swift`](Tests/DamonTests/AlertsOutputTests.swift), not by a run on hardware.
+
+**A note for anyone repeating the test.** Watch the setting from one process that stays running. The first attempt read it by starting a new process every 50 to 100 ms, and while that went on RateCue moved nothing; it moved the alerts as soon as the polling stopped. Each new audio client changes the list of audio processes, RateCue listens to that list, and the refresh loop discards a sample when an audio change arrives while it is being taken. That is the loop's existing behavior and affects every reading, not only this one.
+
 ## Other rate switchers
 
 Two apps that each set the device's sample rate to follow Music will undo each other's work. RateCue looks for one it knows of and says so. It does nothing else about it: it does not quit, pause or change the other app, and its own switching carries on as set. The code is [`OtherRateSwitchers.swift`](Sources/DamonPlatform/OtherRateSwitchers.swift). It is new in 0.4.0.
@@ -1631,7 +1679,8 @@ By default the helper offers seven read-only tools:
 Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds seven control
 tools: `ratecue_playback` (play, pause, next), `ratecue_set_preference`
 (Monitor Music, Auto Switch, MIDI Setup Switcher, Match Bit Depth, Pause Music
-While the Device Switches, Show Rate, Show Depth),
+While the Device Switches, Keep Alerts Off the Output Device, Show Rate, Show
+Depth),
 `ratecue_set_switch_ahead` (the Switch Ahead lead in milliseconds, or null for
 off), `ratecue_set_launch_at_login`,
 `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture`,
@@ -1812,6 +1861,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`MCPAdapterTests.swift`](Tests/DamonTests/MCPAdapterTests.swift) | The MCP server and tools. |
 | [`InterfaceParityTests.swift`](Tests/DamonTests/InterfaceParityTests.swift) | The rule that every menu action has a command: the menu's source is read and each action is checked against `RateCue --help`. Also the wording of the Developer Mode results, `developer report`, and the MCP tools for the displayed format, the app information and the settings a control tool may change. |
 | [`SessionOptionsTests.swift`](Tests/DamonTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
+| [`AlertsOutputTests.swift`](Tests/DamonTests/AlertsOutputTests.swift) | Keep Alerts Off the Output Device: each case in which alerts are moved or left alone, which built-in output is chosen, the option's default and its `config set` flag, a write refused for a device that is gone, the wording, and the field in `menu-status`. |
 | [`ResourceUseTests.swift`](Tests/DamonTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/DamonTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
 | [`MenuBarBrandTests.swift`](Tests/DamonTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |

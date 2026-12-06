@@ -302,6 +302,7 @@ not an access control.
 | MIDI Setup Switcher | `config set --midi-setup-switcher` | `ratecue_set_preference` (opt-in) |
 | Match Bit Depth, Pause Music While the Device Switches | `config set --midi-match-bit-depth`, `--midi-switch-pause` | `ratecue_set_preference` (opt-in) |
 | Switch Ahead of Track Change | `config set --midi-switch-ahead` | `ratecue_set_switch_ahead` (opt-in) |
+| Keep Alerts Off the Output Device | `config set --keep-alerts-off-output` | `ratecue_set_preference` (opt-in). `ratecue_get_format` reports `alertsOnOutputDevice`. |
 | Presentation Mode | `config set --presentation-mode` | Read with `ratecue_get_settings` and `ratecue_get_format`. Set by a person only: the specification requires their confirmation. |
 | Check for Updates Automatically | `config set --automatic-update-check` | Read with `ratecue_get_settings`. Set by a person only: the specification requires their confirmation. |
 | Check for updates | `check-for-updates` | A person only: it is a network request. `ratecue_get_app_info` reports a newer release the app has already found. |
@@ -340,7 +341,9 @@ control tools appear only when the host launches the helper with
 process. Every tool returns typed values only: no device names, paths, titles
 or free-form status text. No tool writes audio hardware. Turning `autoSwitch`
 on only lets RateCue's own qualified deterministic engine switch rates, with
-its existing safeguards. The helper holds no Automation permission of its
+its existing safeguards. Turning `keepAlertsOffOutput` on only lets the app
+send macOS alerts and sound effects to the Mac's built-in output when they
+are playing through the preferred device. The helper holds no Automation permission of its
 own: transport commands are carried out by the menu app. Given the measured
 unreliability of local models, enabling control for a model-driven host is at
 the user's risk; test scripts are the intended first user.
@@ -460,6 +463,7 @@ The tool returns that, from the snapshot's typed fields and nothing else:
 | `upcoming` | The next track's format as Music buffered or queued it: stage `prebuffered` or `queued`, rate, depth. Null when there is none. |
 | `deviceRateHz`, `deviceBitDepth`, `decoderFeed` | The preferred device's format, and `off`, `live` or `retrying` for the feed of decoder records. |
 | `displayKeptAwake`, `otherRateSwitchers` | Presentation Mode holding the display awake, and which known rate switchers are running. A name outside the known list is refused. |
+| `alertsOnOutputDevice` | True when macOS plays alerts and sound effects through the preferred device, false when it plays them through another. Null when no preferred device is connected or macOS did not say. No device is named. |
 | `fileKindSaysLossy` | What Music's description of the file was taken to mean, when RateCue read it. The description itself is Music's free text and is not returned. |
 | `processorPercent`, `memoryBytes` | RateCue's own use, app and helpers together. |
 | `snapshotAt`, `playbackState` | As in `ratecue_get_diagnostics`. |

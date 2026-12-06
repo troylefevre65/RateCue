@@ -29,6 +29,9 @@ public enum DamonCLI {
                                                (default off).
         --presentation-mode <on|off>           Keep the display awake, and the screen saver away, while
                                                Music is playing (default off). Needs --monitor-music on.
+        --keep-alerts-off-output <on|off>      When macOS plays alerts and sound effects through the device
+                                               chosen with --device, send them to the Mac's built-in
+                                               output (default on).
     --auto-read-panel <on|off>                 Experimental: lets the menu app operate Music's Lossless panel.
     --camera-verification <on|off>             Does not request camera access; grant it in the menu first.
     --relay-verification <on|off>              Does not request microphone access; grant it in the menu first.
@@ -128,8 +131,12 @@ public enum DamonCLI {
         /// Integer depths the stream can take at the current rate without changing channels or mixing mode.
         let availableBitDepths: [Int]
         let bitDepthSettable: Bool
+        /// True for the Mac's own output, such as its speakers.
+        let builtIn: Bool
+        /// True for the device macOS plays alerts and sound effects through.
+        let playsAlerts: Bool
 
-        init(_ device: OutputDevice) {
+        init(_ device: OutputDevice, alerts: UInt32?) {
             uid = device.uid
             name = device.name
             nominalRateHz = device.nominalRate
@@ -138,6 +145,8 @@ public enum DamonCLI {
             bitDepth = device.physicalFormat?.bitDepth
             availableBitDepths = device.nominalRate.map(device.bitDepths(at:)) ?? []
             bitDepthSettable = !availableBitDepths.isEmpty
+            builtIn = device.isBuiltIn
+            playsAlerts = device.objectID == alerts
         }
     }
 
@@ -182,8 +191,9 @@ public enum DamonCLI {
             playbackState = sample.playback?.state.rawValue
             sourceRateHz = sample.format?.rate
             sourceBitDepth = sample.format?.depth
-            activeOutputs = sample.activeOutputs.map(DeviceInfo.init)
-            preferredOutput = sample.preferredOutput(uid: settings.preferredOutputUID).map(DeviceInfo.init)
+            let alerts = AudioHardware.alertsOutput()
+            activeOutputs = sample.activeOutputs.map { DeviceInfo($0, alerts: alerts) }
+            preferredOutput = sample.preferredOutput(uid: settings.preferredOutputUID).map { DeviceInfo($0, alerts: alerts) }
             monitorMusicEnabled = settings.monitorMusic
         }
     }
@@ -232,7 +242,8 @@ public enum DamonCLI {
                 print(try AppInformation.credits())
             case "devices":
                 try requireArgumentCount(args, 1)
-                try printJSON(connectedDevices().map(DeviceInfo.init))
+                let alerts = AudioHardware.alertsOutput()
+                try printJSON(connectedDevices().map { DeviceInfo($0, alerts: alerts) })
             case "config":
                 switch args.dropFirst().first {
                 case "show":
@@ -829,7 +840,7 @@ public enum DamonCLI {
                             "--auto-read-panel", "--camera-verification", "--relay-verification",
                             "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
                             "--midi-switch-ahead", "--midi-switch-pause", "--automatic-update-check",
-                            "--presentation-mode"],
+                            "--presentation-mode", "--keep-alerts-off-output"],
             flags: ["--clear-local-audio"]
         )
         guard !options.isEmpty else { throw CommandError("Provide at least one option to 'config set'.") }
@@ -850,7 +861,8 @@ public enum DamonCLI {
             ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth),
             ("--midi-switch-pause", SettingEdit.midiSetupPauseDuringSwitch),
             ("--automatic-update-check", SettingEdit.automaticUpdateCheck),
-            ("--presentation-mode", SettingEdit.presentationMode)
+            ("--presentation-mode", SettingEdit.presentationMode),
+            ("--keep-alerts-off-output", SettingEdit.keepAlertsOffOutput)
         ] {
             if let value = options[key] {
                 guard value == "on" || value == "off" else { throw CommandError("\(key) expects 'on' or 'off'.") }

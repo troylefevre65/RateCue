@@ -190,6 +190,10 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// The version of a newer release, when a check for updates found one: the menu's
     /// "RateCue 0.3.1 Is Available…" line. Absent when no check has found a newer release.
     public let availableUpdateVersion: String?
+    /// True when macOS plays alerts and sound effects through the device chosen under Select Output
+    /// Device, false when it plays them through another. Absent when no chosen device is connected or
+    /// macOS did not say which device plays them.
+    public let alertsOnOutputDevice: Bool?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -205,7 +209,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         displayRateHz: Int? = nil, displayBitDepth: Int? = nil, displayLossy: Bool? = nil,
         certaintyLevel: String? = nil, predictedSwitch: PredictedSwitch? = nil,
         displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil, resourceUse: ResourceReport? = nil,
-        trackKind: String? = nil, availableUpdateVersion: String? = nil
+        trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -247,6 +251,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.resourceUse = resourceUse
         self.trackKind = trackKind
         self.availableUpdateVersion = availableUpdateVersion
+        self.alertsOnOutputDevice = alertsOnOutputDevice
     }
 }
 

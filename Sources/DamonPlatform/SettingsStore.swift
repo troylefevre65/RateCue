@@ -24,6 +24,9 @@ public struct DamonSettings: Encodable, Equatable, Sendable {
     public var automaticUpdateCheck = false
     /// Keeps the display awake, and the screen saver away, while Music is playing.
     public var presentationMode = false
+    /// Sends alerts and sound effects to the Mac's built-in output when macOS plays them through the
+    /// device chosen under Select Output Device.
+    public var keepAlertsOffOutput = true
 
     public static let predictiveLeadChoices = [0, 150, 300, 500]
 
@@ -53,6 +56,7 @@ public enum SettingEdit: Sendable {
     case midiSetupPauseDuringSwitch(Bool)
     case automaticUpdateCheck(Bool)
     case presentationMode(Bool)
+    case keepAlertsOffOutput(Bool)
 }
 
 public struct SettingsStore: Sendable {
@@ -71,7 +75,8 @@ public struct SettingsStore: Sendable {
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
                     "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification",
                     "developerMode", "midiSetupSwitcher", "midiSetupMatchBitDepth", "midiSetupPredictiveLeadMs",
-                    "midiSetupPauseDuringSwitch", "automaticUpdateCheck", "presentationMode"]
+                    "midiSetupPauseDuringSwitch", "automaticUpdateCheck", "presentationMode",
+                    "keepAlertsOffOutput"]
         let values = CFPreferencesCopyMultiple(keys as CFArray, domain as CFString,
                                                kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
         var settings = DamonSettings()
@@ -96,6 +101,7 @@ public struct SettingsStore: Sendable {
         settings.midiSetupPauseDuringSwitch = values["midiSetupPauseDuringSwitch"] as? Bool ?? false
         settings.automaticUpdateCheck = values["automaticUpdateCheck"] as? Bool ?? false
         settings.presentationMode = values["presentationMode"] as? Bool ?? false
+        settings.keepAlertsOffOutput = values["keepAlertsOffOutput"] as? Bool ?? true
         return settings
     }
 
@@ -132,6 +138,7 @@ public struct SettingsStore: Sendable {
             case let .midiSetupPauseDuringSwitch(on): set("midiSetupPauseDuringSwitch", on)
             case let .automaticUpdateCheck(on): set("automaticUpdateCheck", on)
             case let .presentationMode(on): set("presentationMode", on)
+            case let .keepAlertsOffOutput(on): set("keepAlertsOffOutput", on)
             }
         }
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }
