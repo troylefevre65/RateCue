@@ -77,6 +77,16 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Other apps running that change the device's sample rate, by name.
     private var otherSwitchers: [String] = []
     private var otherSwitchersCheckedAt = -Double.infinity
+    /// What Keep Alerts Off the Output Device found on the last pass.
+    private var alertsDecision = AlertsOutput.Decision.leave(.alertsDeviceUnknown)
+    /// The name of the device macOS plays alerts and sound effects through.
+    private var alertsDeviceName: String?
+    /// True when that device is the one chosen under Select Output Device; nil when that is not known.
+    private var alertsOnOutputDevice: Bool?
+    private var alertsMoveTask: Task<Void, Never>?
+    /// The chosen device for which a failed move, or a Mac with no built-in output, is already in the
+    /// session log, so that neither is tried or written again on every pass.
+    private var alertsNotedFor: String?
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     /// How the mark in the menu bar item is drawn now, so that its image is replaced only on a change.
     private var markStyle: MenuBarBrand.Style?
@@ -637,8 +647,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let folder = approvedFolder
         let generation = preferenceGeneration
         let audioVersion = audioRefresh.version
-        let observedSample = await Task.detached {
-            PlaybackSample.collect(pid: pid, automation: enabled, folder: folder, includeRateEstimate: true)
+        let (observedSample, alertsDevice) = await Task.detached {
+            (PlaybackSample.collect(pid: pid, automation: enabled, folder: folder, includeRateEstimate: true),
+             AudioHardware.alertsOutput())
         }.value
         let sampleAvailableAt = ProcessInfo.processInfo.systemUptime
         if observedSample.playback?.state == .playing { sampleCost = sampleAvailableAt - observedSample.at }
@@ -649,6 +660,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             return
         }
+        keepAlertsOffOutput(observedSample, alerts: alertsDevice)
         let holdPlayback = observationHold.retainPrevious(
             observedPlaybackAvailable: observedSample.playback != nil,
             sameProcess: pid != nil && pid == previousMusicPID,
@@ -849,6 +861,43 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let version = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
         return output.isWiredExternal && qualifiedConfigurations.contains {
             $0["macOS"] == version && $0["deviceUID"] == output.uid
+        }
+    }
+
+    /// Keep Alerts Off the Output Device: when macOS plays alerts and sound effects through the device
+    /// chosen under Select Output Device, send them to the Mac's built-in output. It is looked at on
+    /// every pass, so it acts when a device is chosen, when RateCue starts, when the device reconnects
+    /// and when macOS or a person sends alerts to that device again. Nothing is put back afterwards.
+    private func keepAlertsOffOutput(_ sample: PlaybackSample, alerts: UInt32?) {
+        let outputs = sample.outputs ?? []
+        let chosen = sample.preferredOutput(uid: preferredUID)
+        let decision = AlertsOutput.decide(
+            enabled: settings.keepAlertsOffOutput, chosen: chosen, alerts: alerts, outputs: outputs
+        )
+        alertsDecision = decision
+        alertsDeviceName = alerts.flatMap { id in outputs.first { $0.objectID == id }?.name }
+        alertsOnOutputDevice = chosen.flatMap { device in alerts.map { $0 == device.objectID } }
+        guard let chosen else {
+            alertsNotedFor = nil
+            return
+        }
+        switch decision {
+        case .leave(.noBuiltInOutput):
+            guard alertsNotedFor != chosen.endpoint else { return }
+            alertsNotedFor = chosen.endpoint
+            appendLog(AlertsOutput.noBuiltInLogLine(chosen: chosen.name))
+        case .leave:
+            alertsNotedFor = nil
+        case let .move(target):
+            guard alertsMoveTask == nil, alertsNotedFor != chosen.endpoint else { return }
+            alertsMoveTask = Task { [weak self] in
+                let attempt = await Task.detached { AlertsOutput.move(to: target) }.value
+                guard let self else { return }
+                self.alertsMoveTask = nil
+                if attempt != .moved { self.alertsNotedFor = chosen.endpoint }
+                self.appendLog(AlertsOutput.logLine(attempt, from: chosen.name, to: target.name))
+                self.audioRefresh.signal()
+            }
         }
     }
 
@@ -1184,10 +1233,12 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             availableUpdateVersion: {
                 guard case let .available(release, _) = updateOutcome else { return nil }
                 return release.version.description
-            }()
+            }(),
+            alertsOnOutputDevice: alertsOnOutputDevice
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
+            + "\(alertsOnOutputDevice.map(String.init) ?? "")|"
             + "\(snapshot.evidenceAvailable)|\(snapshot.correlationConflict)|\(snapshot.publicationStatus)|"
             + "\(snapshot.correlationProvenance.joined(separator: ","))|"
             + "\(snapshot.automaticPanelStatus ?? "")|\(snapshot.logEvidenceStatus)|"
@@ -1256,6 +1307,10 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             devices.addItem(NSMenuItem(title: "No output devices", action: nil, keyEquivalent: ""))
         }
         append("Select Output Device").submenu = devices
+        let keepAlertsOff = append("Keep Alerts Off the Output Device", action: #selector(toggleKeepAlertsOffOutput))
+        keepAlertsOff.state = settings.keepAlertsOffOutput ? .on : .off
+        keepAlertsOff.toolTip = "When macOS plays alerts and sound effects through the device chosen above, "
+            + "RateCue sends them to this Mac's built-in output. Now: " + alertsStatusText() + "."
         append("Monitor Apple Music", action: #selector(toggleAutomation)).state = automation ? .on : .off
         let canAutoSwitch = !qualifiedConfigurations.isEmpty
         if canAutoSwitch {
@@ -1506,6 +1561,19 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleDepth() {
         updatePreference(.showBitDepth(!showDepth))
+    }
+
+    @objc private func toggleKeepAlertsOffOutput() {
+        updatePreference(.keepAlertsOffOutput(!settings.keepAlertsOffOutput))
+        // The next pass acts on the new setting, and writes what it did to the session log.
+        audioRefresh.signal()
+    }
+
+    private func alertsStatusText() -> String {
+        AlertsOutput.statusText(
+            enabled: settings.keepAlertsOffOutput, decision: alertsDecision,
+            alerts: alertsDeviceName, chosen: previousDevice?.name
+        )
     }
 
     @objc private func toggleDeveloperMode() {
@@ -2498,6 +2566,7 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Decoder evidence: \(logEvidenceStatus)
             Track kind: \(currentTrackKind?.statusText ?? "not read; it is read when a track has no decoder report")
             Presentation Mode: \(settings.presentationMode ? "on" : "off")\(displayWake.isHeld ? "; keeping the display awake" : "")
+            Keep alerts off the output device: \(alertsStatusText())
             Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))
             \((resourceMeter.report?.diagnosticsLines ?? ["Processor and memory: no reading"]).joined(separator: "\n"))
             Status: \(status(sample: previous))
@@ -3029,6 +3098,9 @@ private final class DamonApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             Matching your DAC
             MIDI Setup Switcher (Experimental) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track, or as soon as Music is told to skip to the next one or go back to the one before, and Pause Music While the Device Switches holds Music still for the change made before a track ends.
+
+            Alerts and sound effects
+            Keep Alerts Off the Output Device is on by default. When macOS plays its alerts and sound effects through the device you chose under Select Output Device, RateCue sends them to this Mac's built-in output, and leaves them there. Turn the option off to hear alerts through that device.
 
             Other switchers
             If LosslessSwitcher is running, the menu says so. It changes the device's sample rate too, and with RateCue's switching on as well, each can undo the other's change. Use one of them. RateCue does not quit other apps.

@@ -24,6 +24,7 @@ struct InterfaceParityTests {
         "toggleDepth": "--show-depth <on|off>",
         "toggleAutomaticUpdateCheck": "--automatic-update-check <on|off>",
         "togglePresentationMode": "--presentation-mode <on|off>",
+        "toggleKeepAlertsOffOutput": "--keep-alerts-off-output <on|off>",
         "toggleLogin": "app login-item [status|on|off]",
         // Music evidence. The CLI reads the panel itself; the menu's reading asks a person to confirm it.
         "toggleAutomaticPanelRead": "--auto-read-panel <on|off>",
@@ -207,7 +208,7 @@ struct InterfaceParityTests {
 
     private func snapshot(
         level: String? = "decoderConfirmed", rate: Int? = 96_000, depth: Int? = 24, lossy: Bool? = false,
-        switchers: [String]? = [], kind: String? = nil, update: String? = nil,
+        switchers: [String]? = [], kind: String? = nil, update: String? = nil, alerts: Bool? = false,
         upcoming: MenuDiagnosticsSnapshot.Upcoming? = .init(
             stage: "prebuffered", rateHz: 44_100, bitDepth: 16, changesCurrentItem: false
         )
@@ -226,7 +227,7 @@ struct InterfaceParityTests {
                 appMemoryBytes: 26_000_000, appPeakMemoryBytes: 30_000_000, appResidentBytes: 40_000_000,
                 helperMemoryBytes: 3_000_000, helperProcesses: ["secret helper"]
             ),
-            trackKind: kind, availableUpdateVersion: update
+            trackKind: kind, availableUpdateVersion: update, alertsOnOutputDevice: alerts
         )
     }
 
@@ -270,6 +271,7 @@ struct InterfaceParityTests {
             #expect(value["deviceRateHz"] as? Int == 96_000)
             #expect(value["decoderFeed"] as? String == "live")
             #expect(value["displayKeptAwake"] as? Bool == true)
+            #expect(value["alertsOnOutputDevice"] as? Bool == false)
             #expect((value["upcoming"] as? [String: Any])?["stage"] as? String == "prebuffered")
             #expect(value["processorPercent"] as? Double == 2.5)
             #expect(value["memoryBytes"] as? Int == 29_000_000)
@@ -303,6 +305,12 @@ struct InterfaceParityTests {
             #expect(idle["confirmed"] as? Bool == false)
             #expect(idle["estimate"] as? Bool == false)
             #expect(idle["sourceRateHz"] is NSNull)
+            // No chosen device connected: whether alerts play through it is not known, and not guessed.
+            let unknown = try #require(tools(snapshot: snapshot(alerts: nil), store: store)["ratecue_get_format"])
+                .run([:]) { false }
+            #expect(unknown["alertsOnOutputDevice"] is NSNull)
+            #expect(try #require(tools(snapshot: snapshot(alerts: true), store: store)["ratecue_get_format"])
+                .run([:]) { false }["alertsOnOutputDevice"] as? Bool == true)
         }
     }
 
@@ -344,6 +352,8 @@ struct InterfaceParityTests {
             #expect(settings["midiSwitchPause"] as? Bool == true)
             #expect(settings["automaticUpdateCheck"] as? Bool == true)
             #expect(settings["presentationMode"] as? Bool == true)
+            // On unless it was turned off.
+            #expect(settings["keepAlertsOffOutput"] as? Bool == true)
             #expect(settings["preferredDeviceSelected"] as? Bool == true)
             let required = try #require(all["ratecue_get_settings"]?.outputSchema["required"] as? [String])
             #expect(Set(required) == Set(settings.keys))
@@ -381,10 +391,12 @@ struct InterfaceParityTests {
             let all = tools(control: true, snapshot: snapshot(), store: store)
             let set = try #require(all["ratecue_set_preference"])
             #expect(!set.readOnly)
-            // The switcher's own options, beside the five it could set before.
+            // The switcher's own options and Keep Alerts Off the Output Device, beside the five it could
+            // set before.
             for (name, read) in [
                 ("midiMatchBitDepth", { try store.read().midiSetupMatchBitDepth }),
-                ("midiSwitchPause", { try store.read().midiSetupPauseDuringSwitch })
+                ("midiSwitchPause", { try store.read().midiSetupPauseDuringSwitch }),
+                ("keepAlertsOffOutput", { try store.read().keepAlertsOffOutput })
             ] as [(String, () throws -> Bool)] {
                 for value in [true, false, true] {
                     #expect(set.accepts(["name": name, "enabled": value]))

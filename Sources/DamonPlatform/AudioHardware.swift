@@ -140,6 +140,9 @@ public struct OutputDevice: Sendable, Equatable {
         transport == kAudioDeviceTransportTypeUSB || transport == kAudioDeviceTransportTypeThunderbolt
     }
 
+    /// True for the Mac's own output, such as its speakers or its headphone socket.
+    public var isBuiltIn: Bool { transport == kAudioDeviceTransportTypeBuiltIn }
+
     public func supports(_ rate: Int) -> Bool {
         isRateSettable && availableRates.contains { $0.contains(Double(rate)) }
     }
@@ -288,6 +291,28 @@ public enum AudioHardware {
                                 physicalFormats: stream.map(physicalFormats) ?? [],
                                 isPhysicalFormatSettable: formatSettable)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The device macOS plays alerts and sound effects through: the one Audio MIDI Setup marks with
+    /// "Play Alerts and Sound Effects Through This Device". It is not the device Music plays to.
+    public static func alertsOutput() -> AudioObjectID? {
+        var id = AudioObjectID(kAudioObjectUnknown)
+        guard read(system, kAudioHardwarePropertyDefaultSystemOutputDevice, into: &id),
+              id != kAudioObjectUnknown else { return nil }
+        return id
+    }
+
+    /// Sends alerts and sound effects to `device`. The device Music plays to, and every device's
+    /// format, are left as they are.
+    static func setAlertsOutput(_ device: OutputDevice) -> OSStatus {
+        guard string(device.objectID, kAudioDevicePropertyDeviceUID) == device.uid else {
+            return kAudioHardwareBadDeviceError
+        }
+        var property = address(kAudioHardwarePropertyDefaultSystemOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
+        var target = device.objectID
+        return AudioObjectSetPropertyData(
+            system, &property, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &target
+        )
     }
 
     static func musicProcessObjects(pid: pid_t) -> [AudioObjectID]? {

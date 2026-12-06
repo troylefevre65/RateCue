@@ -182,6 +182,7 @@ public enum FormatOutput {
             "decoderFeed": s.decoderFeed as Any? ?? null,
             "displayKeptAwake": s.displayKeptAwake as Any? ?? null,
             "otherRateSwitchers": s.otherRateSwitchers ?? [],
+            "alertsOnOutputDevice": s.alertsOnOutputDevice as Any? ?? null,
             // Music's own text for the file is free-form, so only what it was taken to mean is returned.
             "fileKindSaysLossy": s.trackKind.flatMap(TrackKind.isLossy) as Any? ?? null,
             "processorPercent": s.resourceUse?.processorPercent as Any? ?? null,
@@ -213,6 +214,7 @@ public enum FormatOutput {
             "otherRateSwitchers": [
                 "type": "array", "maxItems": 8, "items": ["enum": OtherRateSwitchers.knownNames]
             ],
+            "alertsOnOutputDevice": ["type": ["boolean", "null"]],
             "fileKindSaysLossy": ["type": ["boolean", "null"]],
             "processorPercent": ["type": ["number", "null"], "minimum": 0],
             "memoryBytes": ["type": ["integer", "null"], "minimum": 0]

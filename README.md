@@ -81,6 +81,19 @@ RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be
 
 [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher) has the rules, the deadlines and what has been observed on a DAC.
 
+## Keep alerts off your DAC
+
+macOS plays its alerts and sound effects, such as the error sound, through one device. When that device is the DAC you chose under **Select Output Device**, they come out of your hi-fi with the music. **Keep Alerts Off the Output Device** sends them to the Mac's own speakers instead. It is on by default, and you can turn it off in the menu.
+
+It changes one macOS setting: the one Audio MIDI Setup shows as **Play Alerts and Sound Effects Through This Device**, and System Settings as **Play sound effects through**. macOS has no "off" for that setting, only a choice of device, so RateCue chooses the Mac's built-in output. Where Music plays is a different setting, and RateCue does not change it.
+
+- **When it acts.** Only when alerts are playing through the device you chose in RateCue and that device is not the Mac's built-in output. Alerts that play through any other device are left there.
+- **It keeps doing so.** If alerts are sent to the chosen device again, by you or by macOS, RateCue moves them again. To hear alerts through that device, turn the option off.
+- **It puts nothing back.** Turning the option off, choosing another device or quitting RateCue leaves alerts where they are. To move them yourself, use Audio MIDI Setup or System Settings.
+- **A Mac with no built-in output.** RateCue changes nothing, and **Advanced Diagnostics → Copy Diagnostics** says so.
+
+Each change is written to **Advanced Diagnostics → Logs…**. [Keep Alerts Off the Output Device](DEVELOPER-ENGINEER.md#keep-alerts-off-the-output-device) has the rules and what has been checked.
+
 ## Music panel estimates
 
 RateCue can also read the format Music shows in its own Lossless panel. **Music Evidence → Read Open Music Lossless Panel…** reads a panel you have opened. **Music Evidence → Automatically Read Music Panel (Experimental)** opens the panel and reads it for you. Both need Accessibility access, which **Music Evidence → Accessibility Access…** checks or requests, and a panel reading always stays amber.
@@ -111,7 +124,7 @@ sh Scripts/check.sh
 
 This runs the tests, then builds and verifies `dist/RateCue.app`. Quit the old app before opening the rebuilt bundle. [Build, test and package](DEVELOPER-ENGINEER.md#build-test-and-package) covers signing, packaging a release, and building without replacing a running app.
 
-Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the menu bar. Handle the macOS Automation prompt if shown. Select a preferred output under **Select Output Device**; RateCue remembers its UID but does not change the system output route. For local-file source-format evidence, open **Advanced Diagnostics** and choose **Choose Authorized Local Audio**.
+Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the menu bar. Handle the macOS Automation prompt if shown. Select a preferred output under **Select Output Device**; RateCue remembers its UID but does not change the system output route. If macOS is playing alerts and sound effects through that device, RateCue sends them to the Mac's built-in output: see [Keep alerts off your DAC](#keep-alerts-off-your-dac). For local-file source-format evidence, open **Advanced Diagnostics** and choose **Choose Authorized Local Audio**.
 
 ## For developers and engineers
 
