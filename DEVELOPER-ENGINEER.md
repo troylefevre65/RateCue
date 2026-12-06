@@ -30,6 +30,8 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 
 RateCue is one Swift package ([`Package.swift`](Package.swift)) with no third-party dependencies. The package and its targets are named `Damon`; the products are `RateCue` and `RateCueMCP`.
 
+`Damon` and `BitStreamManager` are the project's earlier names. They remain in the target, folder and type names, in `Packaging/Damon.entitlements`, `DAMON_SIGN_IDENTITY` and `DamonSensorProfiles`, and in the bundle identifier, `org.damon.BitStreamManager`. The identifier is kept on purpose: with a different one, macOS would treat RateCue as a different app, and a listener's Automation and Accessibility grants and saved preferences would not carry over.
+
 | Target | Kind | Depends on | Holds |
 | --- | --- | --- | --- |
 | `DamonPolicy` | Library | Foundation only | The decisions, with no macOS interfaces: which evidence wins, the bit-depth model, when a device write is allowed, and how a transition is verified. All of it runs in unit tests without Music or hardware. |
