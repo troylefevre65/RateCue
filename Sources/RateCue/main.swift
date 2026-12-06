@@ -100,15 +100,15 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     )
     private var model = AlignmentMachine()
     var epoch = Epoch(playback: 0, route: 0)
-    private var playbackBoundary: TimeInterval = 0
+    var playbackBoundary: TimeInterval = 0
     private var observedTrackChange = false
     private let verifier = VerificationMonitor()
     var previous: PlaybackSample?
     var previousDevice: OutputDevice?
     var previousMusicPID: pid_t?
-    private var currentFormat = Format()
-    private var panelSnapshot: PanelFormatSnapshot?
-    private var depthCorrelation = BitDepthCorrelationEngine()
+    var currentFormat = Format()
+    var panelSnapshot: PanelFormatSnapshot?
+    var depthCorrelation = BitDepthCorrelationEngine()
     private var logEvidenceTask: Task<Void, Never>?
     private var nextLogEvidenceProbeAt = 0.0
     private var logEvidenceBackfilledEpoch: Epoch?
@@ -180,13 +180,13 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var firstTrackTrace: FirstTrackTraceRecorder?
     private var tracedDisplay: String?
     private var tracedAlignment: String?
-    private var panelTask: Task<Void, Never>?
-    private var panelPrompt: String?
-    private var automaticPanelTask: Task<Void, Never>?
-    private var automaticPanelAttemptEpoch: Epoch?
-    private var automaticPanelAttempts = 0
-    private var automaticPanelRetryAt: TimeInterval?
-    private var automaticPanelStatus: String?
+    var panelTask: Task<Void, Never>?
+    var panelPrompt: String?
+    var automaticPanelTask: Task<Void, Never>?
+    var automaticPanelAttemptEpoch: Epoch?
+    var automaticPanelAttempts = 0
+    var automaticPanelRetryAt: TimeInterval?
+    var automaticPanelStatus: String?
     private var lastMessage = ""
     private var permissionMessage: String?
     private var settingsError: String?
@@ -966,7 +966,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func updatePreference(_ edit: SettingEdit) {
+    func updatePreference(_ edit: SettingEdit) {
         do {
             try store.apply([edit])
             if reloadSettings() { updateButton() }
@@ -1013,7 +1013,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     }
 
-    private func depthResolution(for sample: PlaybackSample?) -> DepthResolution? {
+    func depthResolution(for sample: PlaybackSample?) -> DepthResolution? {
         guard let context = depthContext(for: sample) else { return nil }
         let now = ProcessInfo.processInfo.systemUptime
         let correlated = depthCorrelation.resolve(
@@ -1022,7 +1022,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return correlated
     }
 
-    private func depthContext(for sample: PlaybackSample?) -> DepthContext? {
+    func depthContext(for sample: PlaybackSample?) -> DepthContext? {
         guard let trackID = sample?.playback?.trackID else { return nil }
         let routeID = sample?.route?.map(String.init).joined(separator: ",")
             ?? sample?.preferredOutput(uid: preferredUID)?.endpoint
@@ -1832,26 +1832,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleAutomaticPanelRead() {
-        if settings.autoReadMusicPanel {
-            updatePreference(.autoReadMusicPanel(false))
-            return
-        }
-        let prompt = NSAlert()
-        prompt.messageText = "Automatically read Music's Lossless panel?"
-        prompt.informativeText = """
-            This experimental feature reads Music's Lossless panel after playback, route, or reported-rate changes, including while Music is active. It opens a closed panel or closes and reopens an existing panel to establish freshness, then restores the open state. The interaction can be interrupted by playback or interface changes.
-
-            Music's Now Playing view must be available and RateCue needs Accessibility access. The result can be stale, remains amber and unverified, and never authorizes a DAC rate change.
-            """
-        prompt.addButton(withTitle: "Enable Experimental Reading")
-        prompt.addButton(withTitle: "Cancel")
-        NSApp.activate()
-        if prompt.runModal() == .alertFirstButtonReturn {
-            updatePreference(.autoReadMusicPanel(true))
-        }
-    }
-
     @objc private func toggleAutomatic() {
         updatePreference(.autoSwitch(!automatic))
     }
@@ -2219,252 +2199,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func handleApplicationActivation() {
-        guard settings.autoReadMusicPanel else { return }
-        updateButton()
-        audioRefresh.signal()
-    }
-
-    private func scheduleAutomaticPanelRead() {
-        let correlatedDepthAvailable = depthResolution(for: previous)?.candidate != nil
-        let panelProbeReady = previous?.playback?.reportedRate == nil
-            || MusicFormatPanel.automaticProbeReady(
-                playbackBoundary: playbackBoundary,
-                now: ProcessInfo.processInfo.systemUptime
-            )
-        guard settings.autoReadMusicPanel, automation, panelTask == nil, automaticPanelTask == nil,
-              panelSnapshot == nil, !correlatedDepthAvailable,
-              panelProbeReady,
-              automaticPanelAttemptEpoch != epoch
-                || automaticPanelRetryAt.map({ $0 <= ProcessInfo.processInfo.systemUptime }) == true,
-              currentFormat.rate == nil, currentFormat.depth == nil,
-              let pid = previousMusicPID, let playback = previous?.playback, playback.state == .playing,
-              let trackID = playback.trackID else { return }
-        guard NSRunningApplication(processIdentifier: pid) != nil else {
-            automaticPanelStatus = "Music is unavailable."
-            return
-        }
-        let selectedEpoch = epoch
-        automaticPanelAttempts = automaticPanelAttemptEpoch == selectedEpoch ? automaticPanelAttempts + 1 : 1
-        let attempts = automaticPanelAttempts
-        automaticPanelAttemptEpoch = selectedEpoch
-        automaticPanelRetryAt = nil
-        automaticPanelStatus = "Reading Music's panel…"
-        automaticPanelTask = Task { [weak self] in
-            let worker = Task.detached {
-                try MusicObserver.readAutomaticPanel(pid: pid, expectedTrackID: trackID)
-            }
-            let outcome = await withTaskCancellationHandler { await worker.result } onCancel: { worker.cancel() }
-            guard let self else { return }
-            self.automaticPanelTask = nil
-            defer { self.audioRefresh.signal() }
-            guard !Task.isCancelled, self.settings.autoReadMusicPanel,
-                  self.epoch == selectedEpoch, self.previousMusicPID == pid else { return }
-            switch outcome {
-            case let .success(reading):
-                if !self.acceptPanelReading(
-                    reading, epoch: selectedEpoch, trackID: trackID, pid: pid,
-                    automatic: true, allowMIDISwitch: true
-                ) {
-                    self.automaticPanelRetryAt = ProcessInfo.processInfo.systemUptime
-                        + MusicFormatPanel.automaticRetryDelay(attempts: attempts, depthNotShown: false)
-                }
-            case let .failure(error):
-                let depthNotShown = (error as? MusicFormatPanel.AutomaticError) == .depthNotShown
-                let delay = MusicFormatPanel.automaticRetryDelay(attempts: attempts, depthNotShown: depthNotShown)
-                let message = "\(error.localizedDescription) Next check in \(Int(delay)) s."
-                self.automaticPanelStatus = message
-                self.automaticPanelRetryAt = ProcessInfo.processInfo.systemUptime + delay
-                self.appendLog("Automatic panel read: \(message)")
-                self.updateButton()
-            }
-        }
-    }
-
-    @objc private func readMusicFormatPanel() {
-        guard panelTask == nil, automaticPanelTask == nil else { return }
-        guard automation, let pid = previousMusicPID, let playback = previous?.playback, playback.state == .playing,
-              let trackID = playback.trackID else {
-            alert("Music is not being monitored", detail: "Enable Monitor Apple Music and start a track before reading the panel.")
-            return
-        }
-        let selectedEpoch = epoch
-        panelSnapshot = nil
-        updateButton()
-        panelTask = Task {
-            defer {
-                panelTask = nil
-                audioRefresh.signal()
-            }
-            let outcome = await Task.detached { () -> Result<MusicFormatPanel.Result, Error> in
-                Result { try MusicObserver.readOpenPanel(pid: pid, expectedTrackID: trackID) }
-            }.value
-            let reading: MusicFormatPanel.Result
-            switch outcome {
-            case let .success(result): reading = result
-            case let .failure(error):
-                alert("Music panel check failed", detail: error.localizedDescription)
-                return
-            }
-            let text: String
-            switch reading {
-            case .accessibilityDenied:
-                text = "\(MusicFormatPanel.accessibilityGuidance) This manual check only reads the panel."
-            case .unavailable:
-                text = "Music's Now Playing view could not be observed reliably. Make the Now Playing view visible and try again."
-            case .noOpenPanel:
-                text = "No readable Lossless panel was found. Open the Lossless badge in Music's Now Playing view and leave the panel open while requesting this diagnostic."
-            case .unrecognizedFormat:
-                text = "The open panel did not expose exactly one recognizable ALAC format."
-            case let .reading(format):
-                guard format.bitDepth != nil else {
-                    alert("Music Lossless panel diagnostic", detail: "\(FormatText.rate(format.rate)) ALAC, bit depth not shown. RateCue will not infer a bit depth.")
-                    return
-                }
-                let prompt = NSAlert()
-                prompt.messageText = "Music reports \(FormatText.format(rate: format.rate, depth: format.bitDepth))"
-                prompt.informativeText = """
-                    Music's panel can retain a previous track's format. Only display this snapshot if you just opened the panel on the current track.
-
-                    RateCue will show it in amber as unverified. It will not authorize a DAC rate change.
-                    """
-                prompt.addButton(withTitle: "Display Estimate")
-                prompt.addButton(withTitle: "Cancel")
-                NSApp.activate()
-                if prompt.runModal() == .alertFirstButtonReturn {
-                    acceptPanelReading(format, epoch: selectedEpoch, trackID: trackID, pid: pid)
-                }
-                return
-            }
-            alert("Music Lossless panel diagnostic", detail: text)
-        }
-    }
-
-    @objc private func showAccessibilityAccess() {
-        if MusicFormatPanel.hasAccessibilityAccess {
-            alert("Accessibility access enabled", detail: "macOS reports that this running RateCue build can access Music's interface. Manual panel checks only read it; the opt-in experimental reader can also open and close its Lossless panel.")
-            return
-        }
-        let prompt = NSAlert()
-        prompt.messageText = "Accessibility access is not enabled"
-        prompt.informativeText = """
-            RateCue needs Accessibility access to read Music's Lossless panel. This permission can allow an app to control other apps. Manual panel checks only read it; the opt-in experimental reader can also open and close Music's Lossless panel.
-
-            Select Request Access to let macOS show its permission prompt. \(MusicFormatPanel.accessibilityGuidance)
-            """
-        prompt.addButton(withTitle: "Request Access")
-        prompt.addButton(withTitle: "Cancel")
-        NSApp.activate()
-        if prompt.runModal() == .alertFirstButtonReturn {
-            MusicFormatPanel.requestAccessibilityAccess()
-        }
-    }
-
-    @objc private func readFreshMusicFormatPanel() {
-        guard panelTask == nil, automaticPanelTask == nil else { return }
-        let instructions = NSAlert()
-        instructions.messageText = "Read Music's Lossless Panel"
-        instructions.informativeText = """
-            Leave the current track playing and close Music's Lossless panel. Select Start, then open the Lossless badge in Music when the menu bar says “Open Music badge”.
-
-            If Music explicitly shows bit depth, RateCue displays it in amber as an unverified snapshot. It clears when playback or the output route changes. The separately enabled MIDI Setup Switcher may use a freshly opened panel's matching rate; the snapshot does not qualify the source format.
-            """
-        instructions.addButton(withTitle: "Start")
-        instructions.addButton(withTitle: "Cancel")
-        NSApp.activate()
-        guard instructions.runModal() == .alertFirstButtonReturn else { return }
-        guard automation, let pid = previousMusicPID, let playback = previous?.playback, playback.state == .playing,
-              let trackID = playback.trackID else {
-            alert("Music is not being monitored", detail: "Enable Monitor Apple Music and start a track before reading the panel.")
-            return
-        }
-        let selectedEpoch = epoch
-        panelSnapshot = nil
-        panelPrompt = "Checking Music…"
-        updateButton()
-        let notifyReady: @Sendable () -> Void = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                guard self.panelTask != nil, self.epoch == selectedEpoch else { return }
-                self.panelPrompt = "Open Music badge"
-                self.updateButton()
-            }
-        }
-        panelTask = Task { [weak self] in
-            let worker = Task.detached {
-                try MusicObserver.readFreshPanel(pid: pid, expectedTrackID: trackID, onReady: notifyReady)
-            }
-            let outcome = await withTaskCancellationHandler { await worker.result } onCancel: { worker.cancel() }
-            guard let self else { return }
-            self.panelTask = nil
-            self.panelPrompt = nil
-            guard !Task.isCancelled else { self.updateButton(); return }
-            guard self.automation, self.epoch == selectedEpoch, self.previousMusicPID == pid,
-                  self.previous?.playback?.state == .playing, self.previous?.playback?.trackID == trackID else {
-                self.updateButton()
-                self.alert("Music changed during the panel check", detail: "No bit-depth snapshot was saved. Start the check again on the current track.")
-                return
-            }
-            switch outcome {
-            case let .success(reading):
-                self.acceptPanelReading(
-                    reading, epoch: selectedEpoch, trackID: trackID, pid: pid,
-                    allowMIDISwitch: true
-                )
-            case let .failure(error):
-                self.updateButton()
-                self.alert("Music panel check failed", detail: error.localizedDescription)
-            }
-        }
-    }
-
-    @discardableResult
-    private func acceptPanelReading(
-        _ reading: MusicFormatPanel.Reading, epoch selectedEpoch: Epoch, trackID: String,
-        pid: pid_t, automatic: Bool = false, allowMIDISwitch: Bool = false
-    ) -> Bool {
-        func fail(_ title: String, _ detail: String) {
-            updateButton()
-            if automatic {
-                automaticPanelStatus = detail
-                appendLog("Automatic panel read: \(detail)")
-            } else {
-                alert(title, detail: detail)
-            }
-        }
-        guard automation, epoch == selectedEpoch, previousMusicPID == pid,
-              previous?.playback?.state == .playing, previous?.playback?.trackID == trackID else {
-            fail("Music changed during the panel check", "No bit-depth snapshot was saved because playback changed.")
-            return false
-        }
-        guard let depth = reading.bitDepth else {
-            fail("Bit depth not shown", "Music's panel did not report a bit depth. RateCue will not infer one.")
-            return false
-        }
-        if let rate = previous?.playback?.reportedRate, rate != reading.rate {
-            fail("Music format readings disagree", "The panel and track sample-rate readings differ, so no bit-depth snapshot was saved.")
-            return false
-        }
-        panelSnapshot = PanelFormatSnapshot(format: Format(rate: reading.rate, depth: depth), epoch: selectedEpoch, trackID: trackID)
-        if automatic { automaticPanelStatus = "Unverified Music panel snapshot." }
-        if let context = depthContext(for: previous), let candidate = DepthCandidate(rawValue: reading.bitDepth ?? 0) {
-            depthCorrelation.observe(
-                DepthObservation(
-                    context: context, at: ProcessInfo.processInfo.systemUptime, source: .musicPanel,
-                    candidate: candidate, strength: .moderate, persistsForContext: true
-                )
-            )
-            if allowMIDISwitch {
-                considerMIDISetupSwitch(
-                    rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: playbackBoundary,
-                    trackID: trackID, observedSample: previous
-                )
-            }
-        }
-        updateButton()
-        return true
-    }
-
     @objc private func toggleLogin() {
         do {
             if SMAppService.mainApp.status == .requiresApproval {
@@ -2706,7 +2440,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quit() { NSApp.terminate(self) }
 
-    private func alert(_ title: String, detail: String) {
+    func alert(_ title: String, detail: String) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
