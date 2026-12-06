@@ -6,7 +6,7 @@ import RateCuePolicy
 import Foundation
 import ServiceManagement
 
-private let musicBundleID = PlaybackSample.musicBundleID
+let musicBundleID = PlaybackSample.musicBundleID
 
 struct QualificationSnapshot: Encodable {
     let schemaVersion = 1
@@ -188,7 +188,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var automaticPanelRetryAt: TimeInterval?
     var automaticPanelStatus: String?
     private var lastMessage = ""
-    private var permissionMessage: String?
+    var permissionMessage: String?
     private var settingsError: String?
     private var writeWarning: String?
     var logs: [String] = []
@@ -608,7 +608,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func reloadSettings() -> Bool {
+    func reloadSettings() -> Bool {
         do {
             let next = try store.read()
             if next.autoSwitch != automatic || next.monitorMusic != automation || next.preferredOutputUID != preferredUID
@@ -810,155 +810,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if logs.count > 100 { logs.removeFirst(logs.count - 100) }
     }
 
-    @objc func toggleRate() {
-        updatePreference(.showSampleRate(!showRate))
-    }
-
-    @objc func toggleDepth() {
-        updatePreference(.showBitDepth(!showDepth))
-    }
-
-    @objc func toggleKeepAlertsOffOutput() {
-        updatePreference(.keepAlertsOffOutput(!settings.keepAlertsOffOutput))
-        // The next pass acts on the new setting, and writes what it did to the session log.
-        audioRefresh.signal()
-    }
-
-    @objc func toggleAutomatic() {
-        updatePreference(.autoSwitch(!automatic))
-    }
-
-    @objc func toggleMIDIMatchBitDepth() {
-        updatePreference(.midiSetupMatchBitDepth(!settings.midiSetupMatchBitDepth))
-    }
-
-    @objc func selectPredictiveLead(_ sender: NSMenuItem) {
-        guard sender.tag >= 0 else {
-            updatePreference(.midiSetupPredictiveLead(nil))
-            return
-        }
-        if settings.midiSetupPredictiveLeadMilliseconds == nil {
-            let prompt = NSAlert()
-            prompt.messageText = "Switch ahead of the track change?"
-            prompt.informativeText = """
-                Music buffers the next track several seconds early and logs the format it chose. With this option RateCue writes that format to the selected device at, or slightly before, the moment the current track is predicted to end, so the device is ready when the next track starts. When Music is told to skip to the next track, or to go back to the one before, RateCue writes the format Music queued for it at once.
-
-                The write happens before Music shows the next track. An early write cuts into the end of the current track. If the track change does not happen, RateCue restores the previous format. This option has not been qualified on any hardware.
-                """
-            prompt.addButton(withTitle: "Enable")
-            prompt.addButton(withTitle: "Cancel")
-            NSApp.activate()
-            guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        }
-        updatePreference(.midiSetupPredictiveLead(sender.tag))
-    }
-
-    @objc func togglePauseDuringSwitch() {
-        guard !settings.midiSetupPauseDuringSwitch else {
-            updatePreference(.midiSetupPauseDuringSwitch(false))
-            return
-        }
-        let prompt = NSAlert()
-        prompt.messageText = "Pause Music while the device switches?"
-        prompt.informativeText = """
-            With this option, a write made just before a track ends pauses Music first and starts it again when the device reports the new format. Nothing is skipped, but there is a short silence, and Music shows as paused for that moment. A write made when you skip to the next track or go back to the one before does not pause Music.
-
-            It applies only while Switch Ahead of Track Change is on. If Music does not start again, press Play. If you pause Music yourself in that moment, RateCue will start it again. This option has not been qualified on any hardware.
-            """
-        prompt.addButton(withTitle: "Enable")
-        prompt.addButton(withTitle: "Cancel")
-        NSApp.activate()
-        guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        updatePreference(.midiSetupPauseDuringSwitch(true))
-    }
-
-    @objc func toggleMIDISetupSwitcher() {
-        if settings.midiSetupSwitcher {
-            updatePreference(.midiSetupSwitcher(false))
-            return
-        }
-        let prompt = NSAlert()
-        prompt.messageText = "Enable MIDI Setup Switcher?"
-        prompt.informativeText = """
-            This experimental module consumes only current RateCue decoder or freshly observed panel evidence for the active track. It may change the selected Core Audio device's sample rate and, with Match Bit Depth on, its output bit depth before the short switch deadline. Late evidence never triggers a write.
-
-            A missed deadline leaves the current track unchanged. The current device, route, and playback context must remain stable for a write.
-            """ + OtherRateSwitchers.enablingNote(for: otherSwitchers)
-        prompt.addButton(withTitle: "Enable Experimental Switching")
-        prompt.addButton(withTitle: "Cancel")
-        NSApp.activate()
-        if prompt.runModal() == .alertFirstButtonReturn {
-            updatePreference(.midiSetupSwitcher(true))
-        }
-    }
-
-    @objc func toggleAutomation() {
-        permissionMessage = nil
-        preferenceGeneration += 1
-        if automation {
-            updatePreference(.monitorMusic(false))
-            return
-        }
-        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID).first?.processIdentifier else {
-            alert("Open Music first", detail: "Start Apple Music, then enable monitoring to grant read-only Automation access.")
-            return
-        }
-        let generation = preferenceGeneration
-        Task {
-            let status = await Task.detached { MusicObserver.requestPermission(pid: pid) }.value
-            guard reloadSettings(), generation == preferenceGeneration else { return }
-            if status == 0 {
-                updatePreference(.monitorMusic(true))
-            } else {
-                permissionMessage = "Music Automation not enabled (status \(status))"
-                alert("Music Automation not enabled", detail: "Review System Settings > Privacy & Security > Automation. Status: \(status).")
-            }
-        }
-    }
-
-    @objc func selectDevice(_ sender: NSMenuItem) {
-        guard let uid = sender.representedObject as? String else { return }
-        updatePreference(.device(uid))
-    }
-
-    @objc func chooseLocalAudio() {
-        let panel = NSOpenPanel()
-        panel.title = "Authorize inspection of local stereo lossless files"
-        panel.message = "Choose one fixture file or a dedicated folder. RateCue checks only the file associated with the current Music track."
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = true
-        panel.canCreateDirectories = false
-        NSApp.activate()
-        panel.begin { [weak self] response in
-            guard response == .OK, let self, let url = panel.url else { return }
-            self.updatePreference(.localAudio(url))
-        }
-    }
-
-    @objc func removeFolder() {
-        updatePreference(.localAudio(nil))
-    }
-
-    @objc func toggleCamera() { toggleVerification("cameraVerification", media: .video) }
-    @objc func toggleRelay() { toggleVerification("relayVerification", media: .audio) }
-
-    private func toggleVerification(_ key: String, media: AVMediaType) {
-        if defaults.bool(forKey: key) {
-            defaults.set(false, forKey: key)
-            verifier.stop()
-            preferenceGeneration += 1
-        } else {
-            Task {
-                if await AVCaptureDevice.requestAccess(for: media) {
-                    defaults.set(true, forKey: key)
-                    preferenceGeneration += 1
-                } else {
-                    alert("Hardware verification access denied", detail: "Access can be granted in System Settings > Privacy & Security.")
-                }
-            }
-        }
-    }
-
     /// Explicit CLI, MCP or test-harness request. Every action mirrors a menu function, without its alerts.
     @objc private func handleAppRequest(_ notification: Notification) {
         guard let request = AppExchange.request(from: notification.userInfo) else { return }
@@ -1024,21 +875,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .requiresApproval {
-                SMAppService.openSystemSettingsLoginItems()
-            } else if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
-        } catch {
-            appendLog("Launch at Login: \(error.localizedDescription)")
-            alert("Launch at Login could not be changed", detail: error.localizedDescription)
-        }
-    }
-
     @objc func showAbout() {
         do {
             let info = try AppInformation()
@@ -1060,7 +896,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Takes or releases the display assertion to match the option and what Music is doing.
-    private func updatePresentationMode() {
+    func updatePresentationMode() {
         let now = ProcessInfo.processInfo.systemUptime
         let playing = automation && previous?.playback?.state == .playing
         if playing { lastPlayingAt = now }
@@ -1070,27 +906,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard displayWake.hold(keep) else { return }
         appendLog(PresentationMode.logLine(keepingAwake: keep))
         updateButton()
-    }
-
-    @objc func togglePresentationMode() {
-        guard !settings.presentationMode else {
-            updatePreference(.presentationMode(false))
-            updatePresentationMode()
-            return
-        }
-        let prompt = NSAlert()
-        prompt.messageText = "Turn on Presentation Mode?"
-        prompt.informativeText = """
-            While Music is playing, RateCue will keep the display awake. The screen saver will not start, and the Mac will not lock its screen on its own. A minute after Music stops or is paused, the display follows your usual settings again.
-
-            It works only while Monitor Apple Music is on, because that is how RateCue knows Music is playing. Lock the screen yourself when you leave the Mac with others around.
-            """
-        prompt.addButton(withTitle: "Turn On")
-        prompt.addButton(withTitle: "Cancel")
-        NSApp.activate()
-        guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        updatePreference(.presentationMode(true))
-        updatePresentationMode()
     }
 
     /// Reads what RateCue and the processes it started have used, for the Processor and Memory lines.
