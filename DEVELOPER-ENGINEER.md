@@ -1152,6 +1152,41 @@ that in the menu first. Any process running as you can use this channel, just
 as it can run the CLI. The full function-to-command table is in the
 [automation interface](MCP-SPECIFICATION.md#automation-interface).
 
+### Run a script when the device format changes
+
+LosslessSwitcher has a **Select Script** menu: it runs a shell script you choose, with the new sample rate as the first argument, each time the rate changes. People use it to load the filter set that matches the rate into an equalizer or room-correction program. RateCue has no such menu and runs nothing you give it. A script of your own can do the same by reading `menu-status`, which is how [StreamWatch](https://github.com/troylefevre65/StreamWatch) follows RateCue.
+
+`deviceRateHz` and `deviceBitDepth` in `menu-status` are the output device's format as RateCue last read it from the device. They are a reading of the device, not an estimate of the track, so a script that acts on them acts on a change that has happened. The app rewrites the snapshot about once a second, and `menu-status` refuses one that is more than five seconds old or was not written by a running RateCue.
+
+This loop calls a script the way LosslessSwitcher does, and adds the bit depth as a second argument:
+
+```sh
+#!/bin/sh
+# Usage: on-format-change.sh /path/to/your-script
+# Runs your script with the device's sample rate in Hz as its first argument and its bit depth as the
+# second, once at the start and then each time the device's format changes.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+last=
+while sleep 1; do
+    status=$("$ratecue" menu-status 2>/dev/null) || continue
+    rate=$(printf '%s' "$status" | plutil -extract deviceRateHz raw -o - - 2>/dev/null) || continue
+    depth=$(printf '%s' "$status" | plutil -extract deviceBitDepth raw -o - - 2>/dev/null) || depth=
+    [ "$rate $depth" = "$last" ] && continue
+    last="$rate $depth"
+    "$1" "$rate" "$depth"
+done
+```
+
+A script written for LosslessSwitcher needs no change, since it reads only the first argument. Run the loop in a terminal, or from a LaunchAgent of your own with `KeepAlive` so that it starts at login. It does nothing while RateCue is not running or **Monitor Apple Music** is off, because there is then no current snapshot.
+
+What differs from LosslessSwitcher:
+
+- The script runs in your own process, not inside RateCue. A script that is slow or fails cannot delay a switch.
+- The loop notices a change up to a second after it happens, plus the time `menu-status` takes. A filter set loaded then is loaded after the device has changed, not before.
+- A script that asks LosslessSwitcher for the rate through AppleScript addresses that app by name and has to be changed to call `menu-status`.
+
+**Not yet run.** The loop above was written from the snapshot's definition in [`MenuDiagnostics.swift`](Sources/DamonPlatform/MenuDiagnostics.swift) and has not been run on a Mac. To check: that `plutil` reads the JSON from standard input on the macOS versions RateCue supports, and that `deviceRateHz` is present while Music is paused.
+
 ### How the channels work
 
 Two local mechanisms connect the running menu app to everything else.
