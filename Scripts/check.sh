@@ -22,5 +22,10 @@ name=$(plutil -extract CFBundleName raw -o - "$bundle/Info.plist")
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$bundle/Info.plist")
 build=$(plutil -extract CFBundleVersion raw -o - "$bundle/Info.plist")
 test "$("$bundle/MacOS/RateCue" --version)" = "$name $version (build $build)"
+# The MCP helper tells a client the same version when it connects.
+mcp_version=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}' \
+    | "$bundle/MacOS/RateCueMCP" \
+    | python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["result"]["serverInfo"]["version"])')
+test "$mcp_version" = "$version"
 cmp LICENSE "$bundle/Resources/LICENSE"
 cmp NOTICE "$bundle/Resources/NOTICE"

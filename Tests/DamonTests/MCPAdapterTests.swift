@@ -375,6 +375,24 @@ struct MCPAdapterTests {
         #expect((messages.all()[1]["error"] as? [String: Any])?["code"] as? Int == -32600)
     }
 
+    @Test func initializeReportsTheAppVersion() {
+        func reported(_ version: @escaping @Sendable () throws -> String) -> String? {
+            let messages = Messages()
+            let server = MCPServer(tools: [], version: version, write: { messages.append($0) })
+            send(server, ["jsonrpc": "2.0", "id": 1, "method": "initialize",
+                          "params": ["protocolVersion": "2025-11-25", "capabilities": [:],
+                                     "clientInfo": ["name": "test", "version": "1"]]])
+            let info = (messages.all()[0]["result"] as? [String: Any])?["serverInfo"] as? [String: Any]
+            #expect(info?["name"] as? String == "RateCueMCP")
+            return info?["version"] as? String
+        }
+        #expect(reported { "0.4.1" } == "0.4.1")
+        // Anything that is not digits and dots, and a helper with no bundle to read, is reported as 0.0.0.
+        #expect(reported { "v0.4.1" } == "0.0.0")
+        #expect(reported { "0.4.1 (development)" } == "0.0.0")
+        #expect(reported { throw AdapterTestError.timedOut("no bundle") } == "0.0.0")
+    }
+
     @Test func versionNegotiationAndUnknownMethods() {
         for requested in ["2025-06-18", "2024-01-01"] {
             let messages = Messages()

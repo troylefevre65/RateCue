@@ -1668,7 +1668,7 @@ host compatibility, live privacy, resource budgets and diagnostic usefulness
 have not been qualified. See the [adapter contract](MCP-SPECIFICATION.md#first-release-scope)
 and [development plan](MCP-PLAN.md).
 
-The transport is JSON-RPC 2.0, one message per line, on standard input and output ([`Server.swift`](Sources/RateCueMCPCore/Server.swift)). The server answers `initialize`, `ping`, `tools/list` and `tools/call`, and accepts the `notifications/initialized` and `notifications/cancelled` notifications. A line longer than 64 KiB is answered with an error and not parsed.
+The transport is JSON-RPC 2.0, one message per line, on standard input and output ([`Server.swift`](Sources/RateCueMCPCore/Server.swift)). The server answers `initialize`, `ping`, `tools/list` and `tools/call`, and accepts the `notifications/initialized` and `notifications/cancelled` notifications. Its answer to `initialize` gives `serverInfo.version` as the app's version, the one `RateCue --version` prints; a helper started outside the app bundle reports `0.0.0`. A line longer than 64 KiB is answered with an error and not parsed.
 
 ### Local agent experiment
 
