@@ -79,7 +79,7 @@ sh Packaging/build-app.sh
 dist/RateCue.app/Contents/MacOS/RateCue --diagnose
 ```
 
-The build script compiles the release target, creates or updates `dist/RateCue.app`, and verifies its signature. It uses the local `RateCue Local Development` identity when available, permits an explicit `DAMON_SIGN_IDENTITY`, and otherwise warns and falls back to ad-hoc signing. The current build is not sandboxed or notarized. Version and build come from `CFBundleShortVersionString` and `CFBundleVersion` in `Packaging/Info.plist`; the scripts do not increment them and are versioned with the project revision. Stable-identity rebuilds preserve macOS permission requirements; ad-hoc rebuilds can require reauthorization. The `--diagnose` command only reads Core Audio output capabilities. It does not send Music events, start either sensor, or change audio settings.
+The build script compiles the release target, creates or updates `dist/RateCue.app`, and verifies its signature. It uses the local `RateCue Local Development` identity when available, permits an explicit `RATECUE_SIGN_IDENTITY`, and otherwise warns and falls back to ad-hoc signing. The current build is not sandboxed or notarized. Version and build come from `CFBundleShortVersionString` and `CFBundleVersion` in `Packaging/Info.plist`; the scripts do not increment them and are versioned with the project revision. Stable-identity rebuilds preserve macOS permission requirements; ad-hoc rebuilds can require reauthorization. The `--diagnose` command only reads Core Audio output capabilities. It does not send Music events, start either sensor, or change audio settings.
 
 ### CLI configuration and tests
 
@@ -191,7 +191,7 @@ To generate the kit separately, use a **new** destination. The kit includes a JS
 
 ```sh
 dist/RateCue.app/Contents/MacOS/RateCue --make-qualification-kit dist/QualificationKit
-afinfo dist/QualificationKit/ALAC/Damon-96000Hz-24bit.m4a
+afinfo dist/QualificationKit/ALAC/RateCue-96000Hz-24bit.m4a
 ```
 
 1. Open RateCue and Music, then enable **Monitor Apple Music** in RateCue's menu. Handle the Automation request in macOS. Leave Auto Switch and both sensors off for this trial.
@@ -232,7 +232,7 @@ The generator validates each ALAC fixture by decoding and comparing every sample
 
 ```sh
 dist/RateCue.app/Contents/MacOS/RateCue --compare-pcm \
-  dist/QualificationKit/PCM/Damon-96000Hz-24bit.wav capture.wav
+  dist/QualificationKit/PCM/RateCue-96000Hz-24bit.wav capture.wav
 ```
 
 This compares the full stereo reference at the native rate with no resampling, gain change, or channel remapping. Zero-padded integer representations can match. By default the files must also have the same length. If a capture includes pre-roll or trailing data, add `--offset-frames N` using a known, nonnegative capture start frame; the full reference must still fit and match. A sample mismatch reports the first zero-based reference frame and one-based channel. Exit codes: `0` exact match, `1` mismatch, `2` invalid input or read failure. No audio device or Music session is opened by this command. A file-to-file fixture check validates the fixture and tool, not live playback or the capture hardware.
@@ -249,4 +249,4 @@ Qualification so far:
 | Live digital capture | The test host exposes the Eitr 2 as an output and a mono USB input at 48 kHz. Neither establishes a verified stereo digital capture path from the Eitr 2. Use an independent digital recorder or analyzer and the existing PCM comparison command before making a sample-integrity claim. |
 | Release | Release-wide switching deadlines and accuracy, reconnect and login behavior, sustained CPU/RSS limits in all modes, live digital capture comparison, and a production update endpoint are not yet qualified. |
 
-Keep `DamonQualifiedLocalOutputs` in [the bundle plist](./Packaging/Info.plist) empty until an exact `macOS` version and `deviceUID` have passed live scoped stereo-lossless switching tests, including races, other playback, and readback deadlines. Do not use this field to qualify catalog playback. Keep `DamonSensorProfiles` empty until a profile tied to the preferred device, specific capture devices, and measured LED and click classifier results has passed held-out tests. Neither kind of profile is an assertion of digital sample integrity.
+Keep `RateCueQualifiedLocalOutputs` in [the bundle plist](./Packaging/Info.plist) empty until an exact `macOS` version and `deviceUID` have passed live scoped stereo-lossless switching tests, including races, other playback, and readback deadlines. Do not use this field to qualify catalog playback. Keep `RateCueSensorProfiles` empty until a profile tied to the preferred device, specific capture devices, and measured LED and click classifier results has passed held-out tests. Neither kind of profile is an assertion of digital sample integrity.

@@ -3,18 +3,18 @@
 import PackageDescription
 
 let package = Package(
-    name: "Damon",
+    name: "RateCue",
     platforms: [.macOS(.v15)],
     products: [
-        .executable(name: "RateCue", targets: ["Damon"]),
+        .executable(name: "RateCue", targets: ["RateCue"]),
         .executable(name: "RateCueMCP", targets: ["RateCueMCP"])
     ],
     targets: [
-        .target(name: "DamonPolicy"),
-        .target(name: "DamonPlatform", dependencies: ["DamonPolicy"]),
-        .executableTarget(name: "Damon", dependencies: ["DamonPolicy", "DamonPlatform"]),
-        .target(name: "RateCueMCPCore", dependencies: ["DamonPlatform"]),
+        .target(name: "RateCuePolicy"),
+        .target(name: "RateCuePlatform", dependencies: ["RateCuePolicy"]),
+        .executableTarget(name: "RateCue", dependencies: ["RateCuePolicy", "RateCuePlatform"]),
+        .target(name: "RateCueMCPCore", dependencies: ["RateCuePlatform"]),
         .executableTarget(name: "RateCueMCP", dependencies: ["RateCueMCPCore"]),
-        .testTarget(name: "DamonTests", dependencies: ["DamonPolicy", "DamonPlatform", "RateCueMCPCore"])
+        .testTarget(name: "RateCueTests", dependencies: ["RateCuePolicy", "RateCuePlatform", "RateCueMCPCore"])
     ]
 )

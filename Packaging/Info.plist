@@ -21,7 +21,7 @@
     <string>RateCue reads the calibrated DAC indicator lights to check its locked rate. It does not save video.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>RateCue listens for the calibrated DAC relay click. It does not save audio.</string>
-    <key>DamonQualifiedLocalOutputs</key><array/>
-    <key>DamonSensorProfiles</key><array/>
+    <key>RateCueQualifiedLocalOutputs</key><array/>
+    <key>RateCueSensorProfiles</key><array/>
 </dict>
 </plist>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
-import DamonPlatform
+import RateCuePlatform
 
 public enum SnapshotError: Error { case invalid, unsupportedModel }
 

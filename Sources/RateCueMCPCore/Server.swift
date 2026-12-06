@@ -2,7 +2,7 @@
 import Foundation
 import CoreFoundation
 import Darwin
-import DamonPlatform
+import RateCuePlatform
 
 /// One allowlisted tool. Handlers return only typed, validated values; failures use fixed messages.
 public struct MCPTool: @unchecked Sendable {

@@ -10,7 +10,7 @@ is not claimed. The existing
 
 The branch now implements a **narrower offline diagnostic prerequisite**, not
 MCP, an agent, a new collector, or an accuracy/latency qualification.
-`Sources/DamonPlatform/FirstTrackDiagnostics.swift` defines trace schema 2 and
+`Sources/RateCuePlatform/FirstTrackDiagnostics.swift` defines trace schema 2 and
 deterministic diagnostic version 2. Version 1 was replaced before any live
 trace was collected, after review showed it could not capture or report the
 cases of interest. The existing menu monitor records
@@ -276,7 +276,7 @@ the menu or the clipboard.
 
 **App control channel.** Functions that need the running menu app's state or
 privileges go through one request/response exchange
-(`Sources/DamonPlatform/AppExchange.swift`). A client posts a local
+(`Sources/RateCuePlatform/AppExchange.swift`). A client posts a local
 distributed notification carrying an allowlisted action, an optional
 allowlisted argument and a random request UUID. The app performs the same code
 path as the matching menu item, without its alerts, and writes one owner-only
