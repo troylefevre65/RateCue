@@ -1629,7 +1629,7 @@ By default the helper offers seven read-only tools:
 Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds seven control
 tools: `ratecue_playback` (play, pause, next), `ratecue_set_preference`
 (Monitor Music, Auto Switch, MIDI Setup Switcher, Match Bit Depth, Pause Music
-While the Device Switches, Show Rate, Show Depth, Developer Mode),
+While the Device Switches, Show Rate, Show Depth),
 `ratecue_set_switch_ahead` (the Switch Ahead lead in milliseconds, or null for
 off), `ratecue_set_launch_at_login`,
 `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture`,
@@ -1640,8 +1640,9 @@ paths, titles or free-form text. A control tool can set what the CLI can,
 apart from what the [automation interface](MCP-SPECIFICATION.md#automation-interface)
 lists with its reason: identifiers and paths, options that operate Music's
 interface or capture hardware, Presentation Mode and the automatic update
-check (a person confirms those), network requests, model endpoints and keys,
-and Quit. Leave control off for a model-driven host
+check (a person confirms those), Developer Mode (it is the condition for the
+StreamWatch tools, so it is turned on only at the Mac), network requests,
+model endpoints and keys, and Quit. Leave control off for a model-driven host
 unless you accept that a model can misuse it.
 
 Scripts can call the helper without a model:

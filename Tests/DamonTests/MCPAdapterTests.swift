@@ -341,6 +341,14 @@ struct MCPAdapterTests {
         #expect(invalidBoolean["code"] as? Int == -32602)
         let invalidPreference = try await call(controlled, controlMessages, "ratecue_set_preference", ["name": "preferredUID", "enabled": true])
         #expect(invalidPreference["code"] as? Int == -32602)
+        // Developer Mode is the condition for the StreamWatch tools, so a client cannot turn it on for itself.
+        for enabled in [true, false] {
+            let refused = try await call(controlled, controlMessages, "ratecue_set_preference", ["name": "developerMode", "enabled": enabled])
+            #expect(refused["code"] as? Int == -32602)
+        }
+        #expect(try !store.read().developerMode)
+        let stillOff = try await call(controlled, controlMessages, "ratecue_get_streamwatch_status")
+        #expect(stillOff["isError"] as? Bool == true)
         #expect(try !store.read().autoSwitch)
         let changed = try await call(controlled, controlMessages, "ratecue_set_preference", ["name": "autoSwitch", "enabled": true])
         let changedContent = try #require(changed["structuredContent"] as? [String: Any])

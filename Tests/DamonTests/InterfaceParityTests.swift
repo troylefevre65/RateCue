@@ -381,7 +381,7 @@ struct InterfaceParityTests {
             let all = tools(control: true, snapshot: snapshot(), store: store)
             let set = try #require(all["ratecue_set_preference"])
             #expect(!set.readOnly)
-            // The switcher's own options, beside the six it could set before.
+            // The switcher's own options, beside the five it could set before.
             for (name, read) in [
                 ("midiMatchBitDepth", { try store.read().midiSetupMatchBitDepth }),
                 ("midiSwitchPause", { try store.read().midiSetupPauseDuringSwitch })
@@ -394,14 +394,20 @@ struct InterfaceParityTests {
                 }
             }
             // Not offered to a model: options that name a device or path, that operate Music's interface or
-            // capture hardware, and the two a person must confirm before they are turned on.
+            // capture hardware, the two a person must confirm before they are turned on, and Developer Mode,
+            // which is the condition for the StreamWatch tools.
             for name in ["presentationMode", "automaticUpdateCheck", "autoReadMusicPanel", "cameraVerification",
-                         "relayVerification", "preferredOutputUID", "localAudio"] {
+                         "relayVerification", "preferredOutputUID", "localAudio", "developerMode"] {
                 #expect(!set.accepts(["name": name, "enabled": true]), "\(name)")
                 #expect(!set.accepts(["name": name, "enabled": false]), "\(name)")
             }
             #expect(try !store.read().automaticUpdateCheck)
             #expect(try !store.read().presentationMode)
+            #expect(try !store.read().developerMode)
+            // It is still reported, and its schema still lists it.
+            let read = try #require(all["ratecue_get_settings"])
+            #expect(try read.run([:]) { false }["developerMode"] as? Bool == false)
+            #expect((read.outputSchema["properties"] as? [String: Any])?["developerMode"] != nil)
 
             let ahead = try #require(all["ratecue_set_switch_ahead"])
             #expect(!ahead.readOnly)

@@ -12,8 +12,10 @@ public enum MCPToolset {
     /// a path, the ones that operate Music's interface or capture hardware, and the two the
     /// specification lets only a person turn on, after a confirmation: Presentation Mode, which stops
     /// the screen locking on its own, and the automatic update check, which uses the network.
+    /// Developer Mode is left out too: it is the condition for the StreamWatch tools, so a client
+    /// that could turn it on could meet that condition for itself.
     private static let preferences = [
-        "monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "developerMode", "midiSetupSwitcher",
+        "monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "midiSetupSwitcher",
         "midiMatchBitDepth", "midiSwitchPause"
     ]
     private static let commands = AppExchange.Action.playback.arguments!
@@ -163,7 +165,7 @@ public enum MCPToolset {
         let outcome: [String: Any] = ["enum": ["observedByDeadline", "observedAfterDeadline", "notObservedByDeadline", "inconclusive"]]
         var settingsProperties = Dictionary(uniqueKeysWithValues: (preferences + [
             "autoReadMusicPanel", "cameraVerification", "relayVerification", "preferredDeviceSelected",
-            "localAudioAuthorized", "automaticUpdateCheck", "presentationMode"
+            "localAudioAuthorized", "automaticUpdateCheck", "presentationMode", "developerMode"
         ]).map { ($0, boolean as Any) })
         settingsProperties["midiSwitchAheadMilliseconds"] = ["type": ["integer", "null"], "minimum": 0, "maximum": 1_000]
         let settingsOutput = object(settingsProperties)
@@ -178,7 +180,7 @@ public enum MCPToolset {
             ) { _, _ in try settingsObject(settings) },
             MCPTool(
                 name: "ratecue_get_streamwatch_status",
-                description: "Read StreamWatch collector, agent, model and local research status. Requires Developer Mode.",
+                description: "Read StreamWatch collector, agent, model and local research status. Requires Developer Mode, which is turned on at the Mac and cannot be set through MCP.",
                 outputSchema: developerOutput,
                 timeout: 6
             ) { _, _ in
@@ -248,7 +250,7 @@ public enum MCPToolset {
         tools += [
             MCPTool(
                 name: "ratecue_streamwatch_control",
-                description: "Start, stop or restart one StreamWatch user LaunchAgent. Requires Developer Mode and MCP control opt-in.",
+                description: "Start, stop or restart one StreamWatch user LaunchAgent. Requires MCP control opt-in and Developer Mode, which is turned on at the Mac and cannot be set through MCP.",
                 inputSchema: [
                     "type": "object", "additionalProperties": false, "required": ["service", "command"],
                     "properties": [
@@ -330,7 +332,6 @@ public enum MCPToolset {
                 case "autoSwitch": .autoSwitch(on)
                 case "showSampleRate": .showSampleRate(on)
                 case "showBitDepth": .showBitDepth(on)
-                case "developerMode": .developerMode(on)
                 case "midiSetupSwitcher": .midiSetupSwitcher(on)
                 case "midiMatchBitDepth": .midiSetupMatchBitDepth(on)
                 case "midiSwitchPause": .midiSetupPauseDuringSwitch(on)

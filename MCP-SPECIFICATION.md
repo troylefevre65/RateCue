@@ -298,7 +298,7 @@ not an access control.
 | Qualification snapshot | `app qualification-snapshot` | `ratecue_get_qualification_snapshot` (typed subset) |
 | Preferences: read | `config show` | `ratecue_get_settings` (every on/off option and the Switch Ahead lead) |
 | Monitor Music, Auto Switch, Show Rate, Show Depth | `config set` | `ratecue_set_preference` (opt-in) |
-| Developer Mode | `config set --developer-mode` | `ratecue_set_preference` (opt-in) |
+| Developer Mode | `config set --developer-mode` | Read with `ratecue_get_settings`. Set at the Mac only: it is the condition for the StreamWatch tools. |
 | MIDI Setup Switcher | `config set --midi-setup-switcher` | `ratecue_set_preference` (opt-in) |
 | Match Bit Depth, Pause Music While the Device Switches | `config set --midi-match-bit-depth`, `--midi-switch-pause` | `ratecue_set_preference` (opt-in) |
 | Switch Ahead of Track Change | `config set --midi-switch-ahead` | `ratecue_set_switch_ahead` (opt-in) |
@@ -355,6 +355,9 @@ stated reason:
 - **Options the specification lets only a person turn on**, after a
   confirmation: Presentation Mode, which stops the screen locking on its own,
   and the automatic update check, which uses the network.
+- **Developer Mode**: it is the condition for the StreamWatch tools, so a
+  client that could turn it on could meet that condition for itself. It is
+  turned on from the menu or with `config set --developer-mode on`.
 - **Network requests** (Check for Updates, and asking a hosted model
   endpoint): these are made only when a person asks.
 - **Endpoints and API keys** (the StreamWatch agent's models).
