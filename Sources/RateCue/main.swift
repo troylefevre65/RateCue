@@ -60,7 +60,7 @@ private enum TrackChangeHold {
 }
 
 @MainActor
-private final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private let store = SettingsStore()
     private var settings = RateCueSettings()
