@@ -9,6 +9,12 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - **Keep Alerts Off the Output Device** (on by default). When macOS plays its alerts and sound effects through the device chosen under **Select Output Device**, and that device is not the Mac's built-in output, RateCue sends them to the built-in output. This changes one macOS setting, the one Audio MIDI Setup shows as **Play Alerts and Sound Effects Through This Device**. Where Music plays is not changed. RateCue does not put alerts back when the option is turned off, another device is chosen or RateCue quits. Also `config set --keep-alerts-off-output on|off`.
 - `alertsOnOutputDevice` in `menu-status` and in the MCP tool `ratecue_get_format`: whether macOS plays alerts and sound effects through the chosen device. `devices` marks the built-in output (`builtIn`) and the device that plays alerts (`playsAlerts`).
 
+### Changed
+
+- For developers: the package, its targets and folders, and the types that carried the project's earlier name now carry RateCue. That is `Sources/RateCue`, `Sources/RateCuePlatform`, `Sources/RateCuePolicy` and `Tests/RateCueTests`, the types `RateCueApp`, `RateCueCLI` and `RateCueSettings`, `Packaging/RateCue.entitlements`, and the Info.plist keys `RateCueSensorProfiles` and `RateCueQualifiedLocalOutputs`. Nothing changes for a listener. The bundle identifier is not changed.
+- `RATECUE_SIGN_IDENTITY` replaces `DAMON_SIGN_IDENTITY` for `Packaging/build-app.sh`. The earlier variable is still read, with a warning, and is to be removed after one release.
+- The files of a new qualification kit are named `RateCue-<rate>Hz-<depth>bit`. A kit made by an earlier build still serves `test-fixture` and `test-switch`.
+
 ## [0.4.1] - 2026-12-05
 
 ### Changed

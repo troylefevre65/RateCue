@@ -11,7 +11,7 @@ if [ "$(uname -s)" != Darwin ]; then
     exit 1
 fi
 
-plutil -lint Packaging/Info.plist Packaging/Damon.entitlements
+plutil -lint Packaging/Info.plist Packaging/RateCue.entitlements
 swift test
 python3 -m unittest discover -s Tests -p 'test_local_agent.py'
 sh Packaging/build-app.sh

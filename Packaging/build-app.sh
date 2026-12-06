@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
 # Usage: sh Packaging/build-app.sh
-# Optional: DAMON_SIGN_IDENTITY="signing identity" sh Packaging/build-app.sh
+# Optional: RATECUE_SIGN_IDENTITY="signing identity" sh Packaging/build-app.sh
 # Build and sign dist/RateCue.app; version and build come from Packaging/Info.plist.
 # The default local identity keeps development permission grants stable across rebuilds.
 set -eu
@@ -41,11 +41,16 @@ for binary in RateCue RateCueMCP; do
         *) printf '%s was built for "%s"; expected arm64 and x86_64.\n' "$binary" "$archs" >&2; exit 1 ;;
     esac
 done
-rm -f "$app/Contents/MacOS/Damon"
-sign_identity=${DAMON_SIGN_IDENTITY:-RateCue Local Development}
+# DAMON_SIGN_IDENTITY is the variable's earlier name. It is still read when the new one is not set, and
+# is to be removed after one release.
+if [ -z "${RATECUE_SIGN_IDENTITY:-}" ] && [ -n "${DAMON_SIGN_IDENTITY:-}" ]; then
+    printf 'DAMON_SIGN_IDENTITY is deprecated and will stop working after one release; use RATECUE_SIGN_IDENTITY.\n' >&2
+    RATECUE_SIGN_IDENTITY=$DAMON_SIGN_IDENTITY
+fi
+sign_identity=${RATECUE_SIGN_IDENTITY:-RateCue Local Development}
 if security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$sign_identity\"" > /dev/null; then
     :
-elif [ -n "${DAMON_SIGN_IDENTITY:-}" ]; then
+elif [ -n "${RATECUE_SIGN_IDENTITY:-}" ]; then
     printf 'Missing signing identity "%s".\n' "$sign_identity" >&2
     exit 1
 else
@@ -54,7 +59,7 @@ else
 fi
 codesign --force --options runtime --sign "$sign_identity" "$app/Contents/MacOS/RateCueMCP"
 codesign --verify --strict "$app/Contents/MacOS/RateCueMCP"
-codesign --force --options runtime --entitlements Packaging/Damon.entitlements --sign "$sign_identity" "$app"
+codesign --force --options runtime --entitlements Packaging/RateCue.entitlements --sign "$sign_identity" "$app"
 codesign --verify --strict "$app"
 codesign --verify --strict "$app/Contents/MacOS/RateCueMCP"
 rm -rf "$final_app"

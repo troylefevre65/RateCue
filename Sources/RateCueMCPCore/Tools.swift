@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
-import DamonPlatform
+import RateCuePlatform
 
 /// The MCP tool surface. Every tool returns typed values only: no device names, paths, titles or free text.
 public enum MCPToolset {

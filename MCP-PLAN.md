@@ -12,22 +12,22 @@ The experimental observation-only subset of pilot A is implemented; see the
 It does not complete A's independent session labeling, human scoring, or agent
 comparison. The separate snapshot MCP adapter is not part of the pilot.
 
-- Menu monitor: `Sources/Damon/main.swift`; exact environment opt-in, bounded
+- Menu monitor: `Sources/RateCue/main.swift`; exact environment opt-in, bounded
   memory-only callbacks from existing collection, epoch, log, display and
   alignment paths; explicit clipboard export, restart and delete/stop actions.
-- Schema/recorder/offline diagnostic: `Sources/DamonPlatform/FirstTrackDiagnostics.swift`.
-- Offline command: `Sources/DamonPlatform/DamonCLI.swift`,
+- Schema/recorder/offline diagnostic: `Sources/RateCuePlatform/FirstTrackDiagnostics.swift`.
+- Offline command: `Sources/RateCuePlatform/RateCueCLI.swift`,
   `assess-first-track <trace.json> [--deadline-ms <N>] [--timeline]`, which also
   reports the rule hypothesis, and `first-track-trace restart | stop | export |
   capture` for a running trace-enabled app.
 - Automation: every menu function has a CLI entry point through the app
-  control channel (`Sources/DamonPlatform/AppExchange.swift`); the MCP helper
+  control channel (`Sources/RateCuePlatform/AppExchange.swift`); the MCP helper
   offers seven read-only tools and seven opt-in control tools, including gated
   StreamWatch status and LaunchAgent control
   (`Sources/RateCueMCPCore/Tools.swift`); `Scripts/mcp-call.py` calls it
   without a model. See the
   [coverage table](MCP-SPECIFICATION.md#automation-interface).
-- Synthetic tests: `Tests/DamonTests/FirstTrackDiagnosticsTests.swift`;
+- Synthetic tests: `Tests/RateCueTests/FirstTrackDiagnosticsTests.swift`;
   late/missing/short/capped capture, long idle before playback, alignment and
   delays, timeline rendering, interruption/next track, stale generation,
   held/discarded samples, eligibility/failures, timing gaps, bounds, malformed
@@ -305,7 +305,7 @@ session says nothing about switching.
 - The fourth depth-less cycle was the first Back press itself, superseded
   after 0.5 s.
 
-Changes to the selector (`Sources/DamonPlatform/MusicLogEvidence.swift`):
+Changes to the selector (`Sources/RateCuePlatform/MusicLogEvidence.swift`):
 lifecycles within the margin withhold the depth only when they disagree; a
 lifecycle already attributed to a different track is excluded, using Music's
 per-instance lifecycle tag held in memory only; and the early limit applies
