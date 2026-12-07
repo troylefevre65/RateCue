@@ -94,7 +94,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
   --local-audio dist/QualificationKit/ALAC
 ```
 
-`config set` changes only RateCue's saved preferences. The menu app uses the same preferences and picks up CLI changes on its next observation. Prefer the UID from `devices` if output names are ambiguous. `--device none` clears the preferred output, and `--clear-local-audio` removes the audio-file authorization. Use `--show-rate` and `--show-depth` to control display fields. The experimental automatic panel reader is enabled separately in the app menu, not by `config set`. Enabling `--auto-switch` does not qualify a route or override any write guard.
+`config set` changes only RateCue's saved preferences. The menu app uses the same preferences and picks up CLI changes on its next observation. Prefer the UID from `devices` if output names are ambiguous. `--device none` clears the preferred output, and `--clear-local-audio` removes the audio-file authorization. Use `--show-rate` and `--show-depth` to control display fields. The experimental automatic panel reader has its own option, `--auto-read-panel on|off`. Set from the command line, it is turned on without the confirmation the menu asks for. Enabling `--auto-switch` does not qualify a route or override any write guard.
 
 With Music already running, use `"$ratecue" authorize-music` to explicitly request macOS Automation permission for the CLI launcher. macOS may attribute CLI access to the terminal app separately from the menu app. No other command requests permission. To observe an existing Music session without affecting playback, run:
 
