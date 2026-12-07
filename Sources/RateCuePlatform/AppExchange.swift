@@ -5,7 +5,7 @@ import Foundation
 /// A request is a local distributed notification naming an allowlisted action; the response is one
 /// owner-only JSON file that the client consumes. Nothing is retained after the client reads it.
 public enum AppExchange {
-    public static let notification = Notification.Name("org.damon.BitStreamManager.appRequest")
+    public static let notification = Notification.Name("\(AppIdentity.bundleIdentifier).appRequest")
     public static let maximumBytes = 256 * 1_024
 
     public enum Action: String, Sendable, CaseIterable {

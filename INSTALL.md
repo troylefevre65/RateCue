@@ -66,6 +66,27 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
+### Updating to 0.6.0 from an earlier version
+
+RateCue has a new identifier in 0.6.0, `org.ratecue.RateCue`. macOS treats an app with a new identifier as a new app, so it asks again for what you allowed before. Your settings are copied over the first time 0.6.0 runs. You do three things yourself, once:
+
+1. **Music.** When macOS asks whether RateCue may control Music, click **Allow**. Until you do, no format appears.
+2. **Accessibility**, only if you use **Automatically Read Music Panel**. In the RateCue menu choose **Music Evidence → Accessibility Access…**, then **Request Access**, and turn RateCue on in the list macOS shows. An entry for RateCue that is already turned on in that list is the earlier version's and does not count for this one.
+3. **Launch at Login**, only if you use it. Turn it on again in the RateCue menu.
+
+If you saved a model key in **Developer Mode**, macOS may also ask once whether RateCue may use it. Choose **Always Allow**.
+
+The earlier version's copy of your settings and its permission grants stay on the Mac and do nothing. To remove them, run these in Terminal **after 0.6.0 has run once**, since that first run is when your settings are copied. They do not touch the settings 0.6.0 uses:
+
+```sh
+defaults delete org.damon.BitStreamManager
+tccutil reset All org.damon.BitStreamManager
+```
+
+Do not run a version before 0.6.0 and this one at the same time. macOS lets both open, because their identifiers differ, and each would change your DAC's setting.
+
+### Checking for a newer version
+
 To find out whether there is a newer version, choose **Check for Updates…** in the RateCue menu. If there is one, RateCue offers to open its download page. It does not download or install anything itself. Turn on **Check for Updates Automatically** to have RateCue look once a day and add a line to its menu when a newer version is out. Both are new in 0.4.0; in 0.3.0 and earlier, look at the [releases page](https://github.com/troylefevre65/RateCue/releases).
 
 ## Uninstalling
@@ -76,8 +97,15 @@ To find out whether there is a newer version, choose **Check for Updates…** in
 That removes the app. To also remove its settings, its status file and its permission grants, run these in Terminal:
 
 ```sh
-defaults delete org.damon.BitStreamManager
+defaults delete org.ratecue.RateCue
 rm -rf ~/Library/Application\ Support/RateCue
+tccutil reset All org.ratecue.RateCue
+```
+
+If you ever ran a version before 0.6.0, it kept the same things under its own identifier. Remove those too:
+
+```sh
+defaults delete org.damon.BitStreamManager
 tccutil reset All org.damon.BitStreamManager
 ```
 

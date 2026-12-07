@@ -207,6 +207,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var profile: SensorProfile? { verificationProfiles.first { $0.deviceUID == preferredUID } }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Before anything reads a preference: what a build before 0.6.0 saved under the earlier identifier.
+        if let adopted = store.adoptEarlierPreferences(), !adopted.isEmpty {
+            appendLog(SettingsStore.adoptionLogLine(count: adopted.count))
+        }
         if firstTrackTraceEnabled { restartFirstTrackTrace() }
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(handleAppRequest(_:)),

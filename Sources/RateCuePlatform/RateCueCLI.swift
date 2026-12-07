@@ -514,7 +514,7 @@ public enum RateCueCLI {
     static func validMenuSnapshot(
         _ snapshot: MenuDiagnosticsSnapshot, now: Date, maximumAge: TimeInterval = 5,
         isCurrentMenuProcess: (pid_t) -> Bool = { pid in
-            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "org.damon.BitStreamManager"
+            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == AppIdentity.bundleIdentifier
         }
     ) -> Bool {
         MenuDiagnosticsStore.isCurrent(snapshot, now: now, maximumAge: maximumAge,
