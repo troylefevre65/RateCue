@@ -16,7 +16,7 @@ extension RateCueApp {
         prompt.informativeText = """
             This experimental feature reads Music's Lossless panel after playback, route, or reported-rate changes, including while Music is active. It opens a closed panel or closes and reopens an existing panel to establish freshness, then restores the open state. The interaction can be interrupted by playback or interface changes.
 
-            Music's Now Playing view must be available and RateCue needs Accessibility access. The result can be stale, remains amber and unverified, and never authorizes a DAC rate change.
+            Music's Now Playing view must be available and RateCue needs Accessibility access. The result can be stale and remains amber and unverified. The separately enabled MIDI Setup Switcher may use a reading that arrives within a few seconds of a track's start; the snapshot does not qualify the source format.
             """
         prompt.addButton(withTitle: "Enable Experimental Reading")
         prompt.addButton(withTitle: "Cancel")
