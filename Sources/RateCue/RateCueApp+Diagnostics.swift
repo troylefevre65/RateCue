@@ -142,7 +142,8 @@ extension RateCueApp {
                 guard case let .available(release, _) = updateOutcome else { return nil }
                 return release.version.description
             }(),
-            alertsOnOutputDevice: alertsOnOutputDevice
+            alertsOnOutputDevice: alertsOnOutputDevice,
+            filePlayerCodec: currentFilePlayerCue?.codec
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
@@ -155,6 +156,7 @@ extension RateCueApp {
             + "\(snapshot.decoderFeed ?? "")|\(snapshot.upcoming?.stage ?? "")|\(snapshot.upcoming?.rateHz ?? 0)|"
             + "\(snapshot.upcoming?.bitDepth ?? 0)|\(snapshot.deviceRateHz ?? 0)|\(snapshot.deviceBitDepth ?? 0)|"
             + "\(snapshot.midiSetupStatus ?? "")|\(snapshot.trackKind ?? "")|\(snapshot.availableUpdateVersion ?? "")|"
+            + "\(snapshot.filePlayerCodec ?? "")|"
             + "\(snapshot.predictedSwitch.map { "\($0.decidedAt.timeIntervalSince1970):\($0.timingText)" } ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }
@@ -252,6 +254,7 @@ extension RateCueApp {
             Up next: \(decoderTracker.upcoming(now: Date()).map(upcomingText) ?? "unknown")
             Decoder evidence: \(logEvidenceStatus)
             Track kind: \(currentTrackKind?.statusText ?? "not read; it is read when a track has no decoder report")
+            File player: \(currentFilePlayerCue?.statusText ?? "no report in use; one is used when Music gives no rate for a track")
             Presentation Mode: \(settings.presentationMode ? "on" : "off")\(displayWake.isHeld ? "; keeping the display awake" : "")
             Keep alerts off the output device: \(alertsStatusText())
             Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))

@@ -168,6 +168,16 @@ public enum RateCueCLI {
             let changesCurrentItem: Bool
         }
 
+        struct FileReport: Encodable {
+            let lifecycle: String
+            let codec: String
+            /// Absent when the audio queue of the item's pipeline was not in the window.
+            let rateHz: Int?
+            /// Absent when the codec's code is not one RateCue knows.
+            let lossy: Bool?
+            let at: Date
+        }
+
         let parserVersion = MusicDecoderEventParser.version
         let windowSeconds: Int
         let recordCount: Int
@@ -175,6 +185,9 @@ public enum RateCueCLI {
         /// The item whose decoder report is the most recent. Not attributed to a track by this command.
         let latestReport: Format?
         let upcoming: Next?
+        /// The most recent item Music's file player reported. Absent when the window has none. Not
+        /// attributed to a track by this command.
+        let latestFilePlayerReport: FileReport?
     }
 
     private struct Observation: Encodable {
@@ -431,6 +444,8 @@ public enum RateCueCLI {
                 let events = try MusicLogEvidenceReader.collectEvents(last: seconds)
                 var tracker = DecoderLifecycleTracker()
                 tracker.ingest(events)
+                var filePlayer = FilePlayerTracker()
+                filePlayer.ingest(events)
                 let latest = tracker.lifecycles.filter { $0.lastReport != nil }
                     .max { $0.lastReport!.at < $1.lastReport!.at }
                 try printJSON(
@@ -445,6 +460,10 @@ public enum RateCueCLI {
                         upcoming: tracker.upcoming(now: Date()).map {
                             .init(stage: $0.stage.rawValue, lifecycle: $0.lifecycle, rateHz: $0.rate,
                                   bitDepth: $0.depth, since: $0.since, changesCurrentItem: $0.changesCurrentItem)
+                        },
+                        latestFilePlayerReport: filePlayer.latest.map {
+                            .init(lifecycle: $0.lifecycle, codec: $0.codec, rateHz: $0.rate,
+                                  lossy: AudioCodecCode.isLossy($0.codec), at: $0.at)
                         }
                     ),
                     dateEncodingStrategy: .iso8601

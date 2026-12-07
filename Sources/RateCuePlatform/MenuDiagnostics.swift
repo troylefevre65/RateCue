@@ -174,8 +174,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let displayRateHz: Int?
     public let displayBitDepth: Int?
     public let displayLossy: Bool?
-    /// `verified`, `decoderConfirmed`, `decoderReported`, `panelSnapshot`, `correlated`, `trackKind`, `estimated`
-    /// or `unknown`.
+    /// `verified`, `decoderConfirmed`, `decoderReported`, `panelSnapshot`, `correlated`, `trackKind`,
+    /// `filePlayer`, `estimated` or `unknown`.
     public let certaintyLevel: String?
     public let predictedSwitch: PredictedSwitch?
     /// True while Presentation Mode is keeping the display awake.
@@ -187,6 +187,9 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// Music's description of the current track's file, such as "AAC audio file", when RateCue read it
     /// because the track had no decoder report. Absent otherwise.
     public let trackKind: String?
+    /// Music's code for the codec of the current track, such as `paac`, when Music's file player
+    /// reported the track and its scripting interface gave no rate for it. Absent otherwise.
+    public let filePlayerCodec: String?
     /// The version of a newer release, when a check for updates found one: the menu's
     /// "RateCue 0.3.1 Is Available…" line. Absent when no check has found a newer release.
     public let availableUpdateVersion: String?
@@ -209,7 +212,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         displayRateHz: Int? = nil, displayBitDepth: Int? = nil, displayLossy: Bool? = nil,
         certaintyLevel: String? = nil, predictedSwitch: PredictedSwitch? = nil,
         displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil, resourceUse: ResourceReport? = nil,
-        trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil
+        trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil,
+        filePlayerCodec: String? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -250,6 +254,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.otherRateSwitchers = otherRateSwitchers
         self.resourceUse = resourceUse
         self.trackKind = trackKind
+        self.filePlayerCodec = filePlayerCodec
         self.availableUpdateVersion = availableUpdateVersion
         self.alertsOnOutputDevice = alertsOnOutputDevice
     }

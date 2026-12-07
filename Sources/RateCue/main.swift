@@ -119,6 +119,13 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var trackKindReadFor: String?
     var trackKindTask: Task<Void, Never>?
     var trackKindRetryAt: TimeInterval = 0
+    /// The items Music plays with its file player: the cue for a track Music gives no rate for.
+    var filePlayerTracker = FilePlayerTracker()
+    /// What the session log last said about a file player report, so each is logged once.
+    var filePlayerLogged: String?
+    var filePlayerReadTask: Task<Void, Never>?
+    /// The epoch in which the log was read once for a file player report the stream did not deliver.
+    var filePlayerReadEpoch: Epoch?
     var logPlaybackAnchor = MusicPlaybackLogAnchor()
     var rateDetectionMilliseconds: Int?
     var depthDetectionMilliseconds: Int?
@@ -483,6 +490,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Decoder evidence first: a report that already arrived should reach the display and the switcher
         // in the same pass that first sees its track.
         applyDecoderEvidence()
+        applyFilePlayerEvidence()
         resolvePredictiveSwitch()
         considerPredictiveSwitch()
         let evidence = sample.format.map { [Evidence(epoch: epoch, source: .musicMetadata, at: sample.at, format: $0)] } ?? []
@@ -553,6 +561,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scheduleAutomaticPanelRead()
         scheduleLogEvidenceRead()
         scheduleTrackKindRead()
+        scheduleFilePlayerRead()
         traceAlignment()
         if panelSnapshot != nil,
            let resolution = depthResolution(for: previous),
@@ -719,7 +728,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return FormatDisplay(
             verified: currentFormat, playback: automation ? previous?.playback : nil, panel: panelSnapshot, epoch: epoch,
             depthEstimate: depthResolution(for: previous), decoder: decoderConfirmation(),
-            decoderReport: unconfirmedDecoderReport(), trackKind: currentTrackKind
+            decoderReport: unconfirmedDecoderReport(), trackKind: currentTrackKind,
+            filePlayer: currentFilePlayerCue
         )
     }
 
@@ -776,8 +786,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The model's scores explain an estimate; a confirmed format does not need them.
         // Nor does a decoder report shown as an estimate: its depth is one the model does not weigh.
         // Nor does a file Music describes as lossy: it has no bit depth to weigh.
+        // Nor does a track shown from Music's file player report: Music gives the model no rate for it.
         let correlation = display.certainty.isConfirmed || display.certainty == .decoderReported
-            || display.certainty == .trackKind
+            || display.certainty == .trackKind || display.certainty == .filePlayer
             ? "" : depthResolution(for: previous).map {
             " • Bit depth: 16-bit \($0.posterior16)% / 24-bit \($0.posterior24)%"
         } ?? ""

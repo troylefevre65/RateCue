@@ -72,6 +72,7 @@ public struct FormatDisplay {
         case decoderReported = "Music's decoder report, unconfirmed"
         case estimated = "Music-reported rate, unverified"
         case trackKind = "Music's track rate and file kind, unverified"
+        case filePlayer = "Music's file player report, unverified"
         case panelSnapshot = "Music panel snapshot, unverified"
         case correlated = "Correlated bit depth, unverified"
         case unknown = "Unknown source format"
@@ -84,6 +85,7 @@ public struct FormatDisplay {
             case .decoderReported: "decoderReported"
             case .estimated: "estimated"
             case .trackKind: "trackKind"
+            case .filePlayer: "filePlayer"
             case .panelSnapshot: "panelSnapshot"
             case .correlated: "correlated"
             case .unknown: "unknown"
@@ -95,8 +97,8 @@ public struct FormatDisplay {
 
         /// Shown in amber with a leading `≈`.
         public var isEstimate: Bool {
-            self == .decoderReported || self == .estimated || self == .trackKind || self == .panelSnapshot
-                || self == .correlated
+            self == .decoderReported || self == .estimated || self == .trackKind || self == .filePlayer
+                || self == .panelSnapshot || self == .correlated
         }
     }
 
@@ -111,7 +113,8 @@ public struct FormatDisplay {
     public init(
         verified: Format, playback: Playback?, panel: PanelFormatSnapshot? = nil, epoch: Epoch? = nil,
         depthEstimate: DepthResolution? = nil, decoder: DecoderConfirmation? = nil,
-        decoderReport: UnconfirmedDecoderReport? = nil, trackKind: TrackKindCue? = nil
+        decoderReport: UnconfirmedDecoderReport? = nil, trackKind: TrackKindCue? = nil,
+        filePlayer: FilePlayerCue? = nil
     ) {
         var lossy = false
         playing = playback?.state == .playing
@@ -150,6 +153,14 @@ public struct FormatDisplay {
             } else {
                 certainty = .estimated
             }
+        } else if let filePlayer, filePlayer.trackID == playback?.trackID, let rate = filePlayer.rate, rate > 0 {
+            // Music's scripting interface gives no rate for the track, so nothing above has anything to
+            // show. Music's file player reported the item: its codec, and the rate of the audio queue
+            // built for it. That is better information than a blank, and still only Music's own record.
+            // Without the rate nothing is shown from it: a lossy rendition is shown with its rate.
+            format = Format(rate: rate)
+            certainty = .filePlayer
+            lossy = filePlayer.isLossy == true
         } else {
             format = Format()
             certainty = .unknown
