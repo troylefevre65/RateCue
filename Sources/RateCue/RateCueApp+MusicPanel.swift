@@ -33,6 +33,16 @@ extension RateCueApp {
     }
 
     func scheduleAutomaticPanelRead() {
+        // A track Music plays as a lossy file has no Lossless panel. A read for one would search
+        // Music's window again and again for the length of the track and report a failure each time.
+        // A read that began before the file player's report arrived is stopped.
+        if settings.autoReadMusicPanel, panelSnapshot == nil,
+           let cue = currentFilePlayerCue, cue.rulesOutLosslessPanel {
+            automaticPanelTask?.cancel()
+            automaticPanelRetryAt = nil
+            automaticPanelStatus = cue.panelNotReadText
+            return
+        }
         let correlatedDepthAvailable = depthResolution(for: previous)?.candidate != nil
         let panelProbeReady = previous?.playback?.reportedRate == nil
             || MusicFormatPanel.automaticProbeReady(

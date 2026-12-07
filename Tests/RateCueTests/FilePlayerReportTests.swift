@@ -410,6 +410,23 @@ struct FilePlayerReportTests {
         #expect(FilePlayerCue(trackID: "t", codec: "paac", rate: nil).isLossy == true)
     }
 
+    @Test func lossyFileLeavesNoLosslessPanelToRead() {
+        // The automatic panel read is not sent for a lossy file, whether or not its rate was seen.
+        let lossy = FilePlayerCue(trackID: "track", codec: "paac", rate: 44_100)
+        #expect(lossy.rulesOutLosslessPanel)
+        #expect(FilePlayerCue(trackID: "track", codec: "paac", rate: nil).rulesOutLosslessPanel)
+        #expect(FilePlayerCue(trackID: "track", codec: ".mp3", rate: 48_000).rulesOutLosslessPanel)
+        #expect(
+            lossy.panelNotReadText
+                == "Not read: Music plays this track as a lossy file (paac), which has no Lossless panel."
+        )
+
+        // A lossless file has a bit depth the panel could give, and an unknown code rules nothing out.
+        #expect(!FilePlayerCue(trackID: "track", codec: "alac", rate: 96_000).rulesOutLosslessPanel)
+        #expect(!FilePlayerCue(trackID: "track", codec: "lpcm", rate: 44_100).rulesOutLosslessPanel)
+        #expect(!FilePlayerCue(trackID: "track", codec: "zzzz", rate: 44_100).rulesOutLosslessPanel)
+    }
+
     @Test func menuStatusAndTheFormatToolCarryTheNewLevel() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
