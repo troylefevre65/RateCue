@@ -32,10 +32,10 @@ public enum RateCueCLI {
         --keep-alerts-off-output <on|off>      When macOS plays alerts and sound effects through the device
                                                chosen with --device, send them to the Mac's built-in
                                                output (default on).
-    --auto-read-panel <on|off>                 Experimental: lets the menu app operate Music's Lossless panel.
-    --camera-verification <on|off>             Does not request camera access; grant it in the menu first.
-    --relay-verification <on|off>              Does not request microphone access; grant it in the menu first.
-    --developer-mode <on|off>                  Enable the StreamWatch developer status/control surface.
+        --auto-read-panel <on|off>             Experimental: lets the menu app operate Music's Lossless panel.
+        --camera-verification <on|off>         Does not request camera access; grant it in the menu first.
+        --relay-verification <on|off>          Does not request microphone access; grant it in the menu first.
+        --developer-mode <on|off>              Enable the StreamWatch developer status/control surface.
       authorize-music                              Request Music Automation access explicitly.
       status                                       Read a fresh Music and device snapshot as JSON.
       menu-status                                  Read the running menu app's latest diagnostics.

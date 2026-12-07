@@ -12,6 +12,8 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 ### Fixed
 
 - **Automatically Read Music Panel (Experimental)** trying, up to once a minute for the length of the track, to read a Lossless panel for a catalog track Music plays as a lossy file. Such a track has no Lossless panel. RateCue now sends no read for it, and **Automatic depth** under **Advanced Diagnostics** says so: `Not read: Music plays this track as a lossy file (paac), which has no Lossless panel.`
+- The prompt that turns on **Automatically Read Music Panel (Experimental)** said that a panel reading "never authorizes a DAC rate change". That was not so while **MIDI Setup Switcher** is on: the switcher can act on a reading that arrives within four seconds of a track's start, as it can on one from **Read Fresh Music Lossless Panel…**. The prompt now says so. What RateCue does is not changed.
+- `RateCue --help` showed four `config set` options at the left margin, outside the indented list of the others: `--auto-read-panel`, `--camera-verification`, `--relay-verification` and `--developer-mode`. They are in the list now.
 
 ## [0.5.0] - 2026-12-06
 
