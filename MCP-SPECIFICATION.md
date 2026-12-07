@@ -527,9 +527,14 @@ than an MCP SDK. It supports `2025-11-25` and `2025-06-18`; an unsupported
 requested version receives `2025-11-25` for the client to accept or reject.
 It emits protocol messages only on stdout and exits on stdin EOF. There is no
 MCP shutdown request; the client closes the transport. A cancelled call stops
-and, as MCP recommends, receives no response. Each source read has a two-second
-response deadline. A stalled kernel file operation cannot be forcibly stopped:
-the one worker slot remains occupied until it returns, while EOF still exits.
+and, as MCP recommends, receives no response. A call has a two-second response
+deadline unless its tool sets a longer one. Six do, because they wait on the
+menu app or on another process: `ratecue_get_first_track_assessment` (4 s),
+`ratecue_set_launch_at_login` (5 s), `ratecue_get_app_info` and
+`ratecue_get_streamwatch_status` (6 s), `ratecue_streamwatch_control` (8 s)
+and `ratecue_playback` (10 s). A stalled kernel file operation cannot be
+forcibly stopped: the one worker slot remains occupied until it returns, while
+EOF still exits.
 The experimental `Scripts/local-agent.py` host has been exercised against this
 adapter and a locally installed Ollama model. This narrow smoke test does not
 establish general host compatibility, offline guarantees, diagnostic accuracy
