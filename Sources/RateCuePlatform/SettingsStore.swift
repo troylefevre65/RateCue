@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import CoreFoundation
 import Foundation
+import os
 
 public struct RateCueSettings: Encodable, Equatable, Sendable {
     public var preferredOutputUID: String?
@@ -61,9 +62,57 @@ public enum SettingEdit: Sendable {
 
 public struct SettingsStore: Sendable {
     private let domain: String
+    /// The domain an earlier build kept its preferences in, when this store adopts them.
+    private let earlierDomain: String?
 
-    public init(domain: String = "org.damon.BitStreamManager") {
+    /// The app's own preferences. What a build before 0.5.0 saved under the earlier identifier is
+    /// copied in once, before the first read or write.
+    public init() {
+        self.init(domain: AppIdentity.bundleIdentifier, adoptingFrom: AppIdentity.earlierBundleIdentifier)
+    }
+
+    public init(domain: String, adoptingFrom earlierDomain: String? = nil) {
         self.domain = domain
+        self.earlierDomain = earlierDomain
+    }
+
+    /// The preference that says the earlier domain has been looked at, and which domain it was.
+    static let adoptionMarker = "preferencesAdoptedFrom"
+    private static let adoptedInThisProcess = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    /// Copies each preference the earlier domain has and this one lacks, once. A preference already
+    /// set here is kept. The earlier domain is left as it was, so an earlier build still finds its own.
+    /// Returns the keys copied, or nil when this store adopts nothing or it was done before.
+    @discardableResult
+    public func adoptEarlierPreferences() -> [String]? {
+        guard let earlierDomain else { return nil }
+        let user = kCFPreferencesCurrentUser, host = kCFPreferencesAnyHost
+        CFPreferencesAppSynchronize(domain as CFString)
+        guard CFPreferencesCopyValue(Self.adoptionMarker as CFString, domain as CFString, user, host) == nil else {
+            return nil
+        }
+        CFPreferencesAppSynchronize(earlierDomain as CFString)
+        let earlier = CFPreferencesCopyKeyList(earlierDomain as CFString, user, host) as? [String] ?? []
+        let present = Set(CFPreferencesCopyKeyList(domain as CFString, user, host) as? [String] ?? [])
+        let wanted = earlier.filter { !present.contains($0) }
+        var values = CFPreferencesCopyMultiple(wanted as CFArray, earlierDomain as CFString, user, host)
+            as? [String: Any] ?? [:]
+        values[Self.adoptionMarker] = earlierDomain
+        CFPreferencesSetMultiple(values as CFDictionary, nil, domain as CFString, user, host)
+        CFPreferencesAppSynchronize(domain as CFString)
+        return wanted.sorted()
+    }
+
+    /// The line for the session log when preferences were copied.
+    public static func adoptionLogLine(count: Int, from earlierDomain: String = AppIdentity.earlierBundleIdentifier) -> String {
+        "Settings: \(count) copied from the earlier identifier, \(earlierDomain)."
+    }
+
+    /// Every read and write goes through this, so the command line and the MCP helper adopt the
+    /// earlier preferences as the app does, whichever of them runs first.
+    private func adoptOncePerProcess() {
+        guard earlierDomain != nil, Self.adoptedInThisProcess.withLock({ $0.insert(domain).inserted }) else { return }
+        adoptEarlierPreferences()
     }
 
     public struct SyncError: LocalizedError {
@@ -71,6 +120,7 @@ public struct SettingsStore: Sendable {
     }
 
     public func read() throws -> RateCueSettings {
+        adoptOncePerProcess()
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
                     "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification",
@@ -106,6 +156,7 @@ public struct SettingsStore: Sendable {
     }
 
     public func apply(_ edits: [SettingEdit]) throws {
+        adoptOncePerProcess()
         var changes: [String: Any] = [:]
         var removals: Set<String> = []
         func set(_ key: String, _ value: Any?) {

@@ -283,7 +283,7 @@ public struct MenuDiagnosticsStore: Sendable {
     public static func isCurrent(
         _ snapshot: MenuDiagnosticsSnapshot, now: Date, maximumAge: TimeInterval = 5,
         isCurrentMenuProcess: (pid_t) -> Bool = { pid in
-            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "org.damon.BitStreamManager"
+            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == AppIdentity.bundleIdentifier
         }
     ) -> Bool {
         let age = now.timeIntervalSince(snapshot.snapshotAt)
@@ -300,7 +300,7 @@ public struct MenuDiagnosticsStore: Sendable {
         directory: URL = standardDirectory, now: Date? = nil,
         isCancelled: () -> Bool = { false },
         isCurrentMenuProcess: (pid_t) -> Bool = { pid in
-            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "org.damon.BitStreamManager"
+            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == AppIdentity.bundleIdentifier
         }
     ) throws -> MenuDiagnosticsSnapshot {
         guard !isCancelled() else { throw ReadError.cancelled }

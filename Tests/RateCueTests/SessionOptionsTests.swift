@@ -95,7 +95,7 @@ struct SessionOptionsTests {
 
     @Test func losslessSwitcherIsRecognisedByItsIdentifierOrItsExecutable() {
         let others = [
-            Self.app("com.apple.Music", "Music"), Self.app("org.damon.BitStreamManager", "RateCue"),
+            Self.app("com.apple.Music", "Music"), Self.app(AppIdentity.bundleIdentifier, "RateCue"),
             Self.app("com.apple.finder", "Finder"), Self.app(nil, nil)
         ]
         #expect(OtherRateSwitchers.running(among: others).isEmpty)

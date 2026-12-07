@@ -31,9 +31,9 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 
 RateCue is one Swift package ([`Package.swift`](Package.swift)) with no third-party dependencies. The package is named `RateCue`; the products are `RateCue` and `RateCueMCP`.
 
-`Damon` and `BitStreamManager` are the project's earlier names, and as names they are deprecated: nothing new should use them, and what remains is to be renamed to RateCue ([issue #37](https://github.com/troylefevre65/RateCue/issues/37)). The package, the targets and their folders, the types, the entitlements file and the Info.plist keys that carried `Damon` now carry `RateCue`. Three things still carry an earlier name:
+`Damon` and `BitStreamManager` are the project's earlier names, and as names they are deprecated: nothing new should use them ([issue #37](https://github.com/troylefevre65/RateCue/issues/37)). The package, the targets and their folders, the types, the entitlements file and the Info.plist keys that carried `Damon` now carry `RateCue`, and from 0.5.0 so does the bundle identifier. Three things still carry an earlier name, each so that something made by an earlier build keeps working:
 
-- **The bundle identifier**, `org.damon.BitStreamManager`. It is also the preferences domain, the prefix of the request notification, and what every reader of the `menu-status` snapshot checks. It is to change last, in a release of its own: with a different one, macOS treats RateCue as a different app, so a listener has to grant Automation and Accessibility again and saved preferences have to be copied over.
+- **The earlier bundle identifier**, `org.damon.BitStreamManager`, as `AppIdentity.earlierBundleIdentifier`. It is read for one thing: the preferences saved under it (see [The bundle identifier](#the-bundle-identifier) below).
 - **`DAMON_SIGN_IDENTITY`.** The build script reads `RATECUE_SIGN_IDENTITY`. When that is not set it still reads the earlier variable, with a warning, and is to stop doing so after one release.
 - **Qualification kits made by an earlier build**, whose files are named `Damon-<rate>Hz-<depth>bit`. A new kit's files are named `RateCue-<rate>Hz-<depth>bit`, and `test-fixture` and `test-switch` take either.
 
@@ -45,6 +45,21 @@ RateCue is one Swift package ([`Package.swift`](Package.swift)) with no third-pa
 | `RateCueMCPCore` | Library | `RateCuePlatform` | The MCP server and its tools. |
 | `RateCueMCP` | Executable | `RateCueMCPCore` | A thin entry point that starts the server on standard input and output. |
 | `RateCueTests` | Tests | The three libraries | Regression tests and synthetic controls, written with Swift Testing. |
+
+### The bundle identifier
+
+The identifier is `org.ratecue.RateCue`. It is written in two places, [`Packaging/Info.plist`](Packaging/Info.plist) and `AppIdentity.bundleIdentifier` ([`AppIdentity.swift`](Sources/RateCuePlatform/AppIdentity.swift)), and a test fails when they differ. Four things follow from it:
+
+- **The preferences domain.** The app, the CLI and the MCP helper all read and write `org.ratecue.RateCue` through `SettingsStore`.
+- **The request notification**, `org.ratecue.RateCue.appRequest`.
+- **The snapshot check.** A reader of `menu-status.json` trusts it only when the process that wrote it is a running application with this identifier.
+- **What macOS keeps for the app.** Automation and Accessibility grants, the Launch at Login registration and Keychain access are all tied to the identifier and the signature. Changing either makes macOS treat RateCue as a different app.
+
+Until 0.5.0 the identifier was `org.damon.BitStreamManager`. Changing it cost every listener their grants once, and it should not be done again.
+
+**Preferences saved by an earlier build are copied, once.** `SettingsStore.adoptEarlierPreferences()` copies each key the earlier domain has and the current one lacks, then writes `preferencesAdoptedFrom` in the current domain so that it is not done again. It runs before the first read or write of a `SettingsStore` in any process, so the CLI and the MCP helper adopt as the app does, whichever runs first. The app also calls it at start-up and writes one line to the session log when keys were copied. The copy takes every key, including the few the app keeps outside `SettingsStore`, such as `updateCheckedAt`. A key already set under the current identifier is kept, and the earlier domain is left as it was, so a build before 0.5.0 still finds its own preferences.
+
+What is not carried over, because macOS does not allow it: the Automation and Accessibility grants and the Launch at Login registration. [INSTALL.md](INSTALL.md#updating-to-050-from-an-earlier-version) tells a listener what to do. A build before 0.5.0 and a later one can run at the same time, since macOS sees two apps; RateCue does not detect that.
 
 ### One executable, two modes
 
@@ -145,7 +160,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/HardwareVerification.swift`](Sources/RateCuePlatform/HardwareVerification.swift) | Optional camera and microphone sensors for a calibrated DAC profile. No profile is packaged. |
 | [`Sources/RateCuePlatform/MenuDiagnostics.swift`](Sources/RateCuePlatform/MenuDiagnostics.swift), [`AppExchange.swift`](Sources/RateCuePlatform/AppExchange.swift) | The `menu-status.json` snapshot and the request and response channel. |
 | [`Sources/RateCuePlatform/FirstTrackDiagnostics.swift`](Sources/RateCuePlatform/FirstTrackDiagnostics.swift) | The first-track trace recorder, its assessment and timeline. |
-| [`Sources/RateCuePlatform/SettingsStore.swift`](Sources/RateCuePlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/RateCuePlatform/AppInformation.swift) | Preferences, in the `org.damon.BitStreamManager` domain; version and build. |
+| [`Sources/RateCuePlatform/SettingsStore.swift`](Sources/RateCuePlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/RateCuePlatform/AppInformation.swift) | Preferences, in the `org.ratecue.RateCue` domain; version and build. |
 | [`Sources/RateCuePlatform/UpdateCheck.swift`](Sources/RateCuePlatform/UpdateCheck.swift) | The check for a newer release: the request to GitHub, version comparison, the daily schedule and the wording of the result. |
 | [`Sources/RateCuePlatform/PresentationMode.swift`](Sources/RateCuePlatform/PresentationMode.swift), [`OtherRateSwitchers.swift`](Sources/RateCuePlatform/OtherRateSwitchers.swift) | Keeping the display awake while Music plays; recognising LosslessSwitcher among the running apps and wording the warning. |
 | [`Sources/RateCuePlatform/AlertsOutput.swift`](Sources/RateCuePlatform/AlertsOutput.swift) | Keep Alerts Off the Output Device: when alerts and sound effects are sent to the Mac's built-in output, and the wording of the result. |
@@ -1223,13 +1238,13 @@ Two local mechanisms connect the running menu app to everything else.
 
 - Its schema version is 2.
 - It is at most five seconds old and not dated in the future.
-- The process ID inside it belongs to a running application whose bundle identifier is `org.damon.BitStreamManager`.
+- The process ID inside it belongs to a running application whose bundle identifier is `org.ratecue.RateCue`.
 
 The MCP helper's reader adds file checks: a regular file owned by the current user, opened without following a symbolic link, and no larger than 64 KiB.
 
 `RATECUE_DIAGNOSTICS_DIR` moves the file for the app and for `menu-status`. The MCP helper's reader ignores that variable.
 
-**Requests.** A client posts the distributed notification `org.damon.BitStreamManager.appRequest` with an action, an optional argument and a request UUID ([`AppExchange.swift`](Sources/RateCuePlatform/AppExchange.swift)). The app accepts only these actions: `traceExport`, `traceRestart`, `traceStop`, `logs`, `diagnostics`, `qualificationSnapshot`, `loginItem`, `playback` and `quit`. Only `loginItem` and `playback` take an argument, each from a fixed list, so a request can never name a file.
+**Requests.** A client posts the distributed notification `org.ratecue.RateCue.appRequest` with an action, an optional argument and a request UUID ([`AppExchange.swift`](Sources/RateCuePlatform/AppExchange.swift)). The app accepts only these actions: `traceExport`, `traceRestart`, `traceStop`, `logs`, `diagnostics`, `qualificationSnapshot`, `loginItem`, `playback` and `quit`. Only `loginItem` and `playback` take an argument, each from a fixed list, so a request can never name a file.
 
 The answer is one file, `app-response-<uuid>.json`, in the same directory. It is written with mode 0600, staged and then renamed into place, and limited to 256 KiB. The client polls for it every 50 ms for up to three seconds and deletes it after reading. The app removes responses older than a minute. Failures are fixed codes, never free text.
 
