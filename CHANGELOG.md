@@ -17,7 +17,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
   - **Turn Launch at Login on again** if you use it.
   - If you saved a model key in Developer Mode, macOS may ask once whether RateCue may use it.
 
-  [INSTALL.md](INSTALL.md#updating-to-060-from-an-earlier-version) has the steps, and the two commands that remove what the earlier version leaves behind. Do not run an earlier version and this one at the same time.
+  [INSTALL.md](INSTALL.md#updating-to-050-from-an-earlier-version) has the steps, and the two commands that remove what the earlier version leaves behind. Do not run an earlier version and this one at the same time.
 - For scripts and developers: the request notification is now `org.ratecue.RateCue.appRequest`, and a `menu-status` snapshot is trusted only from a running app with the new identifier. The command line and the MCP helper inside the app bundle changed with it. A script that names the app by `org.damon.BitStreamManager`, for example with `open -b`, `defaults` or `tccutil`, has to use the new identifier.
 - For developers: the package, its targets and folders, and the types that carried the project's earlier name now carry RateCue. That is `Sources/RateCue`, `Sources/RateCuePlatform`, `Sources/RateCuePolicy` and `Tests/RateCueTests`, the types `RateCueApp`, `RateCueCLI` and `RateCueSettings`, `Packaging/RateCue.entitlements`, and the Info.plist keys `RateCueSensorProfiles` and `RateCueQualifiedLocalOutputs`. Nothing changes for a listener. The bundle identifier is not changed.
 - `RATECUE_SIGN_IDENTITY` replaces `DAMON_SIGN_IDENTITY` for `Packaging/build-app.sh`. The earlier variable is still read, with a warning, and is to be removed after one release.

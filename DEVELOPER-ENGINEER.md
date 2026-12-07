@@ -31,7 +31,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 
 RateCue is one Swift package ([`Package.swift`](Package.swift)) with no third-party dependencies. The package is named `RateCue`; the products are `RateCue` and `RateCueMCP`.
 
-`Damon` and `BitStreamManager` are the project's earlier names, and as names they are deprecated: nothing new should use them ([issue #37](https://github.com/troylefevre65/RateCue/issues/37)). The package, the targets and their folders, the types, the entitlements file and the Info.plist keys that carried `Damon` now carry `RateCue`, and from 0.6.0 so does the bundle identifier. Three things still carry an earlier name, each so that something made by an earlier build keeps working:
+`Damon` and `BitStreamManager` are the project's earlier names, and as names they are deprecated: nothing new should use them ([issue #37](https://github.com/troylefevre65/RateCue/issues/37)). The package, the targets and their folders, the types, the entitlements file and the Info.plist keys that carried `Damon` now carry `RateCue`, and from 0.5.0 so does the bundle identifier. Three things still carry an earlier name, each so that something made by an earlier build keeps working:
 
 - **The earlier bundle identifier**, `org.damon.BitStreamManager`, as `AppIdentity.earlierBundleIdentifier`. It is read for one thing: the preferences saved under it (see [The bundle identifier](#the-bundle-identifier) below).
 - **`DAMON_SIGN_IDENTITY`.** The build script reads `RATECUE_SIGN_IDENTITY`. When that is not set it still reads the earlier variable, with a warning, and is to stop doing so after one release.
@@ -55,11 +55,11 @@ The identifier is `org.ratecue.RateCue`. It is written in two places, [`Packagin
 - **The snapshot check.** A reader of `menu-status.json` trusts it only when the process that wrote it is a running application with this identifier.
 - **What macOS keeps for the app.** Automation and Accessibility grants, the Launch at Login registration and Keychain access are all tied to the identifier and the signature. Changing either makes macOS treat RateCue as a different app.
 
-Until 0.6.0 the identifier was `org.damon.BitStreamManager`. Changing it cost every listener their grants once, which is why it was done in a release of its own and should not be done again.
+Until 0.5.0 the identifier was `org.damon.BitStreamManager`. Changing it cost every listener their grants once, and it should not be done again.
 
-**Preferences saved by an earlier build are copied, once.** `SettingsStore.adoptEarlierPreferences()` copies each key the earlier domain has and the current one lacks, then writes `preferencesAdoptedFrom` in the current domain so that it is not done again. It runs before the first read or write of a `SettingsStore` in any process, so the CLI and the MCP helper adopt as the app does, whichever runs first. The app also calls it at start-up and writes one line to the session log when keys were copied. The copy takes every key, including the few the app keeps outside `SettingsStore`, such as `updateCheckedAt`. A key already set under the current identifier is kept, and the earlier domain is left as it was, so a build before 0.6.0 still finds its own preferences.
+**Preferences saved by an earlier build are copied, once.** `SettingsStore.adoptEarlierPreferences()` copies each key the earlier domain has and the current one lacks, then writes `preferencesAdoptedFrom` in the current domain so that it is not done again. It runs before the first read or write of a `SettingsStore` in any process, so the CLI and the MCP helper adopt as the app does, whichever runs first. The app also calls it at start-up and writes one line to the session log when keys were copied. The copy takes every key, including the few the app keeps outside `SettingsStore`, such as `updateCheckedAt`. A key already set under the current identifier is kept, and the earlier domain is left as it was, so a build before 0.5.0 still finds its own preferences.
 
-What is not carried over, because macOS does not allow it: the Automation and Accessibility grants and the Launch at Login registration. [INSTALL.md](INSTALL.md#updating-to-060-from-an-earlier-version) tells a listener what to do. A build before 0.6.0 and a later one can run at the same time, since macOS sees two apps; RateCue does not detect that.
+What is not carried over, because macOS does not allow it: the Automation and Accessibility grants and the Launch at Login registration. [INSTALL.md](INSTALL.md#updating-to-050-from-an-earlier-version) tells a listener what to do. A build before 0.5.0 and a later one can run at the same time, since macOS sees two apps; RateCue does not detect that.
 
 ### One executable, two modes
 

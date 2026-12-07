@@ -66,9 +66,9 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
-### Updating to 0.6.0 from an earlier version
+### Updating to 0.5.0 from an earlier version
 
-RateCue has a new identifier in 0.6.0, `org.ratecue.RateCue`. macOS treats an app with a new identifier as a new app, so it asks again for what you allowed before. Your settings are copied over the first time 0.6.0 runs. You do three things yourself, once:
+RateCue has a new identifier in 0.5.0, `org.ratecue.RateCue`. macOS treats an app with a new identifier as a new app, so it asks again for what you allowed before. Your settings are copied over the first time 0.5.0 runs. You do three things yourself, once:
 
 1. **Music.** When macOS asks whether RateCue may control Music, click **Allow**. Until you do, no format appears.
 2. **Accessibility**, only if you use **Automatically Read Music Panel**. In the RateCue menu choose **Music Evidence → Accessibility Access…**, then **Request Access**, and turn RateCue on in the list macOS shows. An entry for RateCue that is already turned on in that list is the earlier version's and does not count for this one.
@@ -76,14 +76,14 @@ RateCue has a new identifier in 0.6.0, `org.ratecue.RateCue`. macOS treats an ap
 
 If you saved a model key in **Developer Mode**, macOS may also ask once whether RateCue may use it. Choose **Always Allow**.
 
-The earlier version's copy of your settings and its permission grants stay on the Mac and do nothing. To remove them, run these in Terminal **after 0.6.0 has run once**, since that first run is when your settings are copied. They do not touch the settings 0.6.0 uses:
+The earlier version's copy of your settings and its permission grants stay on the Mac and do nothing. To remove them, run these in Terminal **after 0.5.0 has run once**, since that first run is when your settings are copied. They do not touch the settings 0.5.0 uses:
 
 ```sh
 defaults delete org.damon.BitStreamManager
 tccutil reset All org.damon.BitStreamManager
 ```
 
-Do not run a version before 0.6.0 and this one at the same time. macOS lets both open, because their identifiers differ, and each would change your DAC's setting.
+Do not run a version before 0.5.0 and this one at the same time. macOS lets both open, because their identifiers differ, and each would change your DAC's setting.
 
 ### Checking for a newer version
 
@@ -102,7 +102,7 @@ rm -rf ~/Library/Application\ Support/RateCue
 tccutil reset All org.ratecue.RateCue
 ```
 
-If you ever ran a version before 0.6.0, it kept the same things under its own identifier. Remove those too:
+If you ever ran a version before 0.5.0, it kept the same things under its own identifier. Remove those too:
 
 ```sh
 defaults delete org.damon.BitStreamManager

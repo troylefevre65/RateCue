@@ -65,7 +65,7 @@ public struct SettingsStore: Sendable {
     /// The domain an earlier build kept its preferences in, when this store adopts them.
     private let earlierDomain: String?
 
-    /// The app's own preferences. What a build before 0.6.0 saved under the earlier identifier is
+    /// The app's own preferences. What a build before 0.5.0 saved under the earlier identifier is
     /// copied in once, before the first read or write.
     public init() {
         self.init(domain: AppIdentity.bundleIdentifier, adoptingFrom: AppIdentity.earlierBundleIdentifier)

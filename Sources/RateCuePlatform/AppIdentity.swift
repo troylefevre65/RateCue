@@ -7,7 +7,7 @@ import Foundation
 public enum AppIdentity {
     public static let bundleIdentifier = "org.ratecue.RateCue"
 
-    /// The identifier of every build before 0.6.0. It is used for one thing: the preferences saved
+    /// The identifier of every build before 0.5.0. It is used for one thing: the preferences saved
     /// under it are copied, once, into the current domain.
     public static let earlierBundleIdentifier = "org.damon.BitStreamManager"
 }
