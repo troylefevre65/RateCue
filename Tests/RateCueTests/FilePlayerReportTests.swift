@@ -321,7 +321,7 @@ struct FilePlayerReportTests {
     @Test func trackMusicGivesNoRateForIsShownInAmberFromTheFilePlayersReport() {
         let cue = FilePlayerCue(trackID: "catalog", codec: "paac", rate: 44_100)
         let display = FormatDisplay(verified: Format(), playback: rateless, filePlayer: cue)
-        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let title = display.statusBarTitle(showRate: true, showDepth: true)
         #expect(display.certainty == .filePlayer)
         #expect(display.certainty.rawValue == "Music's file player report, unverified")
         #expect(display.certainty.level == "filePlayer")
@@ -331,8 +331,8 @@ struct FilePlayerReportTests {
         #expect(display.format == Format(rate: 44_100))
         #expect(title.string == "≈44.1 kHz / lossy")
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
-        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "≈lossy")
-        #expect(display.statusBarTitle(showRate: true, showDepth: false, warning: false).string == "≈44.1 kHz")
+        #expect(display.statusBarTitle(showRate: false, showDepth: true).string == "≈lossy")
+        #expect(display.statusBarTitle(showRate: true, showDepth: false).string == "≈44.1 kHz")
         #expect(display.spokenLabel(showRate: true, showDepth: true, warning: false, status: "")
             == "RateCue: ≈44.1 kHz / lossy. Music's file player report, unverified.")
 

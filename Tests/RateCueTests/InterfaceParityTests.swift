@@ -12,6 +12,7 @@ struct InterfaceParityTests {
     private static let commandForMenuAction: [String: String] = [
         // Status
         "showOtherSwitcherWarning": "menu-status",
+        "showMusicVolumeWarning": "menu-status",
         // Settings
         "selectDevice": "--device <uid|exact-name|none>",
         "toggleAutomation": "--monitor-music <on|off>",

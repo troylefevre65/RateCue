@@ -157,6 +157,7 @@ public enum FormatOutput {
               }) ?? true,
               (s.otherRateSwitchers ?? []).count <= 8,
               (s.otherRateSwitchers ?? []).allSatisfy(OtherRateSwitchers.knownNames.contains),
+              s.musicVolume.map({ MusicVolume.reading($0) != nil }) ?? true,
               s.resourceUse?.processorPercent.map({ $0.isFinite && $0 >= 0 }) ?? true,
               s.resourceUse.map({ $0.memoryBytes <= UInt64(Int.max) }) ?? true
         else { throw SnapshotError.invalid }
@@ -183,6 +184,7 @@ public enum FormatOutput {
             "displayKeptAwake": s.displayKeptAwake as Any? ?? null,
             "otherRateSwitchers": s.otherRateSwitchers ?? [],
             "alertsOnOutputDevice": s.alertsOnOutputDevice as Any? ?? null,
+            "musicVolume": s.musicVolume as Any? ?? null,
             // Music's own text for the file is free-form, so only what it was taken to mean is returned.
             "fileKindSaysLossy": s.trackKind.flatMap(TrackKind.isLossy) as Any? ?? null,
             "processorPercent": s.resourceUse?.processorPercent as Any? ?? null,
@@ -215,6 +217,7 @@ public enum FormatOutput {
                 "type": "array", "maxItems": 8, "items": ["enum": OtherRateSwitchers.knownNames]
             ],
             "alertsOnOutputDevice": ["type": ["boolean", "null"]],
+            "musicVolume": ["type": ["integer", "null"], "minimum": 0, "maximum": MusicVolume.full],
             "fileKindSaysLossy": ["type": ["boolean", "null"]],
             "processorPercent": ["type": ["number", "null"], "minimum": 0],
             "memoryBytes": ["type": ["integer", "null"], "minimum": 0]

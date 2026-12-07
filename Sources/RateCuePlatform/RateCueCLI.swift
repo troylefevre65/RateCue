@@ -198,7 +198,10 @@ public enum RateCueCLI {
         let activeOutputs: [DeviceInfo]
         let preferredOutput: DeviceInfo?
         let monitorMusicEnabled: Bool
+        /// Music's own volume, 0 to 100, read now. Absent when Music could not be read.
+        let musicVolume: Int?
 
+        @MainActor
         init(sample: PlaybackSample, settings: RateCueSettings) {
             message = sample.message
             playbackState = sample.playback?.state.rawValue
@@ -208,6 +211,8 @@ public enum RateCueCLI {
             activeOutputs = sample.activeOutputs.map { DeviceInfo($0, alerts: alerts) }
             preferredOutput = sample.preferredOutput(uid: settings.preferredOutputUID).map { DeviceInfo($0, alerts: alerts) }
             monitorMusicEnabled = settings.monitorMusic
+            musicVolume = sample.playback == nil ? nil
+                : RateCueCLI.musicPID.flatMap { (try? MusicObserver.soundVolume(pid: $0)) ?? nil }
         }
     }
 

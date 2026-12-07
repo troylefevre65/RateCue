@@ -8,6 +8,12 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 - A catalog track that reaches your Mac as an AAC file, and not as a stream, now reads `≈44.1 kHz / lossy` in amber where it read `— / —`. Music gives no sample rate for such a track and its streaming player logs nothing, so RateCue had no format for it. Music's file player writes a record of its own when it starts the track, and the audio queue Music builds for the track names the rate. RateCue reads both and shows them as an estimate, **Music's file player report, unverified**. MIDI Setup Switcher does not act on it. The [developer document](DEVELOPER-ENGINEER.md#a-catalog-track-music-plays-as-a-file) has the records, how they are joined, and what has and has not been checked.
 - `filePlayer` as a `certaintyLevel` in `menu-status` and as `certainty` in the MCP tool `ratecue_get_format`. `filePlayerCodec` in `menu-status`: Music's code for the codec, such as `paac`. `latestFilePlayerReport` in `decoder-status`. **Copy Diagnostics** has a **File player** line.
+- A warning while Music's digital volume is below full scale. Music has a volume control of its own, and it is a digital one: below 100% it makes every sample smaller before the audio reaches the device. The rate and bit depth still match, and the device is no longer sent the samples Music decoded. The menu bar shows the warning mark `⚠`, the menu shows **⚠ Music's Digital Volume Is at 70%…**, and the session log notes when the volume goes below full scale and when it returns. Resting the pointer on the menu line says why full scale matters to the sound, and choosing the line says it at more length, with what to do. The format keeps its color. RateCue reads Music's volume every two seconds and never changes it. That the samples change below full scale has not been measured with a capture.
+- `musicVolume` in `menu-status`, in `status` and in the MCP tool `ratecue_get_format`: Music's own volume, 0 to 100. **Copy Diagnostics** has a **Music digital volume** line.
+
+### Changed
+
+- The warning mark `⚠` now leads the menu bar item, to the left of RateCue's mark, whatever the warning is. Since 0.4.0, which added the mark, it stood between the mark and the format. `menuTitle` in `menu-status` is as it was: it gives the `⚠` first.
 
 ### Fixed
 

@@ -130,6 +130,12 @@ public enum MusicObserver {
         return TrackKindCue(trackID: id, kind: kind)
     }
 
+    /// Music's own volume, 0 to 100: the application's `sound volume`. One Apple Event. Nil when Music
+    /// answered with something that is not a volume. It is asked for whether or not Music is playing.
+    public static func soundVolume(pid: pid_t) throws -> Int? {
+        MusicVolume.reading(from: try get(property("pVol"), pid: pid))
+    }
+
     /// The least that tells a write made ahead of a track change whether to go on: Music is playing, and
     /// which track. That is two Apple Events where `observe` sends seven, each about one display frame.
     /// The sample rate is read only when the ending track is no longer the current one.

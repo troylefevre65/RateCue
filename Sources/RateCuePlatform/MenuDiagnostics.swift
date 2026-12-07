@@ -197,6 +197,9 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// Device, false when it plays them through another. Absent when no chosen device is connected or
     /// macOS did not say which device plays them.
     public let alertsOnOutputDevice: Bool?
+    /// Music's own volume, 0 to 100, as RateCue last read it. Below 100 Music turns the audio down
+    /// before it reaches the device. Absent when Music is not being read or has not answered.
+    public let musicVolume: Int?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -213,7 +216,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         certaintyLevel: String? = nil, predictedSwitch: PredictedSwitch? = nil,
         displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil, resourceUse: ResourceReport? = nil,
         trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil,
-        filePlayerCodec: String? = nil
+        filePlayerCodec: String? = nil, musicVolume: Int? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -257,6 +260,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.filePlayerCodec = filePlayerCodec
         self.availableUpdateVersion = availableUpdateVersion
         self.alertsOnOutputDevice = alertsOnOutputDevice
+        self.musicVolume = musicVolume
     }
 }
 

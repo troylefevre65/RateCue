@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
+import CoreText
 
-/// What RateCue's menu bar item carries besides a format: the mark from the app icon, and the app's name
-/// when there is no format to show.
+/// What RateCue's menu bar item carries besides a format: the mark from the app icon, the app's name
+/// when there is no format to show, and the warning mark, which leads the item.
 public enum MenuBarBrand {
     /// The name beside the mark when there is no format to show: Monitor Apple Music is off, nothing is
     /// playing, or both fields are hidden. Set it to `nil` to show the mark alone in those states.
@@ -89,13 +90,58 @@ public enum MenuBarBrand {
         }
     }
 
-    /// The app icon's waveform joined to its target ring. In the `template` style it is a template
-    /// image, so the menu bar draws it in its own color, light or dark, and dims it with the button. In
-    /// color it is an ordinary image.
+    /// The warning mark. Whatever the warning, it leads the item: it stands to the left of RateCue's
+    /// mark, in the same image, so that the mark and the format beside it stay together.
+    public static let warningMark = "⚠"
+    /// The space between the warning mark and RateCue's mark, in points.
+    static let warningGap: CGFloat = 4
+
+    /// The warning mark as a line of text in the menu bar's font, as a monochrome glyph.
+    private static func warningLine(_ color: NSColor) -> CTLine {
+        CTLineCreateWithAttributedString(NSAttributedString(string: warningMark + "\u{FE0E}", attributes: [
+            .font: NSFont.menuBarFont(ofSize: 0),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]))
+    }
+
+    /// Where the ink of the warning mark lies, measured from the start of its line and from its baseline.
+    static let warningInk: CGRect = {
+        let line = warningLine(.black)
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        // A glyph with no outline has no path to measure: take the line's own bounds.
+        return ink.isNull || ink.width < 1 || ink.height < 1 ? CTLineGetBoundsWithOptions(line, .useOpticalBounds) : ink
+    }()
+
+    /// The warning mark's color beside a colored mark: the menu bar's text color, light on a dark bar
+    /// and dark on a light one. In the `template` style the menu bar colors it with the rest.
+    static func warningColor(darkBar: Bool) -> NSColor {
+        NSColor(white: darkBar ? 1 : 0, alpha: darkBar ? 0.9 : 0.85)
+    }
+
+    /// How far RateCue's mark stands from the left of the image: nothing without a warning, and the
+    /// warning mark and a space with one. A whole number of points, so that the mark's bars stay sharp.
+    public static func markOrigin(warning: Bool) -> CGFloat {
+        warning ? (warningInk.width + warningGap).rounded(.up) : 0
+    }
+
+    /// In points: the mark, and with a warning the warning mark to its left.
+    public static func imageSize(warning: Bool) -> NSSize {
+        NSSize(width: markOrigin(warning: warning) + markSize.width, height: height)
+    }
+
+    /// The menu bar item as text, which `menu-status` gives as `menuTitle`: the warning mark first, as
+    /// in the menu bar, then the text beside RateCue's mark. The mark itself has no character.
+    public static func itemText(_ title: String, warning: Bool) -> String {
+        [warning ? warningMark : nil, title.isEmpty ? nil : title].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// The app icon's waveform joined to its target ring, with the warning mark to its left when there
+    /// is a warning. In the `template` style it is a template image, so the menu bar draws it in its
+    /// own color, light or dark, and dims it with the button. In color it is an ordinary image.
     @MainActor
-    public static func mark(_ style: Style = .template) -> NSImage {
-        let image = NSImage(size: markSize, flipped: false) { _ in
-            draw(style)
+    public static func mark(_ style: Style = .template, warning: Bool = false) -> NSImage {
+        let image = NSImage(size: imageSize(warning: warning), flipped: false) { _ in
+            draw(style, warning: warning)
             return true
         }
         image.isTemplate = style == .template
@@ -103,9 +149,32 @@ public enum MenuBarBrand {
         return image
     }
 
-    /// Draws the mark in the current graphics context, in a space of `markSize`: in black for the
-    /// `template` style, and in the icon's colors otherwise.
-    public static func draw(_ style: Style = .template) {
+    /// Draws the image in the current graphics context, in a space of `imageSize(warning:)`: the
+    /// warning mark when there is a warning, then RateCue's mark. In the `template` style both are
+    /// black. Otherwise the mark has the icon's colors and the warning mark the menu bar's text color.
+    public static func draw(_ style: Style = .template, warning: Bool = false) {
+        guard warning else { return drawMark(style) }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        if let context = NSGraphicsContext.current?.cgContext {
+            let color: NSColor = switch style {
+            case .template: .black
+            case let .color(darkBar): warningColor(darkBar: darkBar)
+            }
+            // The ink starts at the left edge and is centered on the middle line, as the waveform is.
+            context.textMatrix = .identity
+            context.textPosition = CGPoint(x: -warningInk.minX, y: (height - warningInk.height) / 2 - warningInk.minY)
+            CTLineDraw(warningLine(color), context)
+        }
+        let shift = NSAffineTransform()
+        shift.translateX(by: markOrigin(warning: true), yBy: 0)
+        shift.concat()
+        drawMark(style)
+    }
+
+    /// Draws RateCue's mark in the current graphics context, in a space of `markSize`: in black for
+    /// the `template` style, and in the icon's colors otherwise.
+    private static func drawMark(_ style: Style) {
         let colors: Colors? = switch style {
         case .template: nil
         case let .color(darkBar): Self.colors(darkBar: darkBar)

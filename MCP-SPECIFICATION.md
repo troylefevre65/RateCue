@@ -293,6 +293,7 @@ not an access control.
 | The format on display, its certainty, the next track's format, the device's format | `menu-status` | `ratecue_get_format` |
 | Current diagnostics and correlation detail | `menu-status`, `app diagnostics` | `ratecue_get_diagnostics` |
 | Other rate switchers running; processor and memory use | `otherRateSwitchers` and `resourceUse` in `menu-status` | `ratecue_get_format` (known names; totals) |
+| Music's digital volume, and the warning while it is below full scale | `musicVolume` in `menu-status` and in `status` | `ratecue_get_format` reports `musicVolume`. Read only: nothing sets Music's volume. |
 | Fresh Music and device observation | `status`, `devices` | CLI only: device identifiers |
 | Music's decoder lifecycles | `decoder-status` | CLI only: it probes the log |
 | Qualification snapshot | `app qualification-snapshot` | `ratecue_get_qualification_snapshot` (typed subset) |
@@ -464,6 +465,7 @@ The tool returns that, from the snapshot's typed fields and nothing else:
 | `deviceRateHz`, `deviceBitDepth`, `decoderFeed` | The preferred device's format, and `off`, `live` or `retrying` for the feed of decoder records. |
 | `displayKeptAwake`, `otherRateSwitchers` | Presentation Mode holding the display awake, and which known rate switchers are running. A name outside the known list is refused. |
 | `alertsOnOutputDevice` | True when macOS plays alerts and sound effects through the preferred device, false when it plays them through another. Null when no preferred device is connected or macOS did not say. No device is named. |
+| `musicVolume` | Music's own volume, 0 to 100, as RateCue last read it. It is a digital volume: below 100 Music makes every sample smaller before the audio reaches the device. Null when Music is not being read or has not answered. A value outside 0 to 100 is refused. |
 | `fileKindSaysLossy` | What Music's description of the file was taken to mean, when RateCue read it. The description itself is Music's free text and is not returned. |
 | `processorPercent`, `memoryBytes` | RateCue's own use, app and helpers together. |
 | `snapshotAt`, `playbackState` | As in `ratecue_get_diagnostics`. |
