@@ -76,6 +76,13 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Other apps running that change the device's sample rate, by name.
     var otherSwitchers: [String] = []
     private var otherSwitchersCheckedAt = -Double.infinity
+    /// Music's own volume, 0 to 100, as last read. Nil when Music is not being read or has not answered.
+    var musicVolume: Int?
+    private var musicVolumeTask: Task<Void, Never>?
+    /// The Music process the reading came from, and when it was read and last asked for.
+    private var musicVolumePID: pid_t?
+    private var musicVolumeReadAt = -Double.infinity
+    private var musicVolumeAskedAt = -Double.infinity
     /// What Keep Alerts Off the Output Device found on the last pass.
     var alertsDecision = AlertsOutput.Decision.leave(.alertsDeviceUnknown)
     /// The name of the device macOS plays alerts and sound effects through.
@@ -89,6 +96,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     /// How the mark in the menu bar item is drawn now, so that its image is replaced only on a change.
     private var markStyle: MenuBarBrand.Style?
+    /// Whether that image carries the warning mark, to the left of RateCue's mark.
+    private var markWarning = false
     let menu = NSMenu()
     private var refresh: Task<Void, Never>?
     private var activationObserver: NSObjectProtocol?
@@ -249,6 +258,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await self.tick()
                 self.updatePresentationMode()
                 self.refreshOtherSwitchers()
+                self.refreshMusicVolume()
                 self.sampleResources()
                 let pendingLogEvidence = self.automation
                     && self.previous?.playback?.state == .playing
@@ -317,6 +327,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         logEvidenceTask?.cancel()
         developerStatusTask?.cancel()
         midiSetupSwitchTask?.cancel()
+        musicVolumeTask?.cancel()
         decoderFeed?.stopAndWait()
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
@@ -764,20 +775,24 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             || writeWarning != nil || verifier.outcome == .failed
             // Another app switching the same device is a conflict only while RateCue switches too.
             || (rateCueSwitches && !otherSwitchers.isEmpty)
+            // Below full scale Music's digital volume makes the samples smaller: the format still matches.
+            || MusicVolume.isReduced(musicVolume)
         let title = if let panelPrompt {
             NSAttributedString(string: panelPrompt)
         } else {
-            display.statusBarTitle(showRate: showRate, showDepth: showDepth, warning: warning)
+            display.statusBarTitle(showRate: showRate, showDepth: showDepth)
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
-        // The mark leads whatever the title says, and stands alone when the title is empty.
+        // The mark leads whatever the title says, and stands alone when the title is empty. A warning
+        // puts its own mark in the same image, to the left of RateCue's.
         // In the icon's colors while RateCue watches Music, in the set made for the bar's light or dark
         // look; in the bar's own color, and dimmed, while it does not.
         let darkBar = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let style = MenuBarBrand.style(monitoring: automation, darkBar: darkBar)
-        if markStyle != style || button.image == nil {
+        if markStyle != style || markWarning != warning || button.image == nil {
             markStyle = style
-            button.image = MenuBarBrand.mark(style)
+            markWarning = warning
+            button.image = MenuBarBrand.mark(style, warning: warning)
         }
         let position: NSControl.ImagePosition = title.length == 0 ? .imageOnly : .imageLeading
         if button.imagePosition != position { button.imagePosition = position }
@@ -796,11 +811,12 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.toolTip = display.certainty.rawValue
             + (statusText == display.certainty.rawValue ? "" : " • \(statusText)") + correlation
             + (OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
+            + (MusicVolume.warning(for: musicVolume).map { " • \($0.title)" } ?? "")
         button.setAccessibilityLabel(
             panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
                 ?? display.spokenLabel(showRate: showRate, showDepth: showDepth, warning: warning, status: statusText)
         )
-        publishMenuDiagnostics(display: display, title: title.string)
+        publishMenuDiagnostics(display: display, title: MenuBarBrand.itemText(title.string, warning: warning))
         if firstTrackTrace != nil {
             let source: FirstTrackTrace.DepthSource? = switch display.certainty {
             case .verified where display.format.depth != nil: .qualifiedLocal
@@ -926,6 +942,47 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showOtherSwitcherWarning() {
         guard let warning = OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches) else { return }
+        alert(warning.title, detail: warning.detail)
+    }
+
+    /// Reads Music's digital volume, for the warning shown while it is below full scale. One Apple Event every
+    /// two seconds while Music can be read, playing or not. It waits out a track change, when Music's
+    /// answers are wanted for the format. RateCue never changes the volume.
+    func refreshMusicVolume() {
+        let now = ProcessInfo.processInfo.systemUptime
+        // A reading belongs to the Music it came from, and is dropped when Music stops giving one.
+        if musicVolume != nil, !automation || previousMusicPID != musicVolumePID
+            || now - musicVolumeReadAt > MusicVolume.staleAfter {
+            noteMusicVolume(nil)
+        }
+        let trackChangeNear = model.state == .aligning || midiSetupSwitchTask != nil || predictiveSwitch != nil
+            || trackChangeHoldSince != nil || (predictiveWakeAt.map { $0 - now < 2 } ?? false)
+            || decoderTracker.hasUnclaimedStart(since: Date().addingTimeInterval(-2))
+        guard automation, musicVolumeTask == nil, let pid = previousMusicPID, previous?.playback != nil,
+              MusicVolume.shouldRead(now: now, lastAsked: musicVolumeAskedAt, trackChangeNear: trackChangeNear)
+        else { return }
+        musicVolumeAskedAt = now
+        musicVolumeTask = Task { [weak self] in
+            let volume = await Task.detached { (try? MusicObserver.soundVolume(pid: pid)) ?? nil }.value
+            guard let self else { return }
+            self.musicVolumeTask = nil
+            guard !Task.isCancelled, let volume, self.automation, self.previousMusicPID == pid else { return }
+            self.musicVolumePID = pid
+            self.musicVolumeReadAt = ProcessInfo.processInfo.systemUptime
+            self.noteMusicVolume(volume)
+        }
+    }
+
+    private func noteMusicVolume(_ volume: Int?) {
+        guard volume != musicVolume else { return }
+        if let line = MusicVolume.logLine(from: musicVolume, to: volume) { appendLog(line) }
+        musicVolume = volume
+        if volume == nil { musicVolumePID = nil }
+        updateButton()
+    }
+
+    @objc func showMusicVolumeWarning() {
+        guard let warning = MusicVolume.warning(for: musicVolume) else { return }
         alert(warning.title, detail: warning.detail)
     }
 

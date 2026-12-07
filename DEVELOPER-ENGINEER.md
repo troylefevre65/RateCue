@@ -21,6 +21,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 - [Presentation Mode](#presentation-mode)
 - [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)
 - [Other rate switchers](#other-rate-switchers)
+- [Music's digital volume](#musics-digital-volume)
 - [Processor and memory use](#processor-and-memory-use)
 - [Developer Mode](#developer-mode)
 - [Experimental MCP adapter](#experimental-mcp-adapter)
@@ -123,6 +124,7 @@ The item is an `NSStatusItem` whose button carries an image and a title ([`main.
 
   The light set is not from the icon. The icon's cyan all but vanishes on a light bar, so each color there is a darker one of the same hue. The mark's colors never follow the reading: green and amber belong to the title. The target is gold, not the orange of an estimate, and on a light bar it was moved further from that orange for the same reason.
 - **The title** comes from `FormatDisplay.statusBarTitle`. While a track plays and at least one field is switched on, it is the format, with `—` for a field that is not known. Otherwise it is `MenuBarBrand.idleName`, which is `RateCue`.
+- **A warning** leads the item. Its mark `⚠` is drawn in the same image as RateCue's mark, to its left and 4 points from it, so that the mark and the format stay together. It is the menu bar font's own glyph, centered on the mark's middle line: in the bar's text color beside a colored mark, and part of the template otherwise. Every warning uses it: a failed or refused device write, another rate switcher running while RateCue switches, and [Music's digital volume](#musics-digital-volume) below full scale. The image is then wider by the glyph and the space, 15 points with the font of macOS 27.2. From 0.4.0, which added RateCue's mark, until this change the `⚠` was the first character of the title and so stood between the mark and the format. `menu-status` gives the item as text in `menuTitle`, with the `⚠` first, as it always has (`MenuBarBrand.itemText`).
 - **Dimming.** `appearsDisabled` is set while **Monitor Apple Music** is off. The item still opens its menu.
 
 | State | Menu bar |
@@ -132,6 +134,7 @@ The item is an `NSStatusItem` whose button carries an image and a title ([`main.
 | A track is playing, both fields hidden | Colored mark and `RateCue` |
 | A track is playing, format known | Colored mark and the format, green or amber |
 | A track is playing, nothing known | Colored mark and `— / —` |
+| Any of these, with a warning | `⚠`, then the same |
 
 Two values in `MenuBarBrand` decide the look. To show the mark alone in the first three states, set `idleName` to `nil`: the title is then empty and the button shows its image only. To draw the mark in the menu bar's own color in every state, set `inColor` to `false`. Nothing else changes, and the tests pin both answers of each ([`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift)).
 
@@ -202,6 +205,7 @@ RateCue asks Music for a small set of properties with raw Apple Events sent to M
 | Finish | `pStp` | The position at which Music stops playing the track, for the predicted boundary. |
 | Class and location | `pcls`, `pLoc` | The file behind a file track (`cFlT`), for header inspection. |
 | Kind | `pKnd` | Music's description of the track's file, read once for a track that has no decoder report. See [A track Music does not stream](#a-track-music-does-not-stream). |
+| Sound volume | `pVol` | Music's own volume, 0 to 100. It belongs to the application and not to a track, and is read every two seconds, apart from the playback sample. See [Music's digital volume](#musics-digital-volume). |
 
 Events are sent with `.neverInteract` and a 0.35-second timeout, so a background read never raises a permission prompt. Only the **Monitor Apple Music** toggle and `authorize-music` ask. Error −1743 is reported as Automation denied. A read that straddles a track change is thrown away: the persistent ID is read twice and the state again, and if either moved, the observation fails and the next pass tries again.
 
@@ -1178,7 +1182,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --keep-alerts-off-output on\|off` | When macOS plays alerts and sound effects through the device chosen with `--device`, send them to the Mac's built-in output (default on). See [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device). |
 | `check-for-updates` | Ask GitHub for RateCue's releases and compare the newest with this version. Returns JSON. It makes one network request, and downloads and installs nothing. See [Checking for updates](#checking-for-updates). |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
-| `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. |
+| `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. Both carry `musicVolume`, [Music's own volume](#musics-digital-volume), read at that moment. |
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, automatic-panel status, and the timing of the last predicted switch (`predictedSwitch`) from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
 | `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
 | `developer control <collector\|agent> <start\|stop\|restart>` | Start, stop or restart an already-installed user StreamWatch LaunchAgent. Requires Developer Mode. |
@@ -1198,7 +1202,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -1524,13 +1528,58 @@ Both were read from LosslessSwitcher 3.0 as installed. The executable name is th
 **What the listener sees.**
 
 - A line in the menu under **Status**: **⚠ LosslessSwitcher Is Running…**. Choosing it explains the conflict and what to do. The wording depends on whether RateCue is itself set to switch.
-- The warning mark `⚠` in the menu bar, only while **MIDI Setup Switcher** or **Auto Switch Sample Rate** is on. With RateCue only showing the format there is no conflict, and no mark.
+- The warning mark `⚠` at the left of the menu bar item, only while **MIDI Setup Switcher** or **Auto Switch Sample Rate** is on. With RateCue only showing the format there is no conflict, and no mark.
 - A paragraph in the confirmation for **MIDI Setup Switcher**, if LosslessSwitcher is running when it is turned on.
 - A line in the session log when it starts and when it quits.
 
 `menu-status` carries `otherRateSwitchers`, the names of those running, and **Copy Diagnostics** has the same.
 
 **What has been checked, and what has not.** Matching is tested against LosslessSwitcher's identifiers ([`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift)). It was run with LosslessSwitcher 3.0 open on Dec 4, 2026: RateCue was started while LosslessSwitcher ran, logged that it was running one second after launch, showed the warning mark and carried the name in `menu-status`, and logged that it was no longer running when it was quit 20 seconds later. What the two apps do to a device when both switch has not been measured.
+
+## Music's digital volume
+
+Music has a volume control of its own: the slider in its window, which its scripting dictionary calls `sound volume`, from 0 to 100. It is separate from the Mac's volume and from any volume control on the device, and it is a digital control: below 100, Music turns the music down by making every sample smaller, before the audio reaches the device. The rate and bit depth still match, and the device is no longer sent the samples Music decoded. RateCue reads the volume and says when it is below full scale. It never changes it. The code is [`MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift). It was added after 0.5.0.
+
+**Why full scale.** A digital volume control multiplies every sample by a number below one. This is what the menu line and its explanation tell the listener, and it is arithmetic, not a measurement made here:
+
+- The products are rounded to the device's bit depth, and what is smaller than the last bit is gone. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none, and **Match Bit Depth** sets the device to the track's depth.
+- The DAC's own noise does not go down with the music, so the music sits closer to it.
+- Whatever the room, the samples are no longer the ones Music decoded.
+
+At 100 the multiplier should be one, and the control should then leave the samples alone.
+
+**How.** One Apple Event, `pVol` on the application, every two seconds while **Monitor Apple Music** is on and Music answers, whether it is playing or not. It is sent apart from the playback sample, which is taken several times a second and whose length counts at a track change. For the same reason the read waits while a track change is under way or a device write is due or in flight, for eight seconds at most. A reading is dropped when Music quits, when monitoring is turned off, and fifteen seconds after Music last gave one. A reply that is not a whole number from 0 to 100 is no reading, and is never taken for zero.
+
+**What the listener sees**, while the volume is below 100:
+
+- The warning mark `⚠` at the left of the menu bar item, before RateCue's mark, where every warning's mark stands ([The menu bar item](#the-menu-bar-item)). The format keeps its color: green and amber say how sure RateCue is of the track's format, and that has not changed.
+- A line in the menu under **Status**: **⚠ Music's Digital Volume Is at 70%…**. Resting the pointer on it says in three sentences why full scale matters to the sound. Choosing it says the same at more length, with what to do. The menu bar item's own tooltip gives the volume as well.
+- A line in the session log when the volume goes below full scale, and one when it is back. A move from one reduced volume to another has no line.
+
+`menu-status` carries `musicVolume`, the MCP tool `ratecue_get_format` returns it, and **Copy Diagnostics** has a **Music digital volume** line. Each gives the value at full scale too. `status` reads it from Music at that moment, without the menu app.
+
+**What it does not cover.** Full scale is the one setting at which this control leaves the samples alone. It does not show that the samples reach the device unchanged. Music's equalizer is in the scripting dictionary (`EQ enabled`) and RateCue does not read it. Sound Check and Sound Enhancer are not in the dictionary. What [SPECIFICATION.md](SPECIFICATION.md#bit-perfect-claims) says about bit-perfect claims stands.
+
+**What has been checked, and what has not.** The rules and the wording are tested ([`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift)), and so is where the warning mark is drawn ([`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift)). On Dec 6, 2026, on a Mac mini running macOS 27.2.1, `status` from this build read `musicVolume` as 100 while Music played: the property answers the Apple Event RateCue sends. One process then sent the same event 24 times, half a second apart. Every reply was 100, the median took 2.7 ms and the longest 78 ms. Both runs used a terminal's permission to control Music, not the app's.
+
+The app was then run from an earlier build of this change, reading Music with its own permission, and Music's volume was moved by hand while a separate process read `menu-status` once a second:
+
+| Time | What the app showed |
+| --- | --- |
+| 8:43:08 PM to 8:45:27 PM | `musicVolume` 100 and no warning mark |
+| 8:45:28 PM | `musicVolume` 61, `menuTitle` `⚠ 44.1 kHz / 16-bit`, and a line in the session log that the volume was at 61%, below full |
+| 8:45:31 PM | `musicVolume` 58, the mark still shown, and no further line in the log |
+| 8:45:53 PM | `musicVolume` 100 and no mark. The log noted the return to full at 8:45:52 PM |
+
+At 58 the format was still green, **Confirmed by Music's decoder**, **Status** read **Device matches the track format**, Copy Diagnostics gave 58%, and an AppleScript read of `sound volume` gave 58 as well. That build said `Music's volume` where this one says `Music's digital volume`, had no text for the pointer, and drew the `⚠` between RateCue's mark and the format.
+
+The app was run again from this build, and the volume was moved by hand again. The session log read `Music's digital volume is at 61%, below full scale. Music turns the audio down before it reaches the output device.` at 8:58:20 PM, `Music's digital volume is back at full scale.` at 8:58:24 PM, the first line again, at 70%, at 8:58:48 PM, and the second again at 8:59:32 PM, when `menuTitle` lost its `⚠`. At 70, `menuTitle` was `⚠ 44.1 kHz / 16-bit`, the format was still green, Copy Diagnostics read `Music digital volume: 70%, below full scale`, and an AppleScript read of `sound volume` gave 70. Not checked:
+
+- By a process, anything drawn in the menu bar or the menu: where the `⚠` stands, the line in the menu, the text shown when the pointer rests on it, and the explanation it opens. None of them is in `menu-status`, the session log or Copy Diagnostics.
+- A read while Music is paused or stopped.
+- What the read adds to RateCue's processor use, and whether it lengthens a playback sample taken at the same moment.
+- That the slider in the iTunes Remote app moves this property.
+- With a capture or a measurement, that the samples at the device change below 100 and do not at 100, and what Music does when it rounds them. That Music turns the audio down rests on two things. The device chosen on that Mac, a Schiit Eitr 2, reports no volume control of its own to Core Audio, only mute. And with Music playing to it, the playback level was heard to change when the Remote app's slider was moved. Nothing was captured.
 
 ## Processor and memory use
 
@@ -1742,7 +1791,7 @@ By default the helper offers seven read-only tools:
 - `ratecue_get_format`: the format on display (rate, depth or lossy), its
   certainty level and whether it is confirmed or an estimate, the next track's
   buffered or queued format, the device's format, which other rate switchers
-  are running, and RateCue's processor and memory use.
+  are running, Music's own volume, and RateCue's processor and memory use.
 - `ratecue_get_diagnostics`: the redacted menu snapshot, with the bit-depth
   model's scores.
 - `ratecue_get_settings`: every on/off preference and the Switch Ahead lead;
@@ -1943,10 +1992,11 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`InterfaceParityTests.swift`](Tests/RateCueTests/InterfaceParityTests.swift) | The rule that every menu action has a command: the menu's source is read and each action is checked against `RateCue --help`. Also the wording of the Developer Mode results, `developer report`, and the MCP tools for the displayed format, the app information and the settings a control tool may change. |
 | [`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
 | [`AlertsOutputTests.swift`](Tests/RateCueTests/AlertsOutputTests.swift) | Keep Alerts Off the Output Device: each case in which alerts are moved or left alone, which built-in output is chosen, the option's default and its `config set` flag, a write refused for a device that is gone, the wording, and the field in `menu-status`. |
+| [`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift) | Music's digital volume: which replies count as a reading, when the warning shows and what it says, the text for the pointer, the session log lines, when Music is asked, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`ResourceUseTests.swift`](Tests/RateCueTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/RateCueTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
 | [`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift) | A track Music gives no rate for: the file player's three records as Music logged them, the join that gives the rate, the tie to a track, what each codec code is taken to mean, the estimate and its rank below all other evidence, the rule that a lossy file leaves no Lossless panel to read, and the fields in `menu-status` and `ratecue_get_format`. |
-| [`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |
+| [`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, the warning mark to the left of RateCue's mark and in the bar's text color, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |
 | [`UpdateCheckTests.swift`](Tests/RateCueTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/RateCueTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/RateCueTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`AppIdentityTests.swift`](Tests/RateCueTests/AppIdentityTests.swift) | The bundle identifier: that `Packaging/Info.plist` carries the one the code checks, that preferences saved under the earlier identifier are copied once, and the log line that says how many were copied. |

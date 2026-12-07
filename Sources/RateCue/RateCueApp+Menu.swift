@@ -31,6 +31,9 @@ extension RateCueApp {
         if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers) {
             append(title, action: #selector(showOtherSwitcherWarning))
         }
+        if let title = MusicVolume.menuTitle(for: musicVolume) {
+            append(title, action: #selector(showMusicVolumeWarning)).toolTip = MusicVolume.toolTip
+        }
         append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
         let active = sample?.activeOutputs ?? []
         append("Active Output: " + (active.isEmpty ? "Unconfirmed" : active.map(\.name).joined(separator: ", ")))

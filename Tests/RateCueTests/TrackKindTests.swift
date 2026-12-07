@@ -40,7 +40,7 @@ struct TrackKindTests {
     @Test func fileMusicDescribesAsLossyIsShownInAmberAsLossy() {
         let cue = TrackKindCue(trackID: "uploaded", kind: "AAC audio file")
         let display = FormatDisplay(verified: Format(), playback: playback, trackKind: cue)
-        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let title = display.statusBarTitle(showRate: true, showDepth: true)
         #expect(display.certainty == .trackKind)
         #expect(display.certainty.rawValue == "Music's track rate and file kind, unverified")
         #expect(display.certainty.level == "trackKind")
@@ -51,8 +51,8 @@ struct TrackKindTests {
         #expect(title.string == "≈44.1 kHz / lossy")
         #expect(display.text() == "≈44.1 kHz / lossy")
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
-        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "≈lossy")
-        #expect(display.statusBarTitle(showRate: true, showDepth: false, warning: false).string == "≈44.1 kHz")
+        #expect(display.statusBarTitle(showRate: false, showDepth: true).string == "≈lossy")
+        #expect(display.statusBarTitle(showRate: true, showDepth: false).string == "≈44.1 kHz")
 
         // Without the cue the depth is blank, as before.
         let bare = FormatDisplay(verified: Format(), playback: playback)

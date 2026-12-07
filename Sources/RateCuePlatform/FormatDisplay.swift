@@ -186,17 +186,17 @@ public struct FormatDisplay {
 
     /// The text beside the mark in the menu bar. While a track plays it is the format, with `—` for a
     /// field that is not known. With nothing playing, or with both fields hidden, it is `idleName`, or
-    /// nothing when that is nil. A warning puts `⚠` in front in every case.
+    /// nothing when that is nil. A warning is not part of it: the warning mark stands to the left of
+    /// RateCue's mark, in the image (`MenuBarBrand.mark`).
     @MainActor
     public func statusBarTitle(
-        showRate: Bool, showDepth: Bool, warning: Bool, idleName: String? = MenuBarBrand.idleName
+        showRate: Bool, showDepth: Bool, idleName: String? = MenuBarBrand.idleName
     ) -> NSAttributedString {
         guard showsFormat(showRate: showRate, showDepth: showDepth) else {
-            return NSAttributedString(string: [warning ? "⚠" : nil, idleName].compactMap { $0 }.joined(separator: " "))
+            return NSAttributedString(string: idleName ?? "")
         }
         let label = text(showRate: showRate, showDepth: showDepth)
         let known = showsKnownField(showRate: showRate, showDepth: showDepth)
-        let title = NSMutableAttributedString(string: warning ? "⚠ " : "")
         let tint: NSColor? = if !known {
             nil
         } else if certainty.isConfirmed {
@@ -206,8 +206,7 @@ public struct FormatDisplay {
         } else {
             nil
         }
-        title.append(NSAttributedString(string: label, attributes: tint.map { [.foregroundColor: $0] } ?? [:]))
-        return title
+        return NSAttributedString(string: label, attributes: tint.map { [.foregroundColor: $0] } ?? [:])
     }
 
     /// What VoiceOver reads for the menu bar item. With a format on show it is the format and how sure

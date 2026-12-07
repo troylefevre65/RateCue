@@ -143,11 +143,12 @@ extension RateCueApp {
                 return release.version.description
             }(),
             alertsOnOutputDevice: alertsOnOutputDevice,
-            filePlayerCodec: currentFilePlayerCue?.codec
+            filePlayerCodec: currentFilePlayerCue?.codec,
+            musicVolume: musicVolume
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
-            + "\(alertsOnOutputDevice.map(String.init) ?? "")|"
+            + "\(alertsOnOutputDevice.map(String.init) ?? "")|\(musicVolume ?? -1)|"
             + "\(snapshot.evidenceAvailable)|\(snapshot.correlationConflict)|\(snapshot.publicationStatus)|"
             + "\(snapshot.correlationProvenance.joined(separator: ","))|"
             + "\(snapshot.automaticPanelStatus ?? "")|\(snapshot.logEvidenceStatus)|"
@@ -258,6 +259,7 @@ extension RateCueApp {
             Presentation Mode: \(settings.presentationMode ? "on" : "off")\(displayWake.isHeld ? "; keeping the display awake" : "")
             Keep alerts off the output device: \(alertsStatusText())
             Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))
+            Music digital volume: \(MusicVolume.diagnosticsText(musicVolume))
             \((resourceMeter.report?.diagnosticsLines ?? ["Processor and memory: no reading"]).joined(separator: "\n"))
             Status: \(status(sample: previous))
             """

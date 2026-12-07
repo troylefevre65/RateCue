@@ -386,14 +386,14 @@ struct RateCueTests {
         let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 96_000)
         let confirmation = DecoderConfirmation(trackID: "catalog", rate: 96_000, depth: 24)
         let display = FormatDisplay(verified: Format(), playback: playback, decoder: confirmation)
-        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let title = display.statusBarTitle(showRate: true, showDepth: true)
         #expect(display.certainty == .decoderConfirmed)
         #expect(display.certainty.level == "decoderConfirmed")
         #expect(display.certainty.isConfirmed)
         #expect(title.string == "96 kHz / 24-bit")
         #expect(display.text() == "96 kHz / 24-bit")
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemGreen)
-        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "24-bit")
+        #expect(display.statusBarTitle(showRate: false, showDepth: true).string == "24-bit")
 
         // It outranks an estimate, and yields to an authorized local file's header.
         let estimate = DepthResolution(candidate: .bit16, score: 95, conflict: false, usedHighRatePrior: false, provenance: [])
@@ -441,21 +441,21 @@ struct RateCueTests {
         )
         #expect(lossy.lossy)
         #expect(lossy.format.depth == nil)
-        let lossyTitle = lossy.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let lossyTitle = lossy.statusBarTitle(showRate: true, showDepth: true)
         #expect(lossyTitle.string == "44.1 kHz / lossy")
         #expect(lossyTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemGreen)
-        #expect(lossy.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "lossy")
+        #expect(lossy.statusBarTitle(showRate: false, showDepth: true).string == "lossy")
     }
 
     @MainActor
     @Test func menuShowsUnqualifiedMusicRateInAmberWithoutGuessingDepth() {
         let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 96_000)
         let display = FormatDisplay(verified: Format(), playback: playback)
-        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let title = display.statusBarTitle(showRate: true, showDepth: true)
         #expect(display.certainty == .estimated)
         #expect(title.string == "≈96 kHz / —")
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
-        let depthOnly = display.statusBarTitle(showRate: false, showDepth: true, warning: false)
+        let depthOnly = display.statusBarTitle(showRate: false, showDepth: true)
         #expect(depthOnly.string == "—")
         #expect(depthOnly.attribute(.foregroundColor, at: 0, effectiveRange: nil) == nil)
     }
@@ -467,7 +467,7 @@ struct RateCueTests {
         let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 44_100)
         let report = UnconfirmedDecoderReport(trackID: "catalog", rate: 44_100, depth: 32)
         let display = FormatDisplay(verified: Format(), playback: playback, decoderReport: report)
-        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let title = display.statusBarTitle(showRate: true, showDepth: true)
         #expect(display.certainty == .decoderReported)
         #expect(display.certainty.rawValue == "Music's decoder report, unconfirmed")
         #expect(display.certainty.level == "decoderReported")
@@ -476,7 +476,7 @@ struct RateCueTests {
         #expect(title.string == "≈44.1 kHz / 32-bit")
         #expect(display.text() == "≈44.1 kHz / 32-bit")
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
-        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "≈32-bit")
+        #expect(display.statusBarTitle(showRate: false, showDepth: true).string == "≈32-bit")
 
         // It outranks a reading of Music's panel and the model's estimate.
         let estimate = DepthResolution(candidate: .bit16, score: 95, conflict: false, usedHighRatePrior: false, provenance: [])
@@ -520,7 +520,7 @@ struct RateCueTests {
         )
         #expect(lossy.certainty == .decoderReported)
         #expect(lossy.lossy)
-        let lossyTitle = lossy.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let lossyTitle = lossy.statusBarTitle(showRate: true, showDepth: true)
         #expect(lossyTitle.string == "≈44.1 kHz / lossy")
         #expect(lossyTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
     }
@@ -533,7 +533,7 @@ struct RateCueTests {
         )
         let display = FormatDisplay(verified: Format(), playback: playback, depthEstimate: estimate)
         #expect(display.certainty == .correlated)
-        #expect(display.statusBarTitle(showRate: true, showDepth: true, warning: false).string == "≈96 kHz / 24-bit")
+        #expect(display.statusBarTitle(showRate: true, showDepth: true).string == "≈96 kHz / 24-bit")
     }
 
     @MainActor
@@ -541,12 +541,12 @@ struct RateCueTests {
         let verified = Format(rate: 44_100, depth: 16)
         let playback = Playback(state: .playing, trackID: "local", position: nil, file: nil, reportedRate: 96_000)
         let display = FormatDisplay(verified: verified, playback: playback)
-        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let title = display.statusBarTitle(showRate: true, showDepth: true)
         #expect(title.string == "44.1 kHz / 16-bit")
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemGreen)
         let stopped = Playback(state: .stopped, trackID: nil, position: nil, file: nil, reportedRate: nil)
         let idle = FormatDisplay(verified: verified, playback: stopped)
-        let cleared = idle.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let cleared = idle.statusBarTitle(showRate: true, showDepth: true)
         // Nothing is playing, so there is no format to show: the name stands beside the mark, uncolored.
         #expect(cleared.string == "RateCue")
         #expect(cleared.attribute(.foregroundColor, at: 0, effectiveRange: nil) == nil)
@@ -558,11 +558,11 @@ struct RateCueTests {
         let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 96_000)
         let snapshot = PanelFormatSnapshot(format: Format(rate: 96_000, depth: 24), epoch: epoch, trackID: "catalog")
         let display = FormatDisplay(verified: Format(), playback: playback, panel: snapshot, epoch: epoch)
-        let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+        let title = display.statusBarTitle(showRate: true, showDepth: true)
         #expect(title.string == "≈96 kHz / 24-bit")
         #expect(display.certainty == .panelSnapshot)
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
-        #expect(display.statusBarTitle(showRate: false, showDepth: true, warning: false).string == "≈24-bit")
+        #expect(display.statusBarTitle(showRate: false, showDepth: true).string == "≈24-bit")
         let confirmed = FormatDisplay(verified: Format(rate: 96_000, depth: 16), playback: playback, panel: snapshot, epoch: epoch)
         #expect(confirmed.certainty == .verified)
         #expect(confirmed.format == Format(rate: 96_000, depth: 16))
@@ -588,7 +588,7 @@ struct RateCueTests {
         let playback = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 44_100)
         let snapshot = PanelFormatSnapshot(format: Format(rate: 44_100, depth: 16), epoch: epoch, trackID: "catalog")
         let display = FormatDisplay(verified: Format(), playback: playback, panel: snapshot, epoch: epoch)
-        #expect(display.statusBarTitle(showRate: true, showDepth: true, warning: false).string == "≈44.1 kHz / 16-bit")
+        #expect(display.statusBarTitle(showRate: true, showDepth: true).string == "≈44.1 kHz / 16-bit")
         let qualified = FormatDisplay(verified: Format(rate: 44_100, depth: 24), playback: playback, panel: snapshot,
                                       epoch: epoch)
         #expect(qualified.certainty == .verified)

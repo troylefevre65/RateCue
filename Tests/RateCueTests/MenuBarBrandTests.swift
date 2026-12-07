@@ -6,7 +6,7 @@ import Foundation
 import Testing
 
 /// The menu bar item always carries RateCue's mark. Beside it stands the format while a track plays,
-/// and the app's name when there is no format to show.
+/// and the app's name when there is no format to show. A warning puts its mark to the left of RateCue's.
 struct MenuBarBrandTests {
     private let playing = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 96_000)
     private let confirmation = DecoderConfirmation(trackID: "catalog", rate: 96_000, depth: 24)
@@ -18,19 +18,20 @@ struct MenuBarBrandTests {
         // No playback at all is what a sample holds with Monitor Apple Music off, and with Music closed.
         for playback in [nil, stopped, paused] {
             let display = FormatDisplay(verified: Format(), playback: playback, decoder: confirmation)
-            let title = display.statusBarTitle(showRate: true, showDepth: true, warning: false)
+            let title = display.statusBarTitle(showRate: true, showDepth: true)
             #expect(!display.playing)
             #expect(!display.showsFormat(showRate: true, showDepth: true))
             #expect(title.string == "RateCue")
             #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) == nil)
-            #expect(display.statusBarTitle(showRate: true, showDepth: true, warning: true).string == "⚠ RateCue")
+            // A warning is not in the title: its mark is in the image, to the left of RateCue's mark.
+            #expect(MenuBarBrand.itemText(title.string, warning: true) == "⚠ RateCue")
         }
     }
 
     @MainActor
     @Test func bothFieldsHiddenShowsTheNameWhileATrackPlays() {
         let display = FormatDisplay(verified: Format(), playback: playing, decoder: confirmation)
-        let title = display.statusBarTitle(showRate: false, showDepth: false, warning: false)
+        let title = display.statusBarTitle(showRate: false, showDepth: false)
         #expect(display.playing)
         #expect(!display.showsFormat(showRate: false, showDepth: false))
         #expect(title.string == "RateCue")
@@ -44,8 +45,8 @@ struct MenuBarBrandTests {
         let display = FormatDisplay(verified: Format(), playback: unknown)
         #expect(display.certainty == .unknown)
         #expect(display.showsFormat(showRate: true, showDepth: true))
-        #expect(display.statusBarTitle(showRate: true, showDepth: true, warning: false).string == "— / —")
-        #expect(display.statusBarTitle(showRate: true, showDepth: false, warning: false).string == "—")
+        #expect(display.statusBarTitle(showRate: true, showDepth: true).string == "— / —")
+        #expect(display.statusBarTitle(showRate: true, showDepth: false).string == "—")
     }
 
     @MainActor
@@ -53,13 +54,14 @@ struct MenuBarBrandTests {
         // `MenuBarBrand.idleName` is the one place that decides it. Both answers are pinned here.
         #expect(MenuBarBrand.idleName == "RateCue")
         let idle = FormatDisplay(verified: Format(), playback: nil)
-        #expect(idle.statusBarTitle(showRate: true, showDepth: true, warning: false, idleName: nil).string.isEmpty)
-        #expect(idle.statusBarTitle(showRate: true, showDepth: true, warning: true, idleName: nil).string == "⚠")
+        #expect(idle.statusBarTitle(showRate: true, showDepth: true, idleName: nil).string.isEmpty)
+        #expect(MenuBarBrand.itemText("", warning: true) == "⚠")
+        #expect(MenuBarBrand.itemText("", warning: false).isEmpty)
         let hidden = FormatDisplay(verified: Format(), playback: playing, decoder: confirmation)
-        #expect(hidden.statusBarTitle(showRate: false, showDepth: false, warning: false, idleName: nil).string.isEmpty)
+        #expect(hidden.statusBarTitle(showRate: false, showDepth: false, idleName: nil).string.isEmpty)
         // A format is shown the same either way.
         #expect(
-            hidden.statusBarTitle(showRate: true, showDepth: true, warning: false, idleName: nil).string
+            hidden.statusBarTitle(showRate: true, showDepth: true, idleName: nil).string
                 == "96 kHz / 24-bit"
         )
     }
@@ -93,8 +95,8 @@ struct MenuBarBrandTests {
     /// The mark drawn four times its size, as a bitmap.
     private let scale: CGFloat = 4
 
-    private func drawn(_ style: MenuBarBrand.Style) throws -> NSBitmapImageRep {
-        let size = MenuBarBrand.markSize
+    private func drawn(_ style: MenuBarBrand.Style, warning: Bool = false) throws -> NSBitmapImageRep {
+        let size = MenuBarBrand.imageSize(warning: warning)
         let rep = try #require(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB,
@@ -104,7 +106,7 @@ struct MenuBarBrandTests {
         let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
-        MenuBarBrand.draw(style)
+        MenuBarBrand.draw(style, warning: warning)
         context.flushGraphics()
         NSGraphicsContext.restoreGraphicsState()
         return rep
@@ -186,6 +188,79 @@ struct MenuBarBrandTests {
         let clear = MenuBarBrand.ringRadius + MenuBarBrand.tickGap / 2
         #expect(ink(center.x, center.y + clear) < 0.2)
         #expect(ink(center.x + clear, center.y) < 0.2)
+    }
+
+    @MainActor
+    @Test func aWarningLeadsTheItemToTheLeftOfTheMark() throws {
+        // What `menu-status` gives as `menuTitle`: the warning mark first, as in the menu bar.
+        #expect(MenuBarBrand.itemText("96 kHz / 24-bit", warning: true) == "⚠ 96 kHz / 24-bit")
+        #expect(MenuBarBrand.itemText("96 kHz / 24-bit", warning: false) == "96 kHz / 24-bit")
+
+        // Without a warning the image is the mark and nothing else.
+        #expect(MenuBarBrand.markOrigin(warning: false) == 0)
+        #expect(MenuBarBrand.imageSize(warning: false) == MenuBarBrand.markSize)
+        #expect(MenuBarBrand.mark(.template, warning: false).size == MenuBarBrand.markSize)
+
+        // With one it is wider by the warning mark and a space, a whole number of points, and as high.
+        let origin = MenuBarBrand.markOrigin(warning: true)
+        #expect(origin == origin.rounded())
+        #expect(origin >= MenuBarBrand.warningInk.width + MenuBarBrand.warningGap)
+        #expect(MenuBarBrand.warningInk.width > 6 && MenuBarBrand.warningInk.height > 6)
+        #expect(MenuBarBrand.warningInk.height <= MenuBarBrand.height)
+        let image = MenuBarBrand.mark(.template, warning: true)
+        #expect(image.size == NSSize(width: origin + MenuBarBrand.markSize.width, height: MenuBarBrand.markSize.height))
+        #expect(image.isTemplate)
+        #expect(!MenuBarBrand.mark(.color(darkBar: true), warning: true).isTemplate)
+
+        let plain = try drawn(.template)
+        let warned = try drawn(.template, warning: true)
+        func ink(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> CGFloat { rep.colorAt(x: x, y: y)?.alphaComponent ?? 0 }
+        // The warning mark is drawn at the left edge, centered on the mark's middle line.
+        let inkEnd = Int((MenuBarBrand.warningInk.width * scale).rounded(.up))
+        var rows: [Int] = []
+        var columns: [Int] = []
+        for x in 0..<inkEnd {
+            for y in 0..<warned.pixelsHigh where ink(warned, x, y) > 0.5 {
+                rows.append(y)
+                columns.append(x)
+            }
+        }
+        #expect(rows.count > 40)
+        let top = try #require(rows.min())
+        let bottom = try #require(rows.max())
+        #expect(abs(CGFloat(top + bottom) / 2 - CGFloat(warned.pixelsHigh) / 2) <= scale)
+        #expect(try #require(columns.min()) <= Int(scale))
+        // A clear space stands between it and RateCue's mark.
+        let shift = Int(origin * scale)
+        for x in (inkEnd + 2)..<shift {
+            for y in 0..<warned.pixelsHigh { #expect(ink(warned, x, y) < 0.1) }
+        }
+        // RateCue's mark is the same mark, moved to the right and not otherwise changed.
+        var differing = 0
+        for x in 0..<plain.pixelsWide {
+            for y in 0..<plain.pixelsHigh where abs(ink(plain, x, y) - ink(warned, x + shift, y)) > 0.05 {
+                differing += 1
+            }
+        }
+        #expect(differing == 0)
+    }
+
+    @Test func theWarningMarkTakesTheMenuBarsTextColorBesideAColoredMark() throws {
+        let inkEnd = Int((MenuBarBrand.warningInk.width * scale).rounded(.up))
+        for (style, light) in [(MenuBarBrand.Style.color(darkBar: true), true), (.color(darkBar: false), false), (.template, false)] {
+            let rep = try drawn(style, warning: true)
+            var inked = 0
+            for x in 0..<inkEnd {
+                for y in 0..<rep.pixelsHigh {
+                    guard let pixel = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.7 else { continue }
+                    inked += 1
+                    // Light on a dark bar, dark on a light one, and never one of the mark's own colors.
+                    let brightness = (pixel.redComponent + pixel.greenComponent + pixel.blueComponent) / 3 / pixel.alphaComponent
+                    #expect(light ? brightness > 0.9 : brightness < 0.1)
+                }
+            }
+            #expect(inked > 40)
+        }
     }
 
     @Test func theMarkIsInColorOnlyWhileRateCueWatchesMusic() {
