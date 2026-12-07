@@ -6,7 +6,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.5.0.zip` from the [0.5.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.5.0) and double-click it to unzip.
+1. Download `RateCue-0.6.0.zip` from the [0.6.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.6.0) and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
 3. macOS will say it could not verify RateCue. That is expected: this preview is not notarized by Apple. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once. If your account on the Mac is not an administrator, macOS asks for credentials along the way, and you may have to do this step from an administrator account: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
@@ -68,7 +68,7 @@ Quit RateCue from its menu, replace the app in Applications with the new one, an
 
 ### Updating to 0.5.0 from an earlier version
 
-RateCue has a new identifier in 0.5.0, `org.ratecue.RateCue`. macOS treats an app with a new identifier as a new app, so it asks again for what you allowed before. Your settings are copied over the first time 0.5.0 runs. You do three things yourself, once:
+RateCue has had a new identifier since 0.5.0, `org.ratecue.RateCue`. This section is for anyone updating from 0.4.1 or earlier, to 0.5.0 or to a later version. macOS treats an app with a new identifier as a new app, so it asks again for what you allowed before. Your settings are copied over the first time the new version runs. You do three things yourself, once:
 
 1. **Music.** When macOS asks whether RateCue may control Music, click **Allow**. Until you do, no format appears.
 2. **Accessibility**, only if you use **Automatically Read Music Panel**. In the RateCue menu choose **Music Evidence → Accessibility Access…**, then **Request Access**, and turn RateCue on in the list macOS shows. An entry for RateCue that is already turned on in that list is the earlier version's and does not count for this one.
@@ -76,7 +76,7 @@ RateCue has a new identifier in 0.5.0, `org.ratecue.RateCue`. macOS treats an ap
 
 If you saved a model key in **Developer Mode**, macOS may also ask once whether RateCue may use it. Choose **Always Allow**.
 
-The earlier version's copy of your settings and its permission grants stay on the Mac and do nothing. To remove them, run these in Terminal **after 0.5.0 has run once**, since that first run is when your settings are copied. They do not touch the settings 0.5.0 uses:
+The earlier version's copy of your settings and its permission grants stay on the Mac and do nothing. To remove them, run these in Terminal **after the new version has run once**, since that first run is when your settings are copied. They do not touch the settings the new version uses:
 
 ```sh
 defaults delete org.damon.BitStreamManager
@@ -123,7 +123,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.5.0.zip
+shasum -a 256 ~/Downloads/RateCue-0.6.0.zip
 ```
 
 Compare the result with the SHA-256 on the release page.

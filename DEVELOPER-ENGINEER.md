@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.5.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.6.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -124,7 +124,7 @@ The item is an `NSStatusItem` whose button carries an image and a title ([`main.
 
   The light set is not from the icon. The icon's cyan all but vanishes on a light bar, so each color there is a darker one of the same hue. The mark's colors never follow the reading: green and amber belong to the title. The target is gold, not the orange of an estimate, and on a light bar it was moved further from that orange for the same reason.
 - **The title** comes from `FormatDisplay.statusBarTitle`. While a track plays and at least one field is switched on, it is the format, with `—` for a field that is not known. Otherwise it is `MenuBarBrand.idleName`, which is `RateCue`.
-- **A warning** leads the item. Its mark `⚠` is drawn in the same image as RateCue's mark, to its left and 4 points from it, so that the mark and the format stay together. It is the menu bar font's own glyph, centered on the mark's middle line: in the bar's text color beside a colored mark, and part of the template otherwise. Every warning uses it: a failed or refused device write, another rate switcher running while RateCue switches, and [Music's digital volume](#musics-digital-volume) below full scale. The image is then wider by the glyph and the space, 15 points with the font of macOS 27.2. From 0.4.0, which added RateCue's mark, until this change the `⚠` was the first character of the title and so stood between the mark and the format. `menu-status` gives the item as text in `menuTitle`, with the `⚠` first, as it always has (`MenuBarBrand.itemText`).
+- **A warning** leads the item. Its mark `⚠` is drawn in the same image as RateCue's mark, to its left and 4 points from it, so that the mark and the format stay together. It is the menu bar font's own glyph, centered on the mark's middle line: in the bar's text color beside a colored mark, and part of the template otherwise. Every warning uses it: a failed or refused device write, another rate switcher running while RateCue switches, and [Music's digital volume](#musics-digital-volume) below full scale. The image is then wider by the glyph and the space, 15 points with the font of macOS 27.2. From 0.4.0, which added RateCue's mark, until 0.6.0 the `⚠` was the first character of the title and so stood between the mark and the format. `menu-status` gives the item as text in `menuTitle`, with the `⚠` first, as it always has (`MenuBarBrand.itemText`).
 - **Dimming.** `appearsDisabled` is set while **Monitor Apple Music** is off. The item still opens its menu.
 
 | State | Menu bar |
@@ -1538,7 +1538,7 @@ Both were read from LosslessSwitcher 3.0 as installed. The executable name is th
 
 ## Music's digital volume
 
-Music has a volume control of its own: the slider in its window, which its scripting dictionary calls `sound volume`, from 0 to 100. It is separate from the Mac's volume and from any volume control on the device, and it is a digital control: below 100, Music turns the music down by making every sample smaller, before the audio reaches the device. The rate and bit depth still match, and the device is no longer sent the samples Music decoded. RateCue reads the volume and says when it is below full scale. It never changes it. The code is [`MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift). It was added after 0.5.0.
+Music has a volume control of its own: the slider in its window, which its scripting dictionary calls `sound volume`, from 0 to 100. It is separate from the Mac's volume and from any volume control on the device, and it is a digital control: below 100, Music turns the music down by making every sample smaller, before the audio reaches the device. The rate and bit depth still match, and the device is no longer sent the samples Music decoded. RateCue reads the volume and says when it is below full scale. It never changes it. The code is [`MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift). It was added in 0.6.0.
 
 **Why full scale.** A digital volume control multiplies every sample by a number below one. This is what the menu line and its explanation tell the listener, and it is arithmetic, not a measurement made here:
 
