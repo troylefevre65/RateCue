@@ -2,7 +2,7 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-06
 
 ### Added
 
@@ -23,6 +23,12 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - `RATECUE_SIGN_IDENTITY` replaces `DAMON_SIGN_IDENTITY` for `Packaging/build-app.sh`. The earlier variable is still read, with a warning, and is to be removed after one release.
 - For developers: `RateCueApp`, which was almost all of the 3,200 lines of `Sources/RateCue/main.swift`, is now written in ten files. `main.swift` keeps its state, start-up and the refresh loop, and is 1,000 lines. The rest is in nine `RateCueApp+….swift` files, one concern each. The code was moved, not changed.
 - The files of a new qualification kit are named `RateCue-<rate>Hz-<depth>bit`. A kit made by an earlier build still serves `test-fixture` and `test-switch`.
+
+### Fixed
+
+- The MCP server told a client it was version 1.0.0 whatever the app's version, so a client could not tell which RateCue it was talking to. It now reports the app's version, the one `RateCue --version` and `ratecue_get_app_info` give.
+- The MCP preference tool accepted `developerMode`, so a client that had been given the control tools could turn Developer Mode on for itself and then reach the StreamWatch tools. It no longer accepts that name. Developer Mode is turned on from the menu, or with `RateCue config set --developer-mode on`, by the person at the Mac.
+- The two messages `Packaging/build-app.sh` prints about the signing identity ran on into the next line of output. They now end with a line break.
 
 ## [0.4.1] - 2026-12-05
 
@@ -138,6 +144,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.5.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.5.0
 [0.4.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.4.1
 [0.4.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.4.0
 [0.3.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.3.0

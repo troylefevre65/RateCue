@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.4.1 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.5.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
