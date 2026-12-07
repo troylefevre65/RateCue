@@ -152,6 +152,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/FormatDisplay.swift`](Sources/RateCuePlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown, and the name when there is no format to show. |
 | [`Sources/RateCuePlatform/MenuBarBrand.swift`](Sources/RateCuePlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code: the icon's waveform and target ring, its colors for a dark and a light bar, when it has them, and whether the name stands beside it. |
 | [`Sources/RateCuePlatform/TrackKind.swift`](Sources/RateCuePlatform/TrackKind.swift) | What Music's description of a track's file says about its codec, for a track with no decoder report. |
+| [`Sources/RateCuePlatform/FilePlayerReport.swift`](Sources/RateCuePlatform/FilePlayerReport.swift) | What Music's file player logs about an item it plays: the codec and the rate, for a track Music's scripting interface gives no rate for. |
 | [`Sources/RateCuePlatform/AudioHardware.swift`](Sources/RateCuePlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the two write functions. |
 | [`Sources/RateCuePlatform/AudioChangeMonitor.swift`](Sources/RateCuePlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
 | [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The experimental switcher: decision, deadline, write, readback, continuity check and predictive timing. |
@@ -315,12 +316,15 @@ or switching path.
 
 ### The parser
 
-The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 6. The stream is started with this predicate and nothing wider:
+The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 7. The stream is started with this predicate and nothing wider:
 
 ```
 process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
     OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog"
     OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart"
+    OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog"
+    OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio"
+    OR eventMessage CONTAINS "Creating AudioQueue with format"
     OR eventMessage == "play> cmd> skipNext command"
     OR eventMessage == "play> cmd> goBack command"
     OR eventMessage == "play> mpc> cmd> skipNext"
@@ -335,6 +339,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
 | Decoder report | `fpfs_ReportAudioPlaybackThroughFigLog` | The lifecycle tag, and `[SampleRate N] [BitDepth N]`. |
 | Skip command | The whole message `play> cmd> skipNext command`, which Music's window logs, or `play> mpc> cmd> skipNext`, which its player logs | Only its time, and which of the two records it is. It names no item and carries no track metadata. |
 | Step back command | The whole message `play> cmd> goBack command`, from the window, or `play> mpc> cmd> skipPrevious`, from the player when Music goes to the item before | Only its time and which record it is, likewise. |
+| File player report, file player pipeline and audio queue | `itemfig_ReportAudioPlaybackThroughFigLog`, `itemfig_createRenderTriplesForAudio` and `Creating AudioQueue with format` | What Music's file player says about an item it plays. See [A catalog track Music plays as a file](#a-catalog-track-music-plays-as-a-file). They are kept apart from the items of the streaming player. |
 
 - **The lifecycle tag** identifies one play of one queue item in this run of Music. It is not a track identifier, which is why a record has to be tied to a track by time.
 - **Bounds.** A rate outside 8,000–768,000 Hz is rejected. The lossless depths are 16, 20, 24 and 32. A report with any other depth, in practice zero, is a lossy rendition: the rate stands and the depth is unknown. A video item has no audio group, and a lossless group the parser does not recognize is unknown, not lossy.
@@ -441,6 +446,45 @@ The rule is the one for disagreeing cues: **the best information is shown as an 
 **What has been checked, and what has not.** The kinds in the table were read from Music on Dec 5, 2026, and `probe-format` from this build printed `Apple Music AAC audio file` for a catalog track that was playing. The classification, the display and its rank are tested ([`TrackKindTests.swift`](Tests/RateCueTests/TrackKindTests.swift)). A matched file and an MP3 were not in the library to read.
 
 **Seen in the app on Dec 5, 2026**, with the build of `fb8059d`, for a bought file. A track of kind `Purchased AAC audio file` was playing and read `≈44.1 kHz / —`. Music's log had no item for it: the item before it stopped at 11:00:49.6 AM, and the next item, created at 11:00:50.9, began to play at 11:05:20.6. RateCue was started at 11:04:22 with that track playing. At 11:04:54, when its search of the log had ended without a report, it read the kind, logged `Track kind: Purchased AAC audio file; shown as lossy, an estimate from Music's description of the file`, and showed `≈44.1 kHz / lossy`, `trackKind` in `menu-status`. The next track, a catalog stream, was confirmed at `44.1 kHz / 16-bit` at 11:05:35. Not yet seen: an uploaded file with this build, and how soon the kind is read for a track that begins while RateCue is running.
+
+### A catalog track Music plays as a file
+
+Music does not stream every catalog track either. **Observed on Dec 6, 2026**, with 0.5.0 on macOS 27.2.1. A catalog track began at 5:55:03 PM and read `— / —`, **Unknown source format**, for its whole length. Music gave it as class `URL track`, with no sample rate, no bit rate, no kind and no location. So there was no track rate to show, and the kind was not read: it is read only for a track that is shown from its rate. The track before it and the one queued after it were lossless streams and read as usual.
+
+Music played it with its file player, so none of the three records above was logged for it. The file player logs records of its own, at the default level and in public fields:
+
+| Record | Recognized by | What is extracted |
+| --- | --- | --- |
+| Audio queue | `Creating AudioQueue with format` | The label of a render pipeline, written `RP/XX.NN`, the codec's four-character code, and `sampleRate:N`. Music logs one for every item of either player. It names no item. |
+| File player pipeline | `itemfig_createRenderTriplesForAudio` | The lifecycle tag, and the label of the audio render pipeline made for the item. |
+| File player report | `itemfig_ReportAudioPlaybackThroughFigLog` | The lifecycle tag and `[AudioFormat xxxx]`. Unlike the streaming player's report it has no `[SampleRate N] [BitDepth N]`. |
+
+The three, as Music logged them for that track, with pointers shortened:
+
+```
+17:55:02.725  <<<< FAQ >>>> subaq_buildCAAudioQueue: [0x…:0x…] RP/NC.01 Creating AudioQueue with format:'paac', framesPerPacket:1024, sampleRate:44100, releasePlayResourceForFormatChange:0 …
+17:55:02.736  <<<< FigFilePlayer >>>> itemfig_createRenderTriplesForAudio: <0x766c511400|I/IHY.01> created new audio render pipeline 0x… RP/NC.01
+17:55:03.285  <<<< FigFilePlayer >>>> itemfig_ReportAudioPlaybackThroughFigLog: [QE Critical][0x…|P/NC]: <0x766c511400|I/IHY.01>: [AudioFormat paac] [AudioChannels 2] …
+```
+
+So such a track now reads `≈44.1 kHz / lossy`, with the certainty **Music's file player report, unverified** (`filePlayer` in `menu-status`).
+
+- **How the three are joined** (`FilePlayerTracker` in [`FilePlayerReport.swift`](Sources/RateCuePlatform/FilePlayerReport.swift)). The report names the item and the codec. The pipeline record names the same item and a pipeline. The audio queue with that pipeline's label, logged within a second of the pipeline record, gives the rate, and it is taken only if it names the codec the item reported. Music uses a label again over time: the streaming player had an `RP/NC.01` of its own hours earlier. That is why the queue has to be close to the pipeline record. With any of the three missing there is no rate, and nothing is shown.
+- **How it is tied to the track.** By time, as a decoder report is: the report lies within 3 seconds of the estimated start of the track. Once recorded as the track's it stays so through a pause, a seek and a restart. Two reports too close to tell apart that differ in format are withheld.
+- **What a code is taken to mean** (`AudioCodecCode`). `paac`, `qaac`, `aac`, `aach`, `aacp` and `.mp3` are lossy. `alac`, `qlac`, `lpcm` and `flac` are lossless, and the report gives no bit depth, so the depth stays `—`. Any other code shows the rate alone. Only `paac` has been seen in a file player report. `qaac` and `qlac` are the streaming player's codes, and its reports of Dec 6 bear them out: no depth for the 3 `qaac` items, 16 or 24 bits for the 75 `qlac` items. The rest are Core Audio's codes for the same codecs.
+- **When it is used.** Only when Music's scripting interface gives no rate for the track. A file with a rate is shown as before, from its rate and its kind. A qualified local file and a panel snapshot outrank it.
+- **When RateCue starts in the middle of such a track**, or the stream drops the report, the log is read once, 3 seconds into the track, for 30 seconds either side of the estimated start.
+- **Where it shows.** The session log has one line, `File player: paac at 44100 Hz; shown as lossy, an estimate from Music's file player report`. **Copy Diagnostics** has the same as **File player**, and its **Decoder evidence** line reads `None: Music plays this track with its file player, which logs no decoder report.` `menu-status` carries the code as `filePlayerCodec`, and `decoder-status` prints the most recent file player report as `latestFilePlayerReport`.
+
+**MIDI Setup Switcher** does not act on it. `FilePlayerTracker` is kept apart from `DecoderLifecycleTracker`, which is what the switcher reads, and that tracker sets these records aside. The device stays at the format of the track before.
+
+**What has been checked, and what has not.** The three records were captured from Music on Dec 6, 2026 for one track, and are in the tests as logged ([`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift)). `decoder-status` from this build, run against Music's log that evening, printed that track's report as `paac`, lossy, 44,100 Hz. The parser, the join, the tie to a track, the display and its rank are tested.
+
+**Seen in the app on Dec 6, 2026**, with this change built on `286199e`. RateCue was started at 6:25:35 PM with the same track playing again, 358 seconds in. It read `— / —` for five seconds. At 6:25:40, after its one read of the log, it logged `File player: paac at 44100 Hz; shown as lossy, an estimate from Music's file player report` and showed `≈44.1 kHz / lossy`, `filePlayer` in `menu-status`. The next track, a catalog stream, was confirmed at `44.1 kHz / 16-bit` at 6:25:48. The listener then stepped back to the track. It read `≈44.1 kHz / lossy` from 6:27:35, the moment it became current: RateCue still held the report recorded for the track on the play before, and Music's report for the new play was logged at 6:27:37. A seek at 6:32:09 left the display as it was. Music made a new pipeline and a new queue for each of the three plays that day, `RP/NC.01`, `RP/NC.02` and `RP/NC.03`.
+
+Not yet seen: such a track played for the first time while RateCue is running, when only the stream delivers the report; a second such track straight after the first; a file that has a rate, such as an uploaded or bought one, in the file player's report; and any code but `paac`.
+
+**Also in Music's log, and not used.** Music builds an audio queue for every item of its streaming player as well, and Core Audio's Apple Lossless decoder logs a line of its own when it is made: `ACAppleLosslessDecoder.cpp:681 (0x…) Input format: 2 ch, 88200 Hz, alac (0x00000003) from 24-bit source, 4096 frames/packet`. That is a statement of the rate and the bit depth from the decoder itself, apart from the stream's label and the player's report. Neither record names an item, and the streaming player's record of the pipeline it makes for an item, `fpfs_createAudioRenderChain`, logs the pipeline's name as a private field. So these could be tied to an item by time alone. Tried on the records of Dec 6, 2026, taking the latest queue of the same player before an item's first report: the queue's rate differed from the report's for 19 of the 76 streamed items that had one. Music builds a queue well ahead of a track change, and builds one again for the ending item when Music is paused for a device switch. These records are not read for a streamed track.
 
 ### Known behavior: estimates after RateCue starts
 
@@ -1140,7 +1184,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `developer model use <name>` | Point the agent at a saved model and restart it if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model models <name>` | List the models that endpoint offers. |
 | `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
-| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report and the buffered or queued next format. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
+| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report, the buffered or queued next format, and the most recent item Music's file player reported. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
 | `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device: the track's rate and kind as Music gives them, with `kindSaysLossy` when the kind names a codec. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
@@ -1894,6 +1938,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`AlertsOutputTests.swift`](Tests/RateCueTests/AlertsOutputTests.swift) | Keep Alerts Off the Output Device: each case in which alerts are moved or left alone, which built-in output is chosen, the option's default and its `config set` flag, a write refused for a device that is gone, the wording, and the field in `menu-status`. |
 | [`ResourceUseTests.swift`](Tests/RateCueTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/RateCueTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
+| [`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift) | A track Music gives no rate for: the file player's three records as Music logged them, the join that gives the rate, the tie to a track, what each codec code is taken to mean, the estimate and its rank below all other evidence, and the fields in `menu-status` and `ratecue_get_format`. |
 | [`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |
 | [`UpdateCheckTests.swift`](Tests/RateCueTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/RateCueTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/RateCueTests/AppInformationTests.swift) | Saved models and keys; version reporting. |

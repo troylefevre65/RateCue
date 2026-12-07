@@ -459,7 +459,7 @@ The tool returns that, from the snapshot's typed fields and nothing else:
 | Output | Source and constraints |
 | --- | --- |
 | `sourceRateHz`, `sourceBitDepth`, `lossy` | `displayRateHz` (1 to 768,000), `displayBitDepth` (1 to 32), `displayLossy`. A lossy rendition has a rate and no depth. |
-| `certainty`, `confirmed`, `estimate` | `certaintyLevel`, one of `verified`, `decoderConfirmed`, `decoderReported`, `panelSnapshot`, `correlated`, `trackKind`, `estimated`, `unknown`. `confirmed` is the green display, `estimate` the amber one, and `unknown` is neither and has no format. |
+| `certainty`, `confirmed`, `estimate` | `certaintyLevel`, one of `verified`, `decoderConfirmed`, `decoderReported`, `panelSnapshot`, `correlated`, `trackKind`, `filePlayer`, `estimated`, `unknown`. `confirmed` is the green display, `estimate` the amber one, and `unknown` is neither and has no format. |
 | `upcoming` | The next track's format as Music buffered or queued it: stage `prebuffered` or `queued`, rate, depth. Null when there is none. |
 | `deviceRateHz`, `deviceBitDepth`, `decoderFeed` | The preferred device's format, and `off`, `live` or `retrying` for the feed of decoder records. |
 | `displayKeptAwake`, `otherRateSwitchers` | Presentation Mode holding the display awake, and which known rate switchers are running. A name outside the known list is refused. |

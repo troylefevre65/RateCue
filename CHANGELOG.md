@@ -2,6 +2,13 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- A catalog track that reaches your Mac as an AAC file, and not as a stream, now reads `≈44.1 kHz / lossy` in amber where it read `— / —`. Music gives no sample rate for such a track and its streaming player logs nothing, so RateCue had no format for it. Music's file player writes a record of its own when it starts the track, and the audio queue Music builds for the track names the rate. RateCue reads both and shows them as an estimate, **Music's file player report, unverified**. MIDI Setup Switcher does not act on it. The [developer document](DEVELOPER-ENGINEER.md#a-catalog-track-music-plays-as-a-file) has the records, how they are joined, and what has and has not been checked.
+- `filePlayer` as a `certaintyLevel` in `menu-status` and as `certainty` in the MCP tool `ratecue_get_format`. `filePlayerCodec` in `menu-status`: Music's code for the codec, such as `paac`. `latestFilePlayerReport` in `decoder-status`. **Copy Diagnostics** has a **File player** line.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

@@ -24,6 +24,20 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// before. The player's record of it is logged only when Music goes to the item before. It names
         /// no item: `lifecycle` is empty.
         case backRequested
+        /// Music's file player began rendering the item. It names the codec in `codec` and gives no
+        /// rate. Music plays some tracks outside its streaming player, and this is that player's
+        /// counterpart of `reported`.
+        case fileReported
+        /// Music's file player made the audio render pipeline for the item: `pipeline` is its label.
+        case filePipelineCreated
+        /// Music built the audio queue behind a render pipeline, for either player: `pipeline`, `codec`
+        /// and `rate`. It names no item: `lifecycle` is empty.
+        case audioQueueBuilt
+
+        /// True for the records `FilePlayerTracker` follows. The lifecycle tracker sets them aside.
+        public var isFilePlayerRecord: Bool {
+            self == .fileReported || self == .filePipelineCreated || self == .audioQueueBuilt
+        }
     }
 
     public let kind: Kind
@@ -37,9 +51,16 @@ public struct MusicDecoderEvent: Equatable, Sendable {
     /// millisecond. One that reaches Music from elsewhere, such as the iTunes Remote app on iOS, is logged
     /// by the player alone. `TransportCommandWatch` tells the two cases apart.
     public let fromPlayer: Bool
+    /// The four-character code Music gives for the codec, such as `paac`, without padding. Only a
+    /// file player record and an audio queue record carry it.
+    public let codec: String?
+    /// Music's label for an audio render pipeline, such as `RP/NC.01`. Music uses a label again over
+    /// time, so it ties two records together only when they are close in time.
+    public let pipeline: String?
 
     public init(
-        kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil, fromPlayer: Bool = false
+        kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil, fromPlayer: Bool = false,
+        codec: String? = nil, pipeline: String? = nil
     ) {
         self.kind = kind
         self.lifecycle = lifecycle
@@ -47,12 +68,14 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         self.rate = rate
         self.depth = depth
         self.fromPlayer = fromPlayer
+        self.codec = codec
+        self.pipeline = pipeline
     }
 }
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 6
+    public static let version = 7
     /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
     /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
@@ -66,7 +89,7 @@ public enum MusicDecoderEventParser {
     /// restarts the item playing is logged as `play> mpc> cmd> setPosition`, which is not read.
     public static let playerBackCommand = "play> mpc> cmd> skipPrevious"
     /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
 
@@ -88,6 +111,9 @@ public enum MusicDecoderEventParser {
         if message == playerBackCommand {
             return MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: at, fromPlayer: true)
         }
+        if message.contains("itemfig_ReportAudioPlaybackThroughFigLog") { return fileReport(message: message, at: at) }
+        if message.contains("itemfig_createRenderTriplesForAudio") { return filePipeline(message: message, at: at) }
+        if message.contains("Creating AudioQueue with format") { return audioQueue(message: message, at: at) }
         let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
         let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
         let isOrdering = !isStart && message.contains("fpfs_StartTrackPlaying")
@@ -142,6 +168,45 @@ public enum MusicDecoderEventParser {
         return isLossyGroup(chosen)
             ? MusicDecoderEvent(kind: .queuedLossy, lifecycle: lifecycle, at: at)
             : nil
+    }
+
+    /// The file player's record of an item that began to render: the item and `[AudioFormat paac]`.
+    /// Unlike the streaming player's report it gives no rate and no depth.
+    private static func fileReport(message: String, at: Date) -> MusicDecoderEvent? {
+        guard let lifecycle = message.firstMatch(of: #/(<[^<>]*\|I\/[A-Z0-9.]+>)/#).map({ String($0.1) }),
+              let format = message.firstMatch(of: #/\[AudioFormat ([A-Za-z0-9.\- ]{3,4})(?: is +decodable)?\]/#),
+              let codec = codecCode(format.1) else { return nil }
+        return MusicDecoderEvent(kind: .fileReported, lifecycle: lifecycle, at: at, codec: codec)
+    }
+
+    /// The file player's record of the audio render pipeline it made for an item.
+    private static func filePipeline(message: String, at: Date) -> MusicDecoderEvent? {
+        guard let lifecycle = message.firstMatch(of: #/(<[^<>]*\|I\/[A-Z0-9.]+>)/#).map({ String($0.1) }),
+              let pipeline = message.firstMatch(
+                  of: #/created new audio render pipeline 0x[0-9A-Fa-f]+ (RP\/[A-Z0-9]+\.[0-9]+)\b/#
+              ) else { return nil }
+        return MusicDecoderEvent(
+            kind: .filePipelineCreated, lifecycle: lifecycle, at: at, pipeline: String(pipeline.1)
+        )
+    }
+
+    /// Music's record of the audio queue it is about to build for a render pipeline: the pipeline's
+    /// label, the codec and the rate of what the queue is given to play.
+    private static func audioQueue(message: String, at: Date) -> MusicDecoderEvent? {
+        guard let match = message.firstMatch(
+            of: #/\] (RP\/[A-Z0-9]+\.[0-9]+) Creating AudioQueue with format:'([^']{3,4})', framesPerPacket:[0-9]+, sampleRate:([0-9]{4,6})\b/#
+        ), let codec = codecCode(match.2), let rate = Int(match.3), (8_000...768_000).contains(rate) else {
+            return nil
+        }
+        return MusicDecoderEvent(
+            kind: .audioQueueBuilt, lifecycle: "", at: at, rate: rate, codec: codec, pipeline: String(match.1)
+        )
+    }
+
+    /// A four-character code with its padding removed: `aac ` is `aac`.
+    private static func codecCode(_ text: Substring) -> String? {
+        let code = text.trimmingCharacters(in: .whitespaces)
+        return code.isEmpty ? nil : code
     }
 
     private struct Record: Decodable {
@@ -334,7 +399,8 @@ public struct DecoderLifecycleTracker: Sendable {
     /// Returns false when the record was set aside without touching any item.
     @discardableResult
     public mutating func ingest(_ event: MusicDecoderEvent) -> Bool {
-        guard !event.lifecycle.isEmpty else { return false }
+        // The file player's records belong to `FilePlayerTracker`: its items are not followed here.
+        guard !event.lifecycle.isEmpty, !event.kind.isFilePlayerRecord else { return false }
         let index: Int
         if let existing = lifecycles.firstIndex(where: { $0.tag == event.lifecycle }) {
             index = existing
@@ -390,7 +456,8 @@ public struct DecoderLifecycleTracker: Sendable {
                 $0.standIn && abs($0.at.timeIntervalSince(buffering.at)) < Self.pairedRecordWindow
             }
             insert(buffering, at: index)
-        case .orderedRendering, .skipRequested, .backRequested:
+        case .orderedRendering, .skipRequested, .backRequested, .fileReported, .filePipelineCreated,
+             .audioQueueBuilt:
             break
         case .reported:
             guard let rate = event.rate else { break }

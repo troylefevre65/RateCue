@@ -5,7 +5,8 @@ import RateCuePolicy
 
 // What Music says about the track's format outside its scripting interface: the decoder records
 // followed as they are written, the read of Music's log for records that stream did not deliver,
-// and the track's kind for a file that has no decoder record.
+// the track's kind for a file that has no decoder record, and the file player's report for a track
+// Music gives no rate for.
 extension RateCueApp {
     /// Follows Music's decoder records as they are written while monitoring is on.
     func updateDecoderFeed() {
@@ -31,6 +32,8 @@ extension RateCueApp {
 
     func resetDecoderTracking() {
         decoderTracker = DecoderLifecycleTracker()
+        filePlayerTracker = FilePlayerTracker()
+        filePlayerLogged = nil
         appliedDecoderEvidence = nil
         predictiveSwitch = nil
         settlePredictedSwitch("cancelled")
@@ -56,6 +59,8 @@ extension RateCueApp {
         var skip: (at: Date, origin: TransportCommandWatch.Origin)?
         for event in events {
             let taken = decoderTracker.ingest(event)
+            // A file player report is that player's audible boundary: look at Music now.
+            if filePlayerTracker.ingest(event) { look = true }
             if event.kind == .skipRequested || event.kind == .backRequested {
                 look = true
                 // Music logs a command made in its window twice. The second record is the same command:
@@ -71,6 +76,8 @@ extension RateCueApp {
             if let backAt { considerBackSwitch(queued: event, requestedAt: backAt, origin: stepBackOrigin) }
             switch event.kind {
             case .queued, .queuedLossy, .skipRequested, .backRequested: break
+            // The file player's records, which `filePlayerTracker` took above.
+            case .fileReported, .filePipelineCreated, .audioQueueBuilt: break
             // Video items order rendering every few seconds; the tracker sets those records aside.
             case .prebuffered, .prebufferedLossy, .orderedRendering, .reported: look = look || taken
             }
@@ -216,6 +223,7 @@ extension RateCueApp {
                 self.logEvidenceFailures = 0
                 // Records stay useful to the tracker even when playback has moved on since the read began.
                 self.decoderTracker.ingest(events)
+                self.filePlayerTracker.ingest(events)
                 guard self.epoch == selectedEpoch, self.previous?.playback?.trackID == trackID,
                       self.previous?.playback?.state == .playing else {
                     self.trace(.probeCompleted, epoch: selectedEpoch, attempt: attempt, probeOutcome: .discarded)
@@ -297,6 +305,66 @@ extension RateCueApp {
             case .failure:
                 self.trackKindRetryAt = ProcessInfo.processInfo.systemUptime + 10
             }
+        }
+    }
+
+    /// The file player's report for the track now showing, if the tracker holds one. The report is tied
+    /// to the track by its time, as a decoder report is.
+    private func currentFilePlayerEvidence() -> (trackID: String, evidence: FilePlayerTracker.Evidence)? {
+        guard automation, let sample = previous, let playback = sample.playback, playback.state == .playing,
+              let trackID = playback.trackID else { return nil }
+        let observedAt = Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - sample.at))
+        let starts = [estimatedStart(of: playback, trackID: trackID)]
+            + (playback.position.map { [observedAt.addingTimeInterval(-max(0, $0))] } ?? [])
+        guard let evidence = starts.lazy.compactMap({
+            self.filePlayerTracker.evidence(trackID: trackID, estimatedStart: $0)
+        }).first else { return nil }
+        return (trackID, evidence)
+    }
+
+    /// What the display shows from Music's file player: its report for a track Music's scripting
+    /// interface gives no rate for. A track with a rate is shown from that rate, as it was before.
+    var currentFilePlayerCue: FilePlayerCue? {
+        guard previous?.playback?.reportedRate == nil,
+              let (trackID, evidence) = currentFilePlayerEvidence() else { return nil }
+        return FilePlayerCue(trackID: trackID, codec: evidence.codec, rate: evidence.rate)
+    }
+
+    /// Records the file player's report as the current track's, so that it stays the track's across a
+    /// pause, a seek and a restart. When the report is what the display shows, the session log says so
+    /// once. Nothing here reaches MIDI Setup Switcher.
+    func applyFilePlayerEvidence() {
+        guard let (trackID, evidence) = currentFilePlayerEvidence() else { return }
+        if evidence.attributable { filePlayerTracker.attribute(evidence.lifecycle, to: trackID) }
+        guard let cue = currentFilePlayerCue else { return }
+        logEvidenceStatus = "None: Music plays this track with its file player, which logs no decoder report."
+        let line = "File player: \(cue.statusText)"
+        guard filePlayerLogged != "\(trackID)|\(line)" else { return }
+        filePlayerLogged = "\(trackID)|\(line)"
+        appendLog(line)
+    }
+
+    /// Reads the log once around the start of a track Music gives no rate for, when the tracker holds
+    /// no file player report for it: RateCue or the stream started after the report was written, or
+    /// the stream dropped it. A stream has its rate within a pass or two, so this is not sent for one.
+    func scheduleFilePlayerRead() {
+        guard filePlayerReadTask == nil, filePlayerReadEpoch != epoch, automation,
+              let pid = previousMusicPID, let playback = previous?.playback, playback.state == .playing,
+              let trackID = playback.trackID, playback.reportedRate == nil,
+              ProcessInfo.processInfo.systemUptime >= playbackBoundary + 3,
+              currentFilePlayerEvidence() == nil else { return }
+        filePlayerReadEpoch = epoch
+        let estimatedStart = estimatedStart(of: playback, trackID: trackID)
+        filePlayerReadTask = Task { [weak self] in
+            let outcome = await Task.detached {
+                Result { try MusicLogEvidenceReader.collectEvents(around: estimatedStart, radius: 30) }
+            }.value
+            guard let self else { return }
+            self.filePlayerReadTask = nil
+            guard !Task.isCancelled, self.automation, self.previousMusicPID == pid,
+                  case let .success(events) = outcome else { return }
+            self.filePlayerTracker.ingest(events)
+            self.audioRefresh.signal()
         }
     }
 }
