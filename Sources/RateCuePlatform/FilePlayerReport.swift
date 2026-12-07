@@ -37,6 +37,16 @@ public struct FilePlayerCue: Equatable, Sendable {
 
     public var isLossy: Bool? { AudioCodecCode.isLossy(codec) }
 
+    /// Whether the report leaves nothing for a read of Music's Lossless panel to find. Music shows
+    /// that panel for a lossless rendition, so a lossy code rules it out, with or without a rate. A
+    /// lossless code leaves the bit depth to be read, and an unknown code rules nothing out.
+    public var rulesOutLosslessPanel: Bool { isLossy == true }
+
+    /// What the diagnostics give as the automatic panel read's result for such a track.
+    public var panelNotReadText: String {
+        "Not read: Music plays this track as a lossy file (\(codec)), which has no Lossless panel."
+    }
+
     /// The diagnostics line.
     public var statusText: String {
         guard let rate else {
