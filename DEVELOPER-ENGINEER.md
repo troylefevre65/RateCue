@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.6.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.7.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -418,7 +418,7 @@ Music reported the same track three more times that evening, and twice the devic
 | 7:17:10 PM | 32-bit, for a new item after a step back, reported at 7:17:09 PM | 32-bit |
 | 7:17:22 PM | The same | 16-bit, again in the first snapshot to hold the panel's reading |
 
-The menu read `≈44.1 kHz / 32-bit` throughout. At 7:15:45 PM the panel's reading came inside the four seconds in which a panel candidate may write, and the switcher wrote it: a second write two seconds into the track, to the depth the label gives. At 7:07:58 PM the reading had come too late to write. That was a fault. On the display the decoder's report outranks a panel snapshot, and the device now follows the same order: **a panel reading that disagrees with the decoder's report for the track does not move the device**. The session log then has `MIDI Setup Switcher: Music's panel reads 44.1 kHz / 16-bit; the device follows the decoder's report of 44.1 kHz / 32-bit.` The rule is `maySwitch(to:decoderReport:)` in [`MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift), and it is tested.
+The menu read `≈44.1 kHz / 32-bit` throughout. At 7:15:45 PM the panel's reading came inside the four seconds in which a panel candidate may write, and the switcher wrote it: a second write two seconds into the track, to the depth the label gives. At 7:07:58 PM the reading had come too late to write. That was a fault. On the display the decoder's report outranks a panel snapshot, and since 0.7.0 the device follows the same order: **a panel reading that disagrees with the decoder's report for the track does not move the device**. The session log then has `MIDI Setup Switcher: Music's panel reads 44.1 kHz / 16-bit; the device follows the decoder's report of 44.1 kHz / 32-bit.` The rule is `maySwitch(to:decoderReport:)` in [`MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift), and it is tested.
 
 It was seen in the running app the same evening, when the track was started over with the changed build:
 
@@ -590,7 +590,7 @@ By the rules of the next section, the labels the earlier run held on Dec 5 would
 
 ### Stream labels kept between runs
 
-RateCue keeps the labels it has read in `~/Library/Application Support/RateCue/stream-labels.json` and reads them back when it starts. The labels and the rules for them are `DecoderLabels` and `DecoderLifecycleTracker.restore` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift). The file is [`DecoderLabelStore.swift`](Sources/RateCuePlatform/DecoderLabelStore.swift), and the app's side is [`RateCueApp+KeptLabels.swift`](Sources/RateCue/RateCueApp+KeptLabels.swift).
+RateCue keeps the labels it has read in `~/Library/Application Support/RateCue/stream-labels.json` and reads them back when it starts. This was added in 0.7.0. The labels and the rules for them are `DecoderLabels` and `DecoderLifecycleTracker.restore` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift). The file is [`DecoderLabelStore.swift`](Sources/RateCuePlatform/DecoderLabelStore.swift), and the app's side is [`RateCueApp+KeptLabels.swift`](Sources/RateCue/RateCueApp+KeptLabels.swift).
 
 **What the file holds.** For each of up to 48 queue items:
 
