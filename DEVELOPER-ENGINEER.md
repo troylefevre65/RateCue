@@ -1419,6 +1419,115 @@ What differs from LosslessSwitcher:
 
 Not run: macOS versions before 27.2.1, **Monitor Apple Music** off, and RateCue with no device chosen or with the chosen device disconnected. What this section says about the last two comes from the code ([`PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift)): RateCue reads the output devices whether or not it is monitoring Music, and it fills the two fields only from a connected device whose identifier is the chosen one.
 
+### More scripts that read `menu-status`
+
+The README has two more scripts under [Command line](README.md#command-line): one prints what is playing in one line, and one watches for anything that changes the audio. Three more are here. All five only read: none changes a setting or what is playing. They use `jq`, which macOS includes at `/usr/bin/jq`.
+
+Each reads the snapshot as the loop above does. `menu-status` fails while RateCue is not running, and the loops then wait and print nothing.
+
+**A listening log.** One line of CSV for each track, with the format RateCue showed for it:
+
+```sh
+#!/bin/sh
+# A listening log: one CSV line for each track, written once RateCue has confirmed the track's format,
+# or after 15 seconds for a track it can only estimate. RateCue never gives out a title, so this asks
+# Music for it, every five seconds.
+# Usage: log.sh [file]     The file defaults to ~/Music/ratecue-log.csv.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+log=${1:-$HOME/Music/ratecue-log.csv}
+[ -s "$log" ] || echo 'time,rate_hz,bit_depth,lossy,certainty,device_rate_hz,device_bit_depth,artist,album,title' > "$log"
+current=
+logged=
+looks=0
+while sleep 5; do
+    pgrep -xq Music || continue          # asking a Music that is not running would open it
+    track=$(osascript -e 'tell application "Music" to tell current track to return artist & tab & album & tab & name' 2>/dev/null) || continue
+    if [ "$track" != "$current" ]; then current=$track; looks=0; continue; fi
+    [ "$track" = "$logged" ] && continue
+    looks=$((looks + 1))
+    status=$("$ratecue" menu-status 2>/dev/null) || continue
+    confirmed=$(printf '%s' "$status" | jq -r '.certaintyLevel == "decoderConfirmed" or .certaintyLevel == "verified"')
+    [ "$confirmed" = true ] || [ "$looks" -ge 3 ] || continue
+    printf '%s' "$status" | jq -r --arg track "$track" '
+        select(.playbackState == "playing" and .displayRateHz != null) |
+        [(now | strflocaltime("%Y-%m-%d %H:%M:%S")), .displayRateHz, .displayBitDepth, .displayLossy,
+         .certaintyLevel, .deviceRateHz, .deviceBitDepth] + ($track | split("\t")) | @csv' >> "$log" && logged=$track
+done
+```
+
+- The snapshot holds no title, artist or album, and no RateCue command gives one. The script asks Music for them with `osascript`, every five seconds. The first time, macOS asks whether Terminal may control Music.
+- The file then says what you played and when. Look at it before you share it.
+- A track is seen twice, five seconds apart, before its format is read, so that the format is that track's and not the one before it. The line is written as soon as the format is confirmed. For a track RateCue can only estimate, it is written 15 seconds after the track was first seen, with `certainty` saying which estimate it is.
+- `pgrep` is there because asking a Music that is not running opens it.
+- A track that plays twice in a row is logged once.
+- The columns are `time`, `rate_hz`, `bit_depth`, `lossy`, `certainty`, `device_rate_hz`, `device_bit_depth`, `artist`, `album` and `title`. `certainty` is `certaintyLevel` from the snapshot. `bit_depth` is empty for a lossy track.
+
+**How much of what you played was hi-res.** This counts the tracks in that log by resolution:
+
+```sh
+#!/bin/sh
+# How much of what you played was hi-res? Counts the tracks in the listening log by resolution.
+# Usage: summary.sh [file]
+awk -F, 'NR > 1 {
+    kind = $4 == "true" ? "Lossy" : $2 > 48000 ? "Hi-res lossless, above 48 kHz" \
+         : $3 > 16 ? "Lossless, 24-bit" : "Lossless, 16-bit"
+    count[kind]++; total++
+} END {
+    for (kind in count) printf "%5.1f%%  %4d  %s\n", 100 * count[kind] / total, count[kind], kind
+}' "${1:-$HOME/Music/ratecue-log.csv}" | sort -rn
+```
+
+It reads only the first seven columns, which hold no commas, so a comma in a title does not mislead it. On a log of eight tracks it printed:
+
+```
+ 37.5%     3  Lossless, 16-bit
+ 25.0%     2  Lossless, 24-bit
+ 25.0%     2  Hi-res lossless, above 48 kHz
+ 12.5%     1  Lossy
+```
+
+**How early the device switched.** With **Switch Ahead of Track Change (Beta)** on, RateCue writes the next track's format to the device shortly before the track ends, and `predictedSwitch` in the snapshot times the last such write ([MIDI Setup Switcher](#midi-setup-switcher)). This loop prints one line for each write once it is settled:
+
+```sh
+#!/bin/sh
+# For tuning Switch Ahead of Track Change (Beta): one line for each early write, saying how long the
+# device had been in the new format when the next track's audio began.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+last=
+while sleep 2; do
+    line=$("$ratecue" menu-status 2>/dev/null | jq -r '
+        def format(rate; depth): "\(rate / 1000) kHz / \(if depth then "\(depth)-bit" else "—" end)";
+        .predictedSwitch | select(. != null and .outcome != "writing" and .outcome != "awaitingDecoderReport") |
+        (.decidedAt | fromdateiso8601 | strflocaltime("%H:%M:%S"))
+        + "  lead \(.leadMilliseconds) ms  "
+        + format(.deviceRateHzBefore; .deviceBitDepthBefore) + " to " + format(.predictedRateHz; .predictedBitDepth)
+        + "  \(.outcome)"
+        + (if .readbackMilliseconds != null and .decoderReportMilliseconds != null then
+               (.decoderReportMilliseconds - .readbackMilliseconds) as $margin |
+               "  device ready \($margin | fabs) ms \(if $margin >= 0 then "before" else "after" end) the track began"
+           else "" end)')
+    [ -n "$line" ] && [ "$line" != "$last" ] || continue
+    last=$line
+    echo "$line"
+done
+```
+
+A line reads `18:59:51  lead 150 ms  44.1 kHz / 16-bit to 44.1 kHz / 24-bit  confirmed  device ready 493 ms before the track began`. The last figure is `decoderReportMilliseconds` less `readbackMilliseconds`: the time from the first read of the device that showed the new format to the next track's first decoder report. `before` means the device was in the new format when the track's audio began. The line has no such figure when either time is missing, as for a write that did not complete. `outcome` is one of `confirmed`, `differentFormat`, `notCompleted`, `superseded`, `trackChangeDidNotHappen` and `cancelled`.
+
+**What has been run.** All five were run on Dec 8, 2026, on one Mac with macOS 27.2.1, against a development build of RateCue. Music was playing. Where the table says made-up snapshots, a stand-in for the command printed them.
+
+| Script | Against the running app | From made-up snapshots |
+| --- | --- | --- |
+| One line | Printed `44.1 kHz / 24-bit, confirmed  \|  device 44.1 kHz / 24-bit  \|  next 44.1 kHz / 16-bit`. With `RATECUE_DIAGNOSTICS_DIR` naming an empty folder it printed `RateCue is not running` and returned 1. | `No format to show`, a lossy track, an estimate with no depth, and a device with no depth. |
+| Watch | Printed nothing in 10 seconds, with nothing wrong. | Each of the five messages, then `all clear`. A device at another rate for one look was not reported, and an estimate was not compared with the device. |
+| Listening log | 22 seconds: one line, for the track playing, confirmed at 16-bit. Then nearly six minutes from 7:07:17 PM, across a track change at 7:07:23 PM to the 32-bit item under [When the cross-check fails](#the-cross-check): its line was written at 7:07:43 PM with `decoderReported`, 44100 and 32. | A title holding a comma and a quotation mark was quoted as CSV requires. |
+| Count | The one-line log of the first run. | The log of eight tracks shown above. |
+| How early | The writes of 6:59:51 PM and 7:03:30 PM, each already settled when the loop began. The second read `device ready 480 ms before the track began`. | A device ready after the track began, a write that did not complete, a write still awaiting its report, which prints nothing, and a snapshot with no write. |
+
+`jq` converts the times. Its conversion was compared with `date` for four dates in three time zones, among them the days the clocks change, and agreed on all twelve.
+
+Not run: a write that settled while the last loop was running, a track logged as soon as it was confirmed after a track change, a lossy track in the log, Music not running, and macOS versions before 27.2.1.
+
 ### How the channels work
 
 Two local mechanisms connect the running menu app to everything else.

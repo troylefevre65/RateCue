@@ -118,6 +118,61 @@ ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
 
 The [command reference](DEVELOPER-ENGINEER.md#command-line) lists every command and says which ones change anything. If you ran a script with LosslessSwitcher's **Select Script…**, [Run a script when the device format changes](DEVELOPER-ENGINEER.md#run-a-script-when-the-device-format-changes) shows how to run the same script from `menu-status`. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
+Two short scripts show what `menu-status` is for. Both only read: neither changes a setting or what is playing. They use `jq`, which macOS includes.
+
+**What is playing, in one line.** Save it as a script, or bind it to a key or a status line:
+
+```sh
+#!/bin/sh
+# What is playing, in one line: the track's format, how sure RateCue is, the device, and what is next.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+status=$("$ratecue" menu-status 2>/dev/null) || { echo "RateCue is not running"; exit 1; }
+printf '%s' "$status" | jq -r '
+    def format(rate; depth): "\(rate / 1000) kHz / \(if depth then "\(depth)-bit" else "—" end)";
+    if .displayRateHz == null then "No format to show"
+    else
+        (if .displayLossy then "\(.displayRateHz / 1000) kHz / lossy" else format(.displayRateHz; .displayBitDepth) end)
+        + (if .certaintyLevel == "decoderConfirmed" or .certaintyLevel == "verified" then ", confirmed" else ", an estimate" end)
+        + (if .deviceRateHz then "  |  device " + format(.deviceRateHz; .deviceBitDepth) else "" end)
+        + (if .upcoming then "  |  next " + format(.upcoming.rateHz; .upcoming.bitDepth) else "" end)
+    end'
+```
+
+It prints a line such as `44.1 kHz / 24-bit, confirmed  |  device 44.1 kHz / 24-bit  |  next 44.1 kHz / 16-bit`.
+
+**Watch for anything that changes the audio.** Leave this running in a Terminal window. It says when Music's volume is below full, when another rate switcher is running, when macOS plays alerts through your output device, and when the device is not at the rate of a confirmed track or is at a lower bit depth. It says `all clear` when that has passed:
+
+```sh
+#!/bin/sh
+# Says when something stands between the track and the DAC, and when it has gone. It looks every two
+# seconds and speaks only when what it finds has held for two looks, so a track change does not set it off.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+previous=
+reported=
+while sleep 2; do
+    found=$("$ratecue" menu-status 2>/dev/null | jq -r '
+        select(.playbackState == "playing") |
+        (.certaintyLevel == "decoderConfirmed" or .certaintyLevel == "verified") as $confirmed |
+        [ (select(.musicVolume != null and .musicVolume < 100)
+              | "Music volume is at \(.musicVolume)%, so Music is scaling every sample"),
+          (.otherRateSwitchers // [] | select(length > 0)
+              | "\(join(" and ")) is running and can change the device too"),
+          (select(.alertsOnOutputDevice == true)
+              | "macOS plays alerts through the output device"),
+          (select($confirmed and .deviceRateHz != null and .deviceRateHz != .displayRateHz)
+              | "the device is at \(.deviceRateHz / 1000) kHz for a \(.displayRateHz / 1000) kHz track"),
+          (select($confirmed and .deviceBitDepth != null and .displayBitDepth != null and .deviceBitDepth < .displayBitDepth)
+              | "the device is at \(.deviceBitDepth)-bit for a \(.displayBitDepth)-bit track")
+        ] | join("; ")')
+    if [ "$found" != "$previous" ]; then previous=$found; continue; fi
+    [ "$found" = "$reported" ] && continue
+    reported=$found
+    echo "$(date '+%H:%M:%S')  ${found:-all clear}"
+done
+```
+
+[More scripts that read `menu-status`](DEVELOPER-ENGINEER.md#more-scripts-that-read-menu-status) has three more: a listening log, a count of how much of what you played was hi-res, and a record of how early the device switched. It also says what has been run of all five.
+
 ## Build and run
 
 Most people should [get the preview](#get-the-preview). To build RateCue yourself you need macOS 15 or later, Xcode 16 or later with its command-line tools selected, and Swift 6 or later.
