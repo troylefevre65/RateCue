@@ -6,7 +6,7 @@ CLI coverage, and a local model host are implemented, but live qualification
 is not claimed. The existing
 [product specification](./SPECIFICATION.md) remains authoritative for RateCue.
 
-## Implemented first-track observation pilot (experimental)
+## Implemented first-track observation pilot (beta)
 
 The branch now implements a **narrower offline diagnostic prerequisite**, not
 MCP, an agent, a new collector, or an accuracy/latency qualification.
@@ -62,7 +62,7 @@ queries, tasks, waits, model calls, or disk writes, and never feeds the existing
 engine, display decisions, or audio policy. Instrumentation CPU/memory and
 contention are still **unmeasured**, not guaranteed zero.
 
-**Advanced Diagnostics → Copy First-Track Trace (Experimental)** is an explicit
+**Advanced Diagnostics → Copy First-Track Trace (Beta)** is an explicit
 clipboard export; collection alone persists nothing. **Delete First-Track
 Trace / Stop Capture** immediately drops the buffer and stops capture;
 **Restart First-Track Capture** drops it and waits for the next used playing

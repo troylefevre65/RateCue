@@ -37,7 +37,7 @@ extension RateCueApp {
             Music buffers the next track early. Up Next shows the format it has chosen (buffered) or the best one on offer (queued) before the track starts.
 
             Matching your DAC
-            MIDI Setup Switcher (Experimental) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track, or as soon as Music is told to skip to the next one or go back to the one before, and Pause Music While the Device Switches holds Music still for the change made before a track ends.
+            MIDI Setup Switcher (Beta) sets the selected device's sample rate, and with Match Bit Depth its bit depth, when a track's confirmed format differs. Switch Ahead of Track Change makes that change just before the predicted end of the current track, or as soon as Music is told to skip to the next one or go back to the one before, and Pause Music While the Device Switches holds Music still for the change made before a track ends.
 
             Alerts and sound effects
             Keep Alerts Off the Output Device is on by default. When macOS plays its alerts and sound effects through the device you chose under Select Output Device, RateCue sends them to this Mac's built-in output, and leaves them there. Turn the option off to hear alerts through that device.

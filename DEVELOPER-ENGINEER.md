@@ -158,7 +158,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/FilePlayerReport.swift`](Sources/RateCuePlatform/FilePlayerReport.swift) | What Music's file player logs about an item it plays: the codec and the rate, for a track Music's scripting interface gives no rate for. |
 | [`Sources/RateCuePlatform/AudioHardware.swift`](Sources/RateCuePlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the two write functions. |
 | [`Sources/RateCuePlatform/AudioChangeMonitor.swift`](Sources/RateCuePlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
-| [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The experimental switcher: decision, deadline, write, readback, continuity check and predictive timing. |
+| [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The beta switcher: decision, deadline, write, readback, continuity check and predictive timing. |
 | [`Sources/RateCuePlatform/PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift), [`RateConfirmation.swift`](Sources/RateCuePlatform/RateConfirmation.swift) | One combined observation of playback, route and devices; readback polling after a write. |
 | [`Sources/RateCuePlatform/SwitchTrial.swift`](Sources/RateCuePlatform/SwitchTrial.swift), [`QualificationFixtures.swift`](Sources/RateCuePlatform/QualificationFixtures.swift), [`PCMComparison.swift`](Sources/RateCuePlatform/PCMComparison.swift) | Hardware trials, synthetic fixtures, and offline sample comparison. |
 | [`Sources/RateCuePlatform/HardwareVerification.swift`](Sources/RateCuePlatform/HardwareVerification.swift) | Optional camera and microphone sensors for a calibrated DAC profile. No profile is packaged. |
@@ -313,7 +313,7 @@ lookup of the Music process can come back empty for one pass while Music is
 playing; RateCue treated that as Music quitting, discarded the playback
 context, and often could not rebuild it (143 of 399 tracks showed that
 interruption). It now keeps following a process the kernel still reports as
-Music. And the experimental panel reader, once depth was lost, operated
+Music. And the beta panel reader, once depth was lost, operated
 Music's Lossless panel about every 4.5 seconds for the rest of the track; it
 now backs off. The experimental LLM and MCP helper are not on the detection
 or switching path.
@@ -365,7 +365,7 @@ The probe timing is `MusicLogProbeTiming` in [`MusicLogEvidence.swift`](Sources/
 
 For a manual estimate, open Music's Lossless panel on the current track and choose **Music Evidence → Read Open Music Lossless Panel…**. Alternatively, choose **Music Evidence → Read Fresh Music Lossless Panel…**, then manually open the badge when RateCue prompts you. The timed fresh-panel workflow has timed out in a live trial. Both manual checks only read the interface. An open panel can retain the previous track's format, and even a newly opened panel is not proven to describe the delivered rendition.
 
-For experimental automatic estimates, enable **Music Evidence → Automatically Read Music Panel (Experimental)**. Leave Music's Now Playing view available. After a two-second grace period following playback, route, or reported-rate changes, which is not waited when Music gives no sample rate for the track, RateCue opens and reads a closed Lossless panel, or closes and reopens an existing panel to establish freshness, including while Music is active. Decoder lookup continues independently; a later attributable decoder result supersedes the panel estimate. No read is sent for [a catalog track Music plays as a lossy file](#a-catalog-track-music-plays-as-a-file), which has no Lossless panel. RateCue restores the open state when a panel was already open. While depth remains unknown, it tries again after 2 seconds, then 4, 8 and so on up to a minute; when the panel could be read and shows no bit depth, it waits two minutes, because that will not change within the track. Existing snapshots remain visible until those changes invalidate them. Turning off monitoring or automatic panel reading cancels an in-flight automatic read, which can leave the panel closed or open during an interrupted interaction. Failed checks appear under **Advanced Diagnostics**.
+For beta automatic estimates, enable **Music Evidence → Automatically Read Music Panel (Beta)**. Leave Music's Now Playing view available. After a two-second grace period following playback, route, or reported-rate changes, which is not waited when Music gives no sample rate for the track, RateCue opens and reads a closed Lossless panel, or closes and reopens an existing panel to establish freshness, including while Music is active. Decoder lookup continues independently; a later attributable decoder result supersedes the panel estimate. No read is sent for [a catalog track Music plays as a lossy file](#a-catalog-track-music-plays-as-a-file), which has no Lossless panel. RateCue restores the open state when a panel was already open. While depth remains unknown, it tries again after 2 seconds, then 4, 8 and so on up to a minute; when the panel could be read and shows no bit depth, it waits two minutes, because that will not change within the track. Existing snapshots remain visible until those changes invalidate them. Turning off monitoring or automatic panel reading cancels an in-flight automatic read, which can leave the panel closed or open during an interrupted interaction. Failed checks appear under **Advanced Diagnostics**.
 
 Panel reading requires Accessibility access and a recognizable Music Now Playing layout and ALAC format text. It may fail with other layouts or localizations. If depth is omitted, ambiguous, or conflicts with Music's track rate, RateCue leaves it unknown. Panel estimates stay amber and never authorize a write on the Auto Switch path. The separate [MIDI Setup Switcher](#midi-setup-switcher), when it is on, does accept a fresh panel reading that agrees with Music's track rate. Live automatic snapshots have been displayed, but same-rate 16/24-bit attribution has not been independently qualified.
 
@@ -575,7 +575,7 @@ A format write also requires that the device has exactly one output stream, the 
 
 ### MIDI Setup Switcher
 
-The experimental **MIDI Setup Switcher** is separate from the existing
+The beta **MIDI Setup Switcher** is separate from the existing
 qualified-local-file Auto Switch engine. When enabled, it accepts a current
 RateCue decoder report or a fresh matching Music-panel reading for an
 unqualified catalog track and may change the selected Core Audio device's
@@ -1172,11 +1172,11 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | Command | Purpose and effects |
 | --- | --- |
 | `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON, and marks the Mac's built-in output (`builtIn`) and the device macOS plays alerts and sound effects through (`playsAlerts`). Neither changes audio settings. |
-| `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The experimental panel option is set in the menu. |
-| `config set --midi-setup-switcher on\|off` | Enable the separate experimental Core Audio format switcher for current RateCue decoder/panel candidates. |
+| `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The beta panel option is set in the menu. |
+| `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
-| `config set --midi-switch-ahead off\|<0...1000>` | Experimental: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
-| `config set --midi-switch-pause on\|off` | Experimental: pause Music while that early write takes effect, and start it again afterwards (default off). |
+| `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
+| `config set --midi-switch-pause on\|off` | Beta: pause Music while that early write takes effect, and start it again afterwards (default off). |
 | `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
 | `config set --presentation-mode on\|off` | Keep the display awake, and the screen saver away, while Music is playing (default off). It needs `--monitor-music on`. |
 | `config set --keep-alerts-off-output on\|off` | When macOS plays alerts and sound effects through the device chosen with `--device`, send them to the Mac's built-in output (default on). See [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device). |
@@ -1304,7 +1304,7 @@ The answer is one file, `app-response-<uuid>.json`, in the same directory. It is
 
 Neither mechanism authenticates the other side beyond the user account: any process running as you can read the snapshot and post a request.
 
-### Experimental first-track diagnostic pilot
+### Beta first-track diagnostic pilot
 
 For a deliberately opted-in capture, launch a built menu executable **without
 arguments** with `RATECUE_FIRST_TRACK_TRACE=1` in its environment. This does not
@@ -1333,7 +1333,7 @@ steps separately; the first track after a restart stays buffered until the
 next restart, so it can be exported later.
 
 The same actions are in the menu: **Advanced Diagnostics → Copy First-Track
-Trace (Experimental)** copies JSON to the clipboard, **Restart First-Track
+Trace (Beta)** copies JSON to the clipboard, **Restart First-Track
 Capture** drops the buffer and waits for the next playback start, and
 **Delete First-Track Trace / Stop Capture** drops the buffer; app exit also
 deletes it. Remove the launch flag to disable future capture. Clipboard history
@@ -1354,7 +1354,7 @@ are not actual listening-session-first-track cases. A trace that ends before
 the deadline remains inconclusive. Late outcomes are retrospective.
 This pilot is a diagnostic prerequisite, **not an agent evaluation**;
 live resource overhead and diagnostic usefulness are unmeasured.
-See the [trace contract](MCP-SPECIFICATION.md#implemented-first-track-observation-pilot-experimental)
+See the [trace contract](MCP-SPECIFICATION.md#implemented-first-track-observation-pilot-beta)
 and [remaining pilot gates](MCP-PLAN.md#implemented-prerequisite-and-next-gates).
 
 ### Qualification kit and PCM comparison

@@ -36,13 +36,13 @@ The [installation guide](INSTALL.md) covers the permissions macOS asks for, upda
 
 - **The format in plain words.** `96 kHz / 24-bit` in the menu bar: green when Music's own decoder confirms it, amber with `≈` when it is an estimate.
 - **What comes next.** Music buffers the next track early; RateCue shows the format it chose before the track starts.
-- **A DAC that follows the music.** The experimental MIDI Setup Switcher sets the device's sample rate and bit depth when the track's format changes, optionally just ahead of the track change.
+- **A DAC that follows the music.** The MIDI Setup Switcher, in beta, sets the device's sample rate and bit depth when the track's format changes, optionally just ahead of the track change.
 - **Evidence you can inspect.** Every reading names its source. Track format, device setting, output route and bit-perfect status are never mixed up.
 - **Scriptable.** The same executable is a CLI with JSON output, built for repeatable checks.
 
 RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch. [How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher and nine other projects.
 
-**Status: development preview (0.6.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. The 0.4.1 download was also opened on a second Mac, a MacBook Air, and no measurements come from it. Switching for streamed tracks is experimental and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
+**Status: development preview (0.6.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. The 0.4.1 download was also opened on a second Mac, a MacBook Air, and no measurements come from it. Switching for streamed tracks is in beta and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
 
 ## What the display means
 
@@ -79,9 +79,9 @@ RateCue is not in the audio path. It installs no driver, creates no virtual devi
 
 ## Let your DAC follow the music
 
-Optional, experimental, and off until you turn it on. Choose your DAC under **Select Output Device**, then enable **MIDI Setup Switcher**. When a track's format differs from the device's setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup, and reads the device back to confirm it. With **Match Bit Depth** on (the default) it sets the bit depth along with the sample rate.
+Optional, in beta, and off until you turn it on. Choose your DAC under **Select Output Device**, then enable **MIDI Setup Switcher**. When a track's format differs from the device's setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup, and reads the device back to confirm it. With **Match Bit Depth** on (the default) it sets the bit depth along with the sample rate.
 
-RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be playing to and that no other app is playing to, and only within a short deadline of learning the format. Evidence that arrives late changes nothing. **Switch Ahead of Track Change**, off by default, sets the next track's format just before the current track ends, and as soon as Music is told to skip to the next track or go back to the one before. **Pause Music While the Device Switches**, also off by default, pauses Music for the write made before a track ends and starts it again when the device reports the new format, so nothing is skipped; the cost is a short silence. A write made on a skip or on going back does not pause Music. From 0.4.1 on that also covers a command that reaches Music from outside its window, such as one made in the iTunes Remote app on iOS; 0.4.0 covered a command made in Music's window only. Both options are experimental and have been timed on one interface, a Schiit Eitr 2: Switch Ahead at natural track changes, on skips and on going back, and the pause at natural track changes.
+RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be playing to and that no other app is playing to, and only within a short deadline of learning the format. Evidence that arrives late changes nothing. **Switch Ahead of Track Change**, off by default, sets the next track's format just before the current track ends, and as soon as Music is told to skip to the next track or go back to the one before. **Pause Music While the Device Switches**, also off by default, pauses Music for the write made before a track ends and starts it again when the device reports the new format, so nothing is skipped; the cost is a short silence. A write made on a skip or on going back does not pause Music. From 0.4.1 on that also covers a command that reaches Music from outside its window, such as one made in the iTunes Remote app on iOS; 0.4.0 covered a command made in Music's window only. Both options are in beta and have been timed on one interface, a Schiit Eitr 2: Switch Ahead at natural track changes, on skips and on going back, and the pause at natural track changes.
 
 [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher) has the rules, the deadlines and what has been observed on a DAC.
 
@@ -100,7 +100,7 @@ Each change is written to **Advanced Diagnostics → Logs…**. [Keep Alerts Off
 
 ## Music panel estimates
 
-RateCue can also read the format Music shows in its own Lossless panel. **Music Evidence → Read Open Music Lossless Panel…** reads a panel you have opened. **Music Evidence → Automatically Read Music Panel (Experimental)** opens the panel and reads it for you. Both need Accessibility access, which **Music Evidence → Accessibility Access…** checks or requests, and a panel reading always stays amber.
+RateCue can also read the format Music shows in its own Lossless panel. **Music Evidence → Read Open Music Lossless Panel…** reads a panel you have opened. **Music Evidence → Automatically Read Music Panel (Beta)** opens the panel and reads it for you. Both need Accessibility access, which **Music Evidence → Accessibility Access…** checks or requests, and a panel reading always stays amber.
 
 [Music panel estimates](DEVELOPER-ENGINEER.md#music-panel-estimates) describes the timing, the limits and what can go wrong.
 

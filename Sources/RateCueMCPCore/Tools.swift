@@ -344,7 +344,7 @@ public enum MCPToolset {
             },
             MCPTool(
                 name: "ratecue_set_switch_ahead",
-                description: "Set Switch Ahead of Track Change: how many milliseconds before the predicted end of a track the MIDI Setup Switcher writes the next track's format, or null to turn it off. Experimental; an early write cuts into the end of the current track.",
+                description: "Set Switch Ahead of Track Change: how many milliseconds before the predicted end of a track the MIDI Setup Switcher writes the next track's format, or null to turn it off. Beta; an early write cuts into the end of the current track.",
                 inputSchema: [
                     "type": "object", "additionalProperties": false, "required": ["leadMilliseconds"],
                     "properties": ["leadMilliseconds": ["type": ["integer", "null"], "minimum": 0, "maximum": 1_000]]
