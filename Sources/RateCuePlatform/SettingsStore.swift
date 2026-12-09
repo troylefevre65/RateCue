@@ -35,6 +35,14 @@ public struct RateCueSettings: Encodable, Equatable, Sendable {
 
     public init() {}
 
+    /// True when RateCue is set to change the device's format itself, which is when it warns of what
+    /// can spoil a matched format. MIDI Setup Switcher counts whenever it is on. Auto Switch counts only
+    /// where the build offers it, by listing a qualified output: with none listed the menu has no such
+    /// option and the engine never writes, so a setting left on by an earlier build is not switching.
+    public func switchesDevice(autoSwitchOffered: Bool) -> Bool {
+        midiSetupSwitcher || (autoSwitch && autoSwitchOffered)
+    }
+
     public func invalidatesAutomaticPanelRead(comparedTo previous: RateCueSettings) -> Bool {
         monitorMusic != previous.monitorMusic || autoReadMusicPanel != previous.autoReadMusicPanel
     }

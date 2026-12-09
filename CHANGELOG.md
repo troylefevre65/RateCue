@@ -2,6 +2,17 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Changed
+
+- The warnings about Music's digital volume and about LosslessSwitcher are now shown only while RateCue is set to change the device: with **MIDI Setup Switcher** on, or **Auto Switch Sample Rate** in a build that offers it. Otherwise RateCue only shows the track's format, and neither is a fault in that: the format is still the track's whatever Music's volume, and another switcher has nothing of RateCue's to undo. In 0.6.0 a volume below full scale put the `⚠` in the menu bar and a line in the menu whatever RateCue was set to do. Since 0.4.0 the **⚠ LosslessSwitcher Is Running…** line was in the menu whenever LosslessSwitcher ran; its mark in the menu bar already depended on RateCue's switching. Turn switching on and a warning that applies is shown, and the prompt for **MIDI Setup Switcher** still names LosslessSwitcher when it is running.
+- For scripts: `menuTitle` in `menu-status` no longer begins with `⚠` for a reduced volume while RateCue's switching is off. `musicVolume` and `otherRateSwitchers` are reported as before in `menu-status`, in the MCP tool `ratecue_get_format` and in **Copy Diagnostics**, and the session log still has its lines for both.
+
+### Fixed
+
+- The `⚠` standing in the menu bar while LosslessSwitcher ran, with **MIDI Setup Switcher** off. Auto Switch counted as RateCue's switching whenever its setting was on. This preview does not offer Auto Switch: no output is qualified for it, the menu has no item for it and it never changes the device. A Mac on which an earlier build had left the setting on therefore showed the warning with nothing in the menu to turn off. Auto Switch now counts only in a build that offers it. Since 0.4.0.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

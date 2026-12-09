@@ -293,7 +293,7 @@ not an access control.
 | The format on display, its certainty, the next track's format, the device's format | `menu-status` | `ratecue_get_format` |
 | Current diagnostics and correlation detail | `menu-status`, `app diagnostics` | `ratecue_get_diagnostics` |
 | Other rate switchers running; processor and memory use | `otherRateSwitchers` and `resourceUse` in `menu-status` | `ratecue_get_format` (known names; totals) |
-| Music's digital volume, and the warning while it is below full scale | `musicVolume` in `menu-status` and in `status` | `ratecue_get_format` reports `musicVolume`. Read only: nothing sets Music's volume. |
+| Music's digital volume, and the warning while it is below full scale and RateCue switches | `musicVolume` in `menu-status` and in `status` | `ratecue_get_format` reports `musicVolume`. Read only: nothing sets Music's volume. |
 | Fresh Music and device observation | `status`, `devices` | CLI only: device identifiers |
 | Music's decoder lifecycles | `decoder-status` | CLI only: it probes the log |
 | Qualification snapshot | `app qualification-snapshot` | `ratecue_get_qualification_snapshot` (typed subset) |

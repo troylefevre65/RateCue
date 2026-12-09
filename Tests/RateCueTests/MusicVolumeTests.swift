@@ -29,15 +29,18 @@ struct MusicVolumeTests {
     @Test func theWarningIsShownOnlyBelowFull() throws {
         for volume in [nil, 100, 101, -5] as [Int?] {
             #expect(!MusicVolume.isReduced(volume))
-            #expect(MusicVolume.menuTitle(for: volume) == nil)
-            #expect(MusicVolume.warning(for: volume) == nil)
+            #expect(!MusicVolume.warns(volume, rateCueSwitches: true))
+            #expect(MusicVolume.menuTitle(for: volume, rateCueSwitches: true) == nil)
+            #expect(MusicVolume.warning(for: volume, rateCueSwitches: true) == nil)
         }
         #expect(MusicVolume.isReduced(99))
         #expect(MusicVolume.isReduced(0))
-        #expect(MusicVolume.menuTitle(for: 70) == "⚠ Music's Digital Volume Is at 70%…")
-        #expect(MusicVolume.menuTitle(for: 0) == "⚠ Music's Digital Volume Is at 0%…")
+        #expect(MusicVolume.warns(99, rateCueSwitches: true))
+        #expect(MusicVolume.warns(0, rateCueSwitches: true))
+        #expect(MusicVolume.menuTitle(for: 70, rateCueSwitches: true) == "⚠ Music's Digital Volume Is at 70%…")
+        #expect(MusicVolume.menuTitle(for: 0, rateCueSwitches: true) == "⚠ Music's Digital Volume Is at 0%…")
 
-        let warning = try #require(MusicVolume.warning(for: 70))
+        let warning = try #require(MusicVolume.warning(for: 70, rateCueSwitches: true))
         #expect(warning.title == "Music's digital volume is at 70%")
         // It says what a digital control does to the samples, and why full scale matters to the sound.
         #expect(warning.detail.contains("It is a digital control: Music turns the audio down by making every sample smaller, before the audio reaches your output device."))
@@ -49,6 +52,21 @@ struct MusicVolumeTests {
         #expect(warning.detail.contains("RateCue does not change Music's volume."))
         // Full scale is not said to make playback bit-perfect: other things in Music can change the audio.
         #expect(!warning.detail.lowercased().contains("bit-perfect"))
+    }
+
+    /// While RateCue only shows the format, a reduced volume is no warning: no mark, no line in the menu
+    /// and nothing for the line to explain. The value is still read, logged and reported.
+    @Test func theWarningIsShownOnlyWhileRateCueSwitches() {
+        for volume in [0, 58, 70, 99] {
+            #expect(MusicVolume.isReduced(volume))
+            #expect(!MusicVolume.warns(volume, rateCueSwitches: false))
+            #expect(MusicVolume.menuTitle(for: volume, rateCueSwitches: false) == nil)
+            #expect(MusicVolume.warning(for: volume, rateCueSwitches: false) == nil)
+        }
+        #expect(!MusicVolume.warns(100, rateCueSwitches: false))
+        #expect(!MusicVolume.warns(nil, rateCueSwitches: false))
+        #expect(MusicVolume.logLine(from: 100, to: 70) != nil)
+        #expect(MusicVolume.diagnosticsText(70) == "70%, below full scale")
     }
 
     @Test func restingOnTheMenuLineSaysWhyFullScaleMatters() {

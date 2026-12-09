@@ -28,10 +28,11 @@ extension RateCueApp {
             append("Up Next: \(upcomingText(upcoming))")
         }
         append("Status: \(status(sample: sample))")
-        if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers) {
+        // Both lines are warnings for a listener who has RateCue set the device, and show only then.
+        if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showOtherSwitcherWarning))
         }
-        if let title = MusicVolume.menuTitle(for: musicVolume) {
+        if let title = MusicVolume.menuTitle(for: musicVolume, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showMusicVolumeWarning)).toolTip = MusicVolume.toolTip
         }
         append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))

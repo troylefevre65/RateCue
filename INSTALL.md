@@ -21,7 +21,7 @@ Play something. The menu bar shows the format, for example `44.1 kHz / 24-bit`. 
 
 From then on, when a track's sample rate or bit depth differs from the DAC's current setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup. Turn the switcher off to stop. Nothing is changed while it is off.
 
-**If you use LosslessSwitcher, quit it first.** It changes the device's sample rate too, and with both switching, each can undo the other's change. RateCue shows **⚠ LosslessSwitcher Is Running…** in its menu while it is open, and does not quit it for you.
+**If you use LosslessSwitcher, quit it first.** It changes the device's sample rate too, and with both switching, each can undo the other's change. While the switcher is on and LosslessSwitcher is open, RateCue shows **⚠ LosslessSwitcher Is Running…** in its menu. It does not quit it for you.
 
 To have RateCue start with your Mac, turn on **Launch at Login** in its menu.
 

@@ -43,7 +43,7 @@ extension RateCueApp {
             Keep Alerts Off the Output Device is on by default. When macOS plays its alerts and sound effects through the device you chose under Select Output Device, RateCue sends them to this Mac's built-in output, and leaves them there. Turn the option off to hear alerts through that device.
 
             Other switchers
-            If LosslessSwitcher is running, the menu says so. It changes the device's sample rate too, and with RateCue's switching on as well, each can undo the other's change. Use one of them. RateCue does not quit other apps.
+            If LosslessSwitcher is running while RateCue's switching is on, the menu says so. It changes the device's sample rate too, and with both switching, each can undo the other's change. Use one of them. RateCue does not quit other apps.
 
             Presentation Mode
             Keeps the display awake while Music is playing, so the screen saver does not start and the screen does not lock on its own. It needs Monitor Apple Music.
