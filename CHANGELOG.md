@@ -4,6 +4,17 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- RateCue keeps the stream labels it has read and reads them back when it is restarted. A track that was in Music's queue before the restart now turns green as soon as Music reports it again: at once for a track that has played straight through, and otherwise when you resume it or start it over. Until now such a track stayed an amber estimate until it ended, however often it was resumed or started over, and the track after it was often amber too. Music logs a stream's label once, before the track plays, and RateCue held the labels only while it ran. The rule for green has not changed: Music's decoder report must agree with the label, and the report must be one the running app reads. No report is kept.
+- **Up Next** after a restart. When RateCue was away for 15 minutes or less, it reads Music's log for that time, and the labels it kept then say what is next as well. After a longer time away they do not, and **Up Next** appears when Music next names a format, as before.
+- The labels are in `~/Library/Application Support/RateCue/stream-labels.json`. For up to 48 queue items it holds Music's own tag for the item, the formats Music named and their times, and when the item began to play. It holds nothing that identifies a track. It is read back only for the same run of Music and is removed otherwise.
+- **Copy Diagnostics** has a **Kept stream labels** line, and its **Decoder evidence** line says when the label behind a confirmed format was kept by an earlier run.
+- For scripts and assistants, the same as values in `menu-status` and in the MCP tool `ratecue_get_format`. `labelFromEarlierRun` is true when the confirmed format on display rests on a kept label. `keptStreamLabels` gives how many items rest on one and whether the labels also say what is next (`awaitingLog`, `reportAndNext` or `reportOnly`), and is absent when there is none.
+- `switchesDevice` in `menu-status` and in `ratecue_get_format`: whether RateCue is set to change the device's format itself. The warnings about Music's volume and about another rate switcher are shown only then, so a script can tell whether either is on display without reading `menuTitle`.
+
+The first time RateCue runs, and for a track Music queued while RateCue was not running, the reading is an amber estimate as before.
+
 ### Changed
 
 - The six menu options that were marked **(Experimental)** are now marked **(Beta)**: **MIDI Setup Switcher**, **Switch Ahead of Track Change**, **Pause Music While the Device Switches**, **Automatically Read Music Panel**, **Copy First-Track Trace** and **Developer Mode**. The prompts that turn on the switcher and the panel reader, the command line's help and the documents say **beta** for the same options. How they work has not changed, and each is still off until you turn it on. The MCP adapter is still called experimental.

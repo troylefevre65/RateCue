@@ -293,9 +293,11 @@ not an access control.
 | The format on display, its certainty, the next track's format, the device's format | `menu-status` | `ratecue_get_format` |
 | Current diagnostics and correlation detail | `menu-status`, `app diagnostics` | `ratecue_get_diagnostics` |
 | Other rate switchers running; processor and memory use | `otherRateSwitchers` and `resourceUse` in `menu-status` | `ratecue_get_format` (known names; totals) |
+| Whether RateCue is set to change the device itself, which is when it warns of another rate switcher or of Music's volume | `switchesDevice` in `menu-status` | `ratecue_get_format` reports `switchesDevice` |
 | Music's digital volume, and the warning while it is below full scale and RateCue switches | `musicVolume` in `menu-status` and in `status` | `ratecue_get_format` reports `musicVolume`. Read only: nothing sets Music's volume. |
 | Fresh Music and device observation | `status`, `devices` | CLI only: device identifiers |
 | Music's decoder lifecycles | `decoder-status` | CLI only: it probes the log |
+| Stream labels kept between runs: whether the confirmation on display rests on one, how many items do, and whether they also say what is next | `labelFromEarlierRun` and `keptStreamLabels` in `menu-status`; the **Kept stream labels** line in `app diagnostics` | `ratecue_get_format` reports `labelFromEarlierRun` and `keptStreamLabels`. Nothing sets or clears them: the file is written and read back by the app. |
 | Qualification snapshot | `app qualification-snapshot` | `ratecue_get_qualification_snapshot` (typed subset) |
 | Preferences: read | `config show` | `ratecue_get_settings` (every on/off option and the Switch Ahead lead) |
 | Monitor Music, Auto Switch, Show Rate, Show Depth | `config set` | `ratecue_set_preference` (opt-in) |
@@ -466,6 +468,9 @@ The tool returns that, from the snapshot's typed fields and nothing else:
 | `displayKeptAwake`, `otherRateSwitchers` | Presentation Mode holding the display awake, and which known rate switchers are running. A name outside the known list is refused. |
 | `alertsOnOutputDevice` | True when macOS plays alerts and sound effects through the preferred device, false when it plays them through another. Null when no preferred device is connected or macOS did not say. No device is named. |
 | `musicVolume` | Music's own volume, 0 to 100, as RateCue last read it. It is a digital volume: below 100 Music makes every sample smaller before the audio reaches the device. Null when Music is not being read or has not answered. A value outside 0 to 100 is refused. |
+| `switchesDevice` | True while RateCue is set to change the device's format itself: **MIDI Setup Switcher** is on, or **Auto Switch Sample Rate** in a build that offers it. The warnings about another rate switcher and about Music's volume are shown only then, so the warning for a reduced volume is on display when this is true and `musicVolume` is below 100, and the one for another switcher when this is true and `otherRateSwitchers` is not empty. Null from a build that did not write it. |
+| `labelFromEarlierRun` | True when `certainty` is `decoderConfirmed` and the stream's label behind it was kept from an earlier run of RateCue. The decoder report is always one the running app read. True with any other certainty, or with no kept label held, is refused. |
+| `keptStreamLabels` | Null when this run rests on no kept label. Otherwise `items`, how many queue items hold a label this run has not read for itself (1 to 48), and `use`: `awaitingLog` while Music's log for the time RateCue was not following it is still to be read, `reportAndNext` once it has been, so that a kept label can also give `upcoming`, and `reportOnly` when that time was too long or the log could not be read. No tag, format or time from the file is returned. |
 | `fileKindSaysLossy` | What Music's description of the file was taken to mean, when RateCue read it. The description itself is Music's free text and is not returned. |
 | `processorPercent`, `memoryBytes` | RateCue's own use, app and helpers together. |
 | `snapshotAt`, `playbackState` | As in `ratecue_get_diagnostics`. |

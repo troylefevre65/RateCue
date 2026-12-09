@@ -60,7 +60,7 @@ public enum MCPToolset {
     public static func format(reader: @escaping MCPServer.Reader) -> MCPTool {
         MCPTool(
             name: "ratecue_get_format",
-            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, the device's format, whether macOS plays alerts and sound effects through that device, and Music's own volume, which turns the audio down when it is below 100. An estimate is unverified.",
+            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, the device's format, whether macOS plays alerts and sound effects through that device, Music's own volume, which turns the audio down when it is below 100, whether RateCue is set to change the device's format itself, which is when it warns of a reduced volume or another rate switcher, and whether a confirmation rests on a stream label kept from an earlier run of RateCue. An estimate is unverified.",
             outputSchema: FormatOutput.schema
         ) { _, cancelled in try FormatOutput.make(reader(cancelled)) }
     }

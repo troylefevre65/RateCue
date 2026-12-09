@@ -61,7 +61,9 @@ extension DecoderLifecycleTracker.Evidence {
     public func statusText(time: String) -> String {
         let format = report.depth.map { "decoder \(report.rate) Hz / \($0)-bit at \(time)" }
             ?? "decoder \(report.rate) Hz, not lossless, at \(time)"
-        return corroborated ? format : "\(format); shown as an estimate: \(selectionText)"
+        guard corroborated else { return "\(format); shown as an estimate: \(selectionText)" }
+        // The report is this run's own. Where the label it agrees with came from is said when it was kept.
+        return labelFromEarlierRun ? "\(format); the stream's label was kept from an earlier run of RateCue" : format
     }
 }
 

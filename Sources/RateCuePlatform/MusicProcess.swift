@@ -37,3 +37,32 @@ public struct MusicProcessFollower: Sendable {
         return String(decoding: buffer[..<length], as: UTF8.self).hasSuffix("/Music.app/Contents/MacOS/Music")
     }
 }
+
+/// One run of Music: its process identifier and the moment that process started. The system uses an
+/// identifier again over time, so it takes both to say that a process is the one seen before.
+public struct MusicProcessIdentity: Codable, Equatable, Sendable {
+    public let processID: Int32
+    /// When the process started, as the kernel gives it: seconds and microseconds since 1970.
+    public let startSeconds: UInt64
+    public let startMicroseconds: UInt64
+
+    public init(processID: Int32, startSeconds: UInt64, startMicroseconds: UInt64) {
+        self.processID = processID
+        self.startSeconds = startSeconds
+        self.startMicroseconds = startMicroseconds
+    }
+
+    /// The identity of `pid` now. Nil when it is not a live Music process or the kernel does not say
+    /// when it started.
+    public static func current(_ pid: pid_t) -> MusicProcessIdentity? {
+        guard MusicProcessFollower.isMusic(pid) else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_start_tvsec > 0 else {
+            return nil
+        }
+        return MusicProcessIdentity(
+            processID: pid, startSeconds: info.pbi_start_tvsec, startMicroseconds: info.pbi_start_tvusec
+        )
+    }
+}

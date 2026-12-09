@@ -94,7 +94,7 @@ To find out whether there is a newer version, choose **Check for Updates…** in
 1. In the RateCue menu, turn off **Launch at Login**, then choose **Quit RateCue**.
 2. Move **RateCue** from Applications to the Trash.
 
-That removes the app. To also remove its settings, its status file and its permission grants, run these in Terminal:
+That removes the app. To also remove its settings, its status file, the stream labels it keeps and its permission grants, run these in Terminal:
 
 ```sh
 defaults delete org.ratecue.RateCue

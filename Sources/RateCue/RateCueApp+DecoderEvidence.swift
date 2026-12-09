@@ -26,12 +26,15 @@ extension RateCueApp {
             decoderFeed = nil
             decoderFeedState = .stopped
             decoderFeedNote = nil
+            // The file then says when RateCue stopped following Music's log.
+            saveDecoderLabels(force: true)
             resetDecoderTracking()
         }
     }
 
     func resetDecoderTracking() {
         decoderTracker = DecoderLifecycleTracker()
+        resetKeptLabels()
         filePlayerTracker = FilePlayerTracker()
         filePlayerLogged = nil
         appliedDecoderEvidence = nil
@@ -46,6 +49,12 @@ extension RateCueApp {
     private func decoderFeedChanged(_ state: MusicDecoderFeed.State) {
         guard decoderFeed != nil else { return }
         decoderFeedState = state
+        // A stream that starts, or starts again after failing, begins a new unbroken stretch. While it
+        // is down nothing is followed, and the kept file is left as it was.
+        switch state {
+        case let .running(since): decoderLabelsFollowedSince = since
+        case .retrying, .stopped: decoderLabelsFollowedSince = nil
+        }
         if case let .retrying(reason) = state, decoderFeedNote != reason {
             decoderFeedNote = reason
             appendLog("Decoder feed: \(reason) Retrying; log backfill continues.")
@@ -127,6 +136,13 @@ extension RateCueApp {
             trackID: trackID, rate: evidence.report.rate, depth: evidence.report.depth,
             followsConfirmedItem: evidence.report.rate != reportedRate
         )
+    }
+
+    /// True when the report shown as confirmed is backed by a stream label kept from an earlier run of
+    /// RateCue. The conditions are those of `decoderConfirmation()`.
+    var confirmationRestsOnKeptLabel: Bool {
+        guard let (_, reportedRate, evidence) = currentDecoderEvidence() else { return false }
+        return evidence.corroborated && evidence.agrees(withTrackRate: reportedRate) && evidence.labelFromEarlierRun
     }
 
     /// A report the stream's label does not back, and that the bit-depth model has no place for. It is

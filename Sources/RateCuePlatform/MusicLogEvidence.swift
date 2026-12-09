@@ -178,6 +178,15 @@ public enum MusicLogEvidenceReader {
         ))
     }
 
+    /// Recognized decoder records between two moments, for a stretch in which nothing was following
+    /// the live stream: the time RateCue was not running.
+    public static func collectEvents(from start: Date, to end: Date) throws -> [MusicDecoderEvent] {
+        try MusicDecoderEventParser.events(jsonArray: show(
+            arguments: window(from: min(start, end), to: max(start, end)),
+            predicate: MusicDecoderEventParser.predicate
+        ))
+    }
+
     public static func collectEvents(last seconds: Int) throws -> [MusicDecoderEvent] {
         try MusicDecoderEventParser.events(jsonArray: show(
             arguments: ["--last", "\(max(1, min(3_600, seconds)))s"], predicate: MusicDecoderEventParser.predicate
@@ -185,14 +194,19 @@ public enum MusicLogEvidenceReader {
     }
 
     private static func window(around date: Date, radius: TimeInterval) -> [String] {
+        window(from: date.addingTimeInterval(-max(1, radius)), to: date.addingTimeInterval(max(1, radius)))
+    }
+
+    static func window(from start: Date, to end: Date) -> [String] {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy-MM-dd HH:mm:ssxx"
         format.timeZone = TimeZone(secondsFromGMT: 0)
         // Whole-second bounds: widen by one so the edges are not truncated away.
-        let start = date.addingTimeInterval(-max(1, radius) - 1)
-        let end = date.addingTimeInterval(max(1, radius) + 1)
-        return ["--start", format.string(from: start), "--end", format.string(from: end)]
+        return [
+            "--start", format.string(from: start.addingTimeInterval(-1)),
+            "--end", format.string(from: end.addingTimeInterval(1))
+        ]
     }
 
     private static func collect(arguments: [String]) throws -> [MusicLogEvidence] {

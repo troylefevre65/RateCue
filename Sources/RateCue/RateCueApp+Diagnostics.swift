@@ -144,7 +144,10 @@ extension RateCueApp {
             }(),
             alertsOnOutputDevice: alertsOnOutputDevice,
             filePlayerCodec: currentFilePlayerCue?.codec,
-            musicVolume: musicVolume
+            musicVolume: musicVolume,
+            switchesDevice: rateCueSwitches,
+            labelFromEarlierRun: display.certainty == .decoderConfirmed && confirmationRestsOnKeptLabel,
+            keptStreamLabels: keptLabelsReport
         )
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
@@ -158,6 +161,8 @@ extension RateCueApp {
             + "\(snapshot.upcoming?.bitDepth ?? 0)|\(snapshot.deviceRateHz ?? 0)|\(snapshot.deviceBitDepth ?? 0)|"
             + "\(snapshot.midiSetupStatus ?? "")|\(snapshot.trackKind ?? "")|\(snapshot.availableUpdateVersion ?? "")|"
             + "\(snapshot.filePlayerCodec ?? "")|"
+            + "\(rateCueSwitches)|\(snapshot.labelFromEarlierRun ?? false)|"
+            + "\(snapshot.keptStreamLabels.map { "\($0.items):\($0.use)" } ?? "")|"
             + "\(snapshot.predictedSwitch.map { "\($0.decidedAt.timeIntervalSince1970):\($0.timingText)" } ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }
@@ -254,6 +259,7 @@ extension RateCueApp {
             Decoder feed: \(decoderFeedDescription)
             Up next: \(decoderTracker.upcoming(now: Date()).map(upcomingText) ?? "unknown")
             Decoder evidence: \(logEvidenceStatus)
+            Kept stream labels: \(keptLabelsDescription)
             Track kind: \(currentTrackKind?.statusText ?? "not read; it is read when a track has no decoder report")
             File player: \(currentFilePlayerCue?.statusText ?? "no report in use; one is used when Music gives no rate for a track")
             Presentation Mode: \(settings.presentationMode ? "on" : "off")\(displayWake.isHeld ? "; keeping the display awake" : "")

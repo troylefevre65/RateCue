@@ -163,8 +163,26 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)?
     private var musicProcess = MusicProcessFollower()
-    private var decoderProcessID: pid_t?
+    var decoderProcessID: pid_t?
     var decoderTracker = DecoderLifecycleTracker()
+    /// The stream labels kept from one run to the next; see `RateCueApp+KeptLabels.swift`.
+    let decoderLabelStore = DecoderLabelStore()
+    /// True until the kept labels have been read back into the tracker in use.
+    var decoderLabelsAwaitRestore = true
+    /// The Music process the tracker's tags belong to, as the kept file names it.
+    var musicIdentity: MusicProcessIdentity?
+    /// What the file last written holds, so that it is written again only on a change.
+    var decoderLabelsSaved: DecoderLabels?
+    var decoderLabelsWriteFailed = false
+    /// The start of the stretch of Music's log followed without a break: the live stream's start,
+    /// or an earlier run's once the log of the time between has been read.
+    var decoderLabelsFollowedSince: Date?
+    /// The kept file's times, while Music's log for the time since it was written is still to be read.
+    var decoderLabelGap: (savedAt: Date, followedSince: Date)?
+    var decoderLabelGapTask: Task<Void, Never>?
+    var decoderLabelGapAttempts = 0
+    /// What became of the kept labels, for Copy Diagnostics.
+    var keptLabelsNote: String?
     var decoderFeed: MusicDecoderFeed?
     var decoderFeedState: MusicDecoderFeed.State = .stopped
     var decoderFeedNote: String?
@@ -257,6 +275,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             while let self, !Task.isCancelled {
                 let version = self.audioRefresh.version
                 await self.tick()
+                self.keepDecoderLabels()
                 self.updatePresentationMode()
                 self.refreshOtherSwitchers()
                 self.refreshMusicVolume()
@@ -320,6 +339,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // The file then says when RateCue stopped following Music's log.
+        saveDecoderLabels(force: true)
+        decoderLabelGapTask?.cancel()
         refresh?.cancel()
         automaticUpdateTask?.cancel()
         displayWake.hold(false)
@@ -421,6 +443,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             decoderProcessID = pid
         }
+        // Before the evidence is applied below: a label read back can confirm a report in this pass.
+        restoreDecoderLabels()
         if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {
             if previous?.playback?.state != .playing {
                 // Music logs the format again when a track resumes; a different track is matched by its start.
