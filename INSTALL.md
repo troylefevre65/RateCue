@@ -17,11 +17,11 @@ Play something. The menu bar shows the format, for example `44.1 kHz / 24-bit`. 
 ## Let your DAC follow the music (optional)
 
 1. In the RateCue menu, open **Select Output Device** and choose your DAC.
-2. Turn on **MIDI Setup Switcher (Experimental)**.
+2. Turn on **MIDI Setup Switcher (Beta)**.
 
 From then on, when a track's sample rate or bit depth differs from the DAC's current setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup. Turn the switcher off to stop. Nothing is changed while it is off.
 
-**If you use LosslessSwitcher, quit it first.** It changes the device's sample rate too, and with both switching, each can undo the other's change. RateCue shows **⚠ LosslessSwitcher Is Running…** in its menu while it is open, and does not quit it for you.
+**If you use LosslessSwitcher, quit it first.** It changes the device's sample rate too, and with both switching, each can undo the other's change. While the switcher is on and LosslessSwitcher is open, RateCue shows **⚠ LosslessSwitcher Is Running…** in its menu. It does not quit it for you.
 
 To have RateCue start with your Mac, turn on **Launch at Login** in its menu.
 
@@ -34,7 +34,7 @@ Turn on **Presentation Mode** in the RateCue menu. While Music is playing, the d
 | Permission | When | What it is for |
 |---|---|---|
 | Automation (Music) | The first time you turn on **Monitor Apple Music** | Reading the playback state and each track's sample rate from Music |
-| Accessibility | Only if you turn on **Music Evidence → Automatically Read Music Panel (Experimental)** | Reading the format shown in Music's own Lossless panel |
+| Accessibility | Only if you turn on **Music Evidence → Automatically Read Music Panel (Beta)** | Reading the format shown in Music's own Lossless panel |
 | Camera and Microphone | Only for the hardware verification features, which are off and need a calibrated profile that this preview does not include | Watching a DAC's indicator lights and listening for its relay |
 
 RateCue uses the network only when you ask it to. **Check for Updates…** asks GitHub for the list of RateCue's releases, when you choose it, or once a day if you turn on **Check for Updates Automatically**. The request shows GitHub your network address, as any visit to a website does, and the version of RateCue you have. It carries nothing about you or what you play. **Developer Mode**, which is off by default, talks to a model server only if you set one up.
@@ -94,7 +94,7 @@ To find out whether there is a newer version, choose **Check for Updates…** in
 1. In the RateCue menu, turn off **Launch at Login**, then choose **Quit RateCue**.
 2. Move **RateCue** from Applications to the Trash.
 
-That removes the app. To also remove its settings, its status file and its permission grants, run these in Terminal:
+That removes the app. To also remove its settings, its status file, the stream labels it keeps and its permission grants, run these in Terminal:
 
 ```sh
 defaults delete org.ratecue.RateCue

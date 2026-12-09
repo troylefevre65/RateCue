@@ -261,6 +261,20 @@ public struct DecoderLifecycleTracker: Sendable {
         /// True when Music's record of this start named no variant, and `format` is the one it had
         /// chosen for the item before.
         var standIn = false
+        /// When Music made the selection this one rests on, if an earlier run of RateCue kept that
+        /// selection and Music's log has not given it to this run: its own time for a selection read
+        /// back, and the time of the one it repeats for a stand-in made from one. Nil for what this
+        /// run read for itself. A selection with a time here backs a report. Whether it also says
+        /// what plays next is `earlierLabelsCurrentSince`.
+        var keptLabelAt: Date?
+
+        var fromEarlierRun: Bool { keptLabelAt != nil }
+
+        /// True for the same record of Music's, whichever run read it.
+        func isSameRecord(as other: Buffering) -> Bool {
+            abs(at.timeIntervalSince(other.at)) < 0.0005 && standIn == other.standIn
+                && format?.rate == other.format?.rate && format?.depth == other.format?.depth
+        }
     }
 
     public struct Lifecycle: Equatable, Sendable {
@@ -275,6 +289,27 @@ public struct DecoderLifecycleTracker: Sendable {
         /// True once a report of this item, shown as confirmed for its track, agreed with Music's track rate.
         public fileprivate(set) var rateAgreed = false
         fileprivate var lastEventAt: Date
+        /// When the item first reported, as an earlier run of RateCue saw it. Reports are not kept
+        /// between runs, so this is all that says an item read back had begun to play.
+        fileprivate var earlierStart: Date?
+
+        /// When the item began to render, by this run's reading of Music's log or an earlier run's.
+        fileprivate var startedAt: Date? {
+            [earlierStart, reports.first?.at].compactMap { $0 }.min()
+        }
+
+        /// The item without the kept selections that cannot say what plays next: those Music made
+        /// before `since`, and all of them when `since` is nil.
+        fileprivate func withoutStaleLabels(currentSince since: Date?) -> Lifecycle {
+            func stale(_ selection: Buffering) -> Bool {
+                guard let kept = selection.keptLabelAt else { return false }
+                return since.map { kept < $0 } ?? true
+            }
+            var copy = self
+            copy.queueings.removeAll(where: stale)
+            copy.bufferings.removeAll(where: stale)
+            return copy
+        }
 
         public var firstReport: Stamp? { reports.first }
         public var lastReport: Stamp? { reports.last }
@@ -341,6 +376,9 @@ public struct DecoderLifecycleTracker: Sendable {
         public let corroborated: Bool
         /// What the report was held against. It says why a report is not corroborated.
         public let selection: Selection
+        /// True when the selection the report was held against was kept by an earlier run of RateCue.
+        /// The report itself is always one this run read.
+        public let labelFromEarlierRun: Bool
         /// True when an earlier report of this item was confirmed for this track with Music's track rate in
         /// agreement. Music's track rate does not always follow a later change of format inside the item.
         public let rateAgreed: Bool
@@ -389,6 +427,11 @@ public struct DecoderLifecycleTracker: Sendable {
     public static let queueingSettleTime: TimeInterval = 2
 
     public private(set) var lifecycles: [Lifecycle] = []
+    /// From when the labels read back from an earlier run may also say what plays next: the start of
+    /// the stretch of Music's log that RateCue has followed without a break, the time it was not
+    /// running included once that has been read. Nothing Music selected since then is missing. A label
+    /// made before it, and every label read back while this is nil, backs a report and nothing more.
+    public private(set) var earlierLabelsCurrentSince: Date?
 
     public init() {}
 
@@ -415,16 +458,20 @@ public struct DecoderLifecycleTracker: Sendable {
             // the record that names the variant with it: the variant it last chose for the item stands in.
             // Once the item plays, the same record marks a seek, a pause or a restart, and says nothing new.
             let lifecycle = lifecycles[index]
-            guard lifecycle.reports.first.map({ event.at < $0.at }) ?? true,
+            guard lifecycle.startedAt.map({ event.at < $0 }) ?? true,
                   !lifecycle.bufferings.contains(where: {
                       !$0.standIn && abs($0.at.timeIntervalSince(event.at)) < Self.pairedRecordWindow
                   }),
-                  let chosen = (lifecycle.bufferings.last { $0.at <= event.at }
-                      ?? lifecycle.queueings.last { $0.at <= event.at })?.format else { return false }
+                  let source = lifecycle.bufferings.last(where: { $0.at <= event.at })
+                      ?? lifecycle.queueings.last(where: { $0.at <= event.at }),
+                  let chosen = source.format else { return false }
+            // A stand-in is no better than the selection it repeats: one made from a label an earlier
+            // run kept rests on that label.
             let buffering = Buffering(
-                at: event.at, format: Stamp(at: event.at, rate: chosen.rate, depth: chosen.depth), standIn: true
+                at: event.at, format: Stamp(at: event.at, rate: chosen.rate, depth: chosen.depth), standIn: true,
+                keptLabelAt: source.keptLabelAt
             )
-            guard !lifecycle.bufferings.contains(buffering) else { return false }
+            guard !lifecycle.bufferings.contains(where: { $0.isSameRecord(as: buffering) }) else { return false }
             lifecycles[index].lastEventAt = max(lifecycle.lastEventAt, event.at)
             insert(buffering, at: index)
             return true
@@ -438,6 +485,8 @@ public struct DecoderLifecycleTracker: Sendable {
             guard event.kind == .queuedLossy || format != nil else { break }
             let stamp = Buffering(at: event.at, format: format)
             var queueings = lifecycles[index].queueings
+            // A record this run reads for itself replaces the copy an earlier run kept.
+            queueings.removeAll { $0.fromEarlierRun && $0.isSameRecord(as: stamp) }
             guard !queueings.contains(stamp) else { break }
             queueings.insert(stamp, at: queueings.firstIndex { $0.at > stamp.at } ?? queueings.count)
             if queueings.count > Self.bufferingCapacity {
@@ -450,6 +499,7 @@ public struct DecoderLifecycleTracker: Sendable {
                 : nil
             guard event.kind == .prebufferedLossy || format != nil else { break }
             let buffering = Buffering(at: event.at, format: format)
+            lifecycles[index].bufferings.removeAll { $0.fromEarlierRun && $0.isSameRecord(as: buffering) }
             guard !lifecycles[index].bufferings.contains(buffering) else { break }
             // The record that names the variant replaces a stand-in made from its companion.
             lifecycles[index].bufferings.removeAll {
@@ -565,6 +615,7 @@ public struct DecoderLifecycleTracker: Sendable {
             selection: selected.lifecycle.comparedSelection.map {
                 $0.format.map { .variant(rate: $0.rate, depth: $0.depth) } ?? .lossy
             } ?? .unseen,
+            labelFromEarlierRun: selected.lifecycle.comparedSelection?.fromEarlierRun ?? false,
             rateAgreed: selected.lifecycle.rateAgreed && selected.lifecycle.trackID == trackID
         )
     }
@@ -578,7 +629,7 @@ public struct DecoderLifecycleTracker: Sendable {
     /// True when Music has only just made the item: queued once, and neither buffered nor played.
     public func isNewlyQueued(_ lifecycle: String) -> Bool {
         lifecycles.first { $0.tag == lifecycle }.map {
-            $0.queueings.count == 1 && $0.bufferings.isEmpty && $0.reports.isEmpty
+            $0.queueings.count == 1 && $0.bufferings.isEmpty && $0.startedAt == nil
         } ?? false
     }
 
@@ -601,9 +652,12 @@ public struct DecoderLifecycleTracker: Sendable {
     public func upcoming(
         now: Date, maximumPrebufferAge: TimeInterval = 900, maximumQueuedAge: TimeInterval = 3_600
     ) -> Upcoming? {
+        // A label an earlier run kept says what plays next only when Music's log has been followed
+        // without a break since Music made it. The rest are left out here.
+        let lifecycles = self.lifecycles.map { $0.withoutStaleLabels(currentSince: earlierLabelsCurrentSince) }
         let latestReport = lifecycles.compactMap { $0.lastReport?.at }.max()
         func newestOtherStart(_ lifecycle: Lifecycle) -> Date {
-            lifecycles.filter { $0.tag != lifecycle.tag }.compactMap { $0.firstReport?.at }.max() ?? .distantPast
+            lifecycles.filter { $0.tag != lifecycle.tag }.compactMap { $0.startedAt }.max() ?? .distantPast
         }
         let armed = lifecycles.compactMap { lifecycle -> (Lifecycle, Stamp)? in
             guard let variant = lifecycle.armed, variant.at <= now,
@@ -613,6 +667,9 @@ public struct DecoderLifecycleTracker: Sendable {
                 // that differs from what is rendering announces a change.
                 return last.at == latestReport && !variant.sameFormat(as: last) ? (lifecycle, variant) : nil
             }
+            // An item that began to play before this run started has no report here to hold the
+            // variant against: nothing says it is about to change.
+            guard lifecycle.earlierStart == nil else { return nil }
             return variant.at > newestOtherStart(lifecycle) ? (lifecycle, variant) : nil
         }.max { $0.1.at < $1.1.at }
         if let (lifecycle, variant) = armed, let depth = variant.depth {
@@ -622,12 +679,12 @@ public struct DecoderLifecycleTracker: Sendable {
             )
         }
         let unplayed = lifecycles.compactMap { lifecycle -> (Lifecycle, Stamp)? in
-            guard lifecycle.firstReport == nil, lifecycle.bufferings.isEmpty,
+            guard lifecycle.startedAt == nil, lifecycle.bufferings.isEmpty,
                   let variant = lifecycle.queued, variant.at <= now,
                   now.timeIntervalSince(variant.at) <= maximumQueuedAge else { return nil }
             return (lifecycle, variant)
         }
-        let starts = lifecycles.compactMap { $0.firstReport?.at }.sorted(by: >)
+        let starts = lifecycles.compactMap { $0.startedAt }.sorted(by: >)
         let current = starts.first ?? .distantPast
         let since = unplayed.filter { $0.1.at > current }
         let made = since.filter { ($0.0.queueings.first?.at ?? .distantPast) > current }
@@ -642,6 +699,142 @@ public struct DecoderLifecycleTracker: Sendable {
             )
         }
         return nil
+    }
+}
+
+/// What Music said about the streams of its items, as RateCue keeps it from one run to the next: for
+/// each item, the variants Music selected and when the item began to play. It holds no decoder report,
+/// no track and no title. An item's tag is Music's own, and means nothing outside the Music process
+/// that made it.
+public struct DecoderLabels: Codable, Equatable, Sendable {
+    public struct Selection: Codable, Equatable, Sendable {
+        public let at: Date
+        /// Nil for a variant that is not lossless.
+        public let rate: Int?
+        public let depth: Int?
+
+        public init(at: Date, rate: Int?, depth: Int?) {
+            self.at = at
+            self.rate = rate
+            self.depth = depth
+        }
+    }
+
+    public struct Item: Codable, Equatable, Sendable {
+        public let tag: String
+        /// The variants Music selected when it queued the item, in time order.
+        public let queued: [Selection]
+        /// The variants Music named when it started buffering the item, in time order.
+        public let buffered: [Selection]
+        /// When the item began to render, if it had.
+        public let startedAt: Date?
+        public let lastEventAt: Date
+
+        public init(tag: String, queued: [Selection], buffered: [Selection], startedAt: Date?, lastEventAt: Date) {
+            self.tag = tag
+            self.queued = queued
+            self.buffered = buffered
+            self.startedAt = startedAt
+            self.lastEventAt = lastEventAt
+        }
+    }
+
+    public var items: [Item]
+
+    public init(items: [Item] = []) { self.items = items }
+
+    public var isEmpty: Bool { items.isEmpty }
+}
+
+extension DecoderLifecycleTracker {
+    static let maximumTagLength = 64
+
+    /// The labels to keep: every item Music named a variant for, with the labels read back from an
+    /// earlier run among them, so that they last through any number of restarts. A stand-in is not
+    /// kept: it repeats a selection that is.
+    public var labels: DecoderLabels {
+        func kept(_ selections: [Buffering]) -> [DecoderLabels.Selection] {
+            selections.filter { !$0.standIn }.map {
+                DecoderLabels.Selection(at: $0.at, rate: $0.format?.rate, depth: $0.format?.depth)
+            }
+        }
+        return DecoderLabels(items: lifecycles.compactMap { lifecycle in
+            let queued = kept(lifecycle.queueings), buffered = kept(lifecycle.bufferings)
+            guard !queued.isEmpty || !buffered.isEmpty else { return nil }
+            return DecoderLabels.Item(
+                tag: lifecycle.tag, queued: queued, buffered: buffered,
+                startedAt: lifecycle.startedAt, lastEventAt: lifecycle.lastEventAt
+            )
+        })
+    }
+
+    /// How many items hold a label an earlier run kept that this run has not read for itself.
+    public var earlierLabelCount: Int {
+        lifecycles.count { lifecycle in
+            lifecycle.queueings.contains { $0.fromEarlierRun } || lifecycle.bufferings.contains { $0.fromEarlierRun }
+        }
+    }
+
+    /// Reads back the labels an earlier run of RateCue kept. The caller has made sure they are from the
+    /// Music process this tracker follows: a tag means nothing in another.
+    ///
+    /// A label read back is what Music said about the item, and Music says it once. It backs a decoder
+    /// report this run reads, exactly as it would have had RateCue not been restarted. No report is
+    /// read back, so nothing here can show a format as confirmed until Music reports the item again.
+    /// What plays next is another matter: see `earlierLabelsCurrentSince`.
+    public mutating func restore(_ labels: DecoderLabels) {
+        func selections(_ kept: [DecoderLabels.Selection]) -> [Buffering] {
+            kept.compactMap { selection -> Buffering? in
+                guard let rate = selection.rate else {
+                    // A variant that is not lossless has no rate and no depth.
+                    return selection.depth == nil
+                        ? Buffering(at: selection.at, format: nil, keptLabelAt: selection.at) : nil
+                }
+                guard (8_000...768_000).contains(rate), let depth = selection.depth,
+                      MusicDecoderEventParser.losslessDepths.contains(depth) else { return nil }
+                return Buffering(
+                    at: selection.at, format: Stamp(at: selection.at, rate: rate, depth: depth),
+                    keptLabelAt: selection.at
+                )
+            }.sorted { $0.at < $1.at }.suffix(Self.bufferingCapacity)
+        }
+        // The items that hold a label, and of those the most recent the tracker has room for.
+        typealias Kept = (item: DecoderLabels.Item, queueings: [Buffering], bufferings: [Buffering])
+        let items = labels.items.compactMap { item -> Kept? in
+            guard !item.tag.isEmpty, item.tag.utf8.count <= Self.maximumTagLength else { return nil }
+            let queueings = selections(item.queued), bufferings = selections(item.buffered)
+            return queueings.isEmpty && bufferings.isEmpty ? nil : (item, queueings, bufferings)
+        }.sorted { $0.item.lastEventAt < $1.item.lastEventAt }.suffix(Self.capacity)
+        for (item, queueings, bufferings) in items {
+            let index: Int
+            if let existing = lifecycles.firstIndex(where: { $0.tag == item.tag }) {
+                index = existing
+            } else {
+                lifecycles.append(Lifecycle(tag: item.tag, lastEventAt: item.lastEventAt))
+                index = lifecycles.count - 1
+            }
+            // What this run has already read for itself stands; the kept copy of it is not added.
+            func merged(_ own: [Buffering], _ kept: [Buffering]) -> [Buffering] {
+                (own + kept.filter { candidate in !own.contains { $0.isSameRecord(as: candidate) } })
+                    .sorted { $0.at < $1.at }.suffix(Self.bufferingCapacity)
+            }
+            lifecycles[index].queueings = merged(lifecycles[index].queueings, queueings)
+            lifecycles[index].bufferings = merged(lifecycles[index].bufferings, bufferings)
+            lifecycles[index].earlierStart = [lifecycles[index].earlierStart, item.startedAt].compactMap { $0 }.min()
+            lifecycles[index].lastEventAt = max(lifecycles[index].lastEventAt, item.lastEventAt)
+        }
+        while lifecycles.count > Self.capacity,
+              let oldest = lifecycles.indices.min(by: { lifecycles[$0].lastEventAt < lifecycles[$1].lastEventAt }) {
+            lifecycles.remove(at: oldest)
+        }
+    }
+
+    /// Lets the labels read back say what plays next as well, those Music made at or after `since`.
+    /// Call it once Music's log for the time RateCue was not following it has been read into this
+    /// tracker, with the start of the stretch the earlier run had followed without a break: only then
+    /// is it known that Music selected nothing else in between.
+    public mutating func confirmEarlierLabelsAreCurrent(since: Date) {
+        earlierLabelsCurrentSince = since
     }
 }
 

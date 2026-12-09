@@ -163,8 +163,26 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)?
     private var musicProcess = MusicProcessFollower()
-    private var decoderProcessID: pid_t?
+    var decoderProcessID: pid_t?
     var decoderTracker = DecoderLifecycleTracker()
+    /// The stream labels kept from one run to the next; see `RateCueApp+KeptLabels.swift`.
+    let decoderLabelStore = DecoderLabelStore()
+    /// True until the kept labels have been read back into the tracker in use.
+    var decoderLabelsAwaitRestore = true
+    /// The Music process the tracker's tags belong to, as the kept file names it.
+    var musicIdentity: MusicProcessIdentity?
+    /// What the file last written holds, so that it is written again only on a change.
+    var decoderLabelsSaved: DecoderLabels?
+    var decoderLabelsWriteFailed = false
+    /// The start of the stretch of Music's log followed without a break: the live stream's start,
+    /// or an earlier run's once the log of the time between has been read.
+    var decoderLabelsFollowedSince: Date?
+    /// The kept file's times, while Music's log for the time since it was written is still to be read.
+    var decoderLabelGap: (savedAt: Date, followedSince: Date)?
+    var decoderLabelGapTask: Task<Void, Never>?
+    var decoderLabelGapAttempts = 0
+    /// What became of the kept labels, for Copy Diagnostics.
+    var keptLabelsNote: String?
     var decoderFeed: MusicDecoderFeed?
     var decoderFeedState: MusicDecoderFeed.State = .stopped
     var decoderFeedNote: String?
@@ -213,8 +231,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var showDepth: Bool { settings.showBitDepth }
     var automatic: Bool { settings.autoSwitch }
     var automation: Bool { settings.monitorMusic }
-    /// True when RateCue is set to change the device's format itself.
-    private var rateCueSwitches: Bool { settings.midiSetupSwitcher || settings.autoSwitch }
+    /// True when RateCue is set to change the device's format itself. Until then it only shows the format,
+    /// and neither another rate switcher nor Music's digital volume is warned of.
+    var rateCueSwitches: Bool { settings.switchesDevice(autoSwitchOffered: !qualifiedConfigurations.isEmpty) }
     var preferredUID: String? { settings.preferredOutputUID }
     var approvedFolder: URL? { settings.authorizedAudio }
     let qualifiedConfigurations = Bundle.main.object(forInfoDictionaryKey: "RateCueQualifiedLocalOutputs") as? [[String: String]] ?? []
@@ -256,6 +275,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             while let self, !Task.isCancelled {
                 let version = self.audioRefresh.version
                 await self.tick()
+                self.keepDecoderLabels()
                 self.updatePresentationMode()
                 self.refreshOtherSwitchers()
                 self.refreshMusicVolume()
@@ -319,6 +339,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // The file then says when RateCue stopped following Music's log.
+        saveDecoderLabels(force: true)
+        decoderLabelGapTask?.cancel()
         refresh?.cancel()
         automaticUpdateTask?.cancel()
         displayWake.hold(false)
@@ -420,6 +443,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             decoderProcessID = pid
         }
+        // Before the evidence is applied below: a label read back can confirm a report in this pass.
+        restoreDecoderLabels()
         if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {
             if previous?.playback?.state != .playing {
                 // Music logs the format again when a track resumes; a different track is matched by its start.
@@ -774,9 +799,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let warning = [.unavailable, .failed, .drift, .unsupportedRate, .unsupportedRoute, .unavailableReadback].contains(model.state)
             || writeWarning != nil || verifier.outcome == .failed
             // Another app switching the same device is a conflict only while RateCue switches too.
-            || (rateCueSwitches && !otherSwitchers.isEmpty)
+            || OtherRateSwitchers.warns(of: otherSwitchers, rateCueSwitches: rateCueSwitches)
             // Below full scale Music's digital volume makes the samples smaller: the format still matches.
-            || MusicVolume.isReduced(musicVolume)
+            // That concerns a listener who has RateCue set the device, so it is a warning only then.
+            || MusicVolume.warns(musicVolume, rateCueSwitches: rateCueSwitches)
         let title = if let panelPrompt {
             NSAttributedString(string: panelPrompt)
         } else {
@@ -811,7 +837,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.toolTip = display.certainty.rawValue
             + (statusText == display.certainty.rawValue ? "" : " • \(statusText)") + correlation
             + (OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
-            + (MusicVolume.warning(for: musicVolume).map { " • \($0.title)" } ?? "")
+            + (MusicVolume.warning(for: musicVolume, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
         button.setAccessibilityLabel(
             panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
                 ?? display.spokenLabel(showRate: showRate, showDepth: showDepth, warning: warning, status: statusText)
@@ -926,7 +952,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let sample = ResourceSample.current() { resourceMeter.note(sample) }
     }
 
-    /// Looks for other apps that change the device's sample rate. It only reports them.
+    /// Looks for other apps that change the device's sample rate. It only reports them, and warns of
+    /// them only while RateCue switches too.
     func refreshOtherSwitchers(force: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
         guard force || now - otherSwitchersCheckedAt >= 5 else { return }
@@ -945,9 +972,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert(warning.title, detail: warning.detail)
     }
 
-    /// Reads Music's digital volume, for the warning shown while it is below full scale. One Apple Event every
-    /// two seconds while Music can be read, playing or not. It waits out a track change, when Music's
-    /// answers are wanted for the format. RateCue never changes the volume.
+    /// Reads Music's digital volume, for `menu-status` and Copy Diagnostics, and for the warning shown
+    /// while it is below full scale and RateCue switches. One Apple Event every two seconds while Music
+    /// can be read, playing or not, whether or not RateCue switches. It waits out a track change, when
+    /// Music's answers are wanted for the format. RateCue never changes the volume.
     func refreshMusicVolume() {
         let now = ProcessInfo.processInfo.systemUptime
         // A reading belongs to the Music it came from, and is dropped when Music stops giving one.
@@ -982,7 +1010,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showMusicVolumeWarning() {
-        guard let warning = MusicVolume.warning(for: musicVolume) else { return }
+        guard let warning = MusicVolume.warning(for: musicVolume, rateCueSwitches: rateCueSwitches) else { return }
         alert(warning.title, detail: warning.detail)
     }
 

@@ -36,13 +36,13 @@ The [installation guide](INSTALL.md) covers the permissions macOS asks for, upda
 
 - **The format in plain words.** `96 kHz / 24-bit` in the menu bar: green when Music's own decoder confirms it, amber with `≈` when it is an estimate.
 - **What comes next.** Music buffers the next track early; RateCue shows the format it chose before the track starts.
-- **A DAC that follows the music.** The experimental MIDI Setup Switcher sets the device's sample rate and bit depth when the track's format changes, optionally just ahead of the track change.
+- **A DAC that follows the music.** The MIDI Setup Switcher, in beta, sets the device's sample rate and bit depth when the track's format changes, optionally just ahead of the track change.
 - **Evidence you can inspect.** Every reading names its source. Track format, device setting, output route and bit-perfect status are never mixed up.
 - **Scriptable.** The same executable is a CLI with JSON output, built for repeatable checks.
 
 RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch. [How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher and nine other projects.
 
-**Status: development preview (0.6.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. The 0.4.1 download was also opened on a second Mac, a MacBook Air, and no measurements come from it. Switching for streamed tracks is experimental and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
+**Status: development preview (0.6.0).** RateCue has been exercised on one Mac (macOS 27.2) with one DAC. The 0.4.1 download was also opened on a second Mac, a MacBook Air, and no measurements come from it. Switching for streamed tracks is in beta and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The build is not sandboxed or notarized. See the [changelog](CHANGELOG.md) for what each version adds.
 
 ## What the display means
 
@@ -52,7 +52,7 @@ The menu bar item is RateCue's mark, the waveform and target ring from its icon,
 | --- | --- |
 | Green `96 kHz / 24-bit` | **Confirmed.** For a streamed track, Music's decoder reported this format for the track, it matches the variant Music selected for the track, and its rate matches the one Music's scripting interface gives. For an authorized local file, the file header agrees with Music's track rate. |
 | Green `44.1 kHz / lossy` | Confirmed in the same way, for a lossy stream. There is a rate and no source bit depth. |
-| Amber `≈96 kHz / 24-bit` | **Estimate.** A decoder report RateCue could not corroborate, usually because the track was already playing when RateCue started, or a snapshot of Music's Lossless panel. |
+| Amber `≈96 kHz / 24-bit` | **Estimate.** A decoder report RateCue could not corroborate, usually because RateCue was not running when Music queued the track, or a snapshot of Music's Lossless panel. |
 | Amber `≈44.1 kHz / 32-bit` | **Estimate, because Music's own records disagree.** The decoder reports one format and the label of the stream Music selected says another. RateCue shows what the decoder reports, in amber, and **Copy Diagnostics** gives both. |
 | Amber `≈44.1 kHz / lossy` | **Estimate, for a track that is not a stream.** Music plays some tracks outside its streaming player, such as a file you uploaded or bought, and logs no decoder report for them. When Music describes the file as AAC or MP3, RateCue shows that. A catalog track can also reach your Mac as an AAC file. Music then gives no sample rate for it, and RateCue shows the codec and the rate from the record Music's file player writes when it starts the track. |
 | Amber `≈96 kHz / —` | Only Music's reported sample rate is available. The bit depth is unknown and is not guessed. |
@@ -61,7 +61,7 @@ The menu bar item is RateCue's mark, the waveform and target ring from its icon,
 
 Green describes the format Music is decoding. It is Music's own account, cross-checked between separate parts of Music. It is not an independent measurement, and no color says anything about the samples that reach the DAC.
 
-**Music's digital volume below full scale.** Music has a volume control of its own, separate from the Mac's volume. It is a digital control: below 100% it turns the music down by making every sample smaller, before the audio reaches the device. The format still matches, and the device is no longer sent the samples Music decoded. The smaller samples are rounded to the device's bit depth, which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise. RateCue then puts the warning mark `⚠` at the left of its menu bar item, before its own mark, and its menu says **⚠ Music's Digital Volume Is at 70%…**, until the volume is back at full scale. Rest the pointer on that line for the reason in brief. The format's color stays as it was, because the format is still the track's. RateCue reads Music's volume and never changes it. Full scale is no claim about the samples either: RateCue does not read Music's equalizer, Sound Check or Sound Enhancer. [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume) says what this rests on and what has not been measured.
+**Music's digital volume below full scale.** Music has a volume control of its own, separate from the Mac's volume. It is a digital control: below 100% it turns the music down by making every sample smaller, before the audio reaches the device. The format still matches, and the device is no longer sent the samples Music decoded. The smaller samples are rounded to the device's bit depth, which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise. While one of RateCue's switching options is on, such as **MIDI Setup Switcher**, RateCue then puts the warning mark `⚠` at the left of its menu bar item, before its own mark, and its menu says **⚠ Music's Digital Volume Is at 70%…**, until the volume is back at full scale. Rest the pointer on that line for the reason in brief. While RateCue only shows the format it gives no warning: the format it shows is still the track's. The format's color stays as it was, because the format is still the track's. RateCue reads Music's volume and never changes it. Full scale is no claim about the samples either: RateCue does not read Music's equalizer, Sound Check or Sound Enhancer. [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume) says what this rests on and what has not been measured.
 
 A reading turns green only when separate parts of Music agree on it: the stream Music selected for the item, the format its decoder then reported, and the track's sample rate. Anything less stays amber, and a bit depth RateCue does not know is not guessed. When the cues disagree, RateCue shows the best information it has, as an estimate. [How a format is confirmed](DEVELOPER-ENGINEER.md#how-a-format-is-confirmed) gives the cross-check, the counts behind it, and the bit-depth model that produces the amber estimates.
 
@@ -79,9 +79,9 @@ RateCue is not in the audio path. It installs no driver, creates no virtual devi
 
 ## Let your DAC follow the music
 
-Optional, experimental, and off until you turn it on. Choose your DAC under **Select Output Device**, then enable **MIDI Setup Switcher**. When a track's format differs from the device's setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup, and reads the device back to confirm it. With **Match Bit Depth** on (the default) it sets the bit depth along with the sample rate.
+Optional, in beta, and off until you turn it on. Choose your DAC under **Select Output Device**, then enable **MIDI Setup Switcher**. When a track's format differs from the device's setting, RateCue changes the setting, as you would by hand in Audio MIDI Setup, and reads the device back to confirm it. With **Match Bit Depth** on (the default) it sets the bit depth along with the sample rate.
 
-RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be playing to and that no other app is playing to, and only within a short deadline of learning the format. Evidence that arrives late changes nothing. **Switch Ahead of Track Change**, off by default, sets the next track's format just before the current track ends, and as soon as Music is told to skip to the next track or go back to the one before. **Pause Music While the Device Switches**, also off by default, pauses Music for the write made before a track ends and starts it again when the device reports the new format, so nothing is skipped; the cost is a short silence. A write made on a skip or on going back does not pause Music. From 0.4.1 on that also covers a command that reaches Music from outside its window, such as one made in the iTunes Remote app on iOS; 0.4.0 covered a command made in Music's window only. Both options are experimental and have been timed on one interface, a Schiit Eitr 2: Switch Ahead at natural track changes, on skips and on going back, and the pause at natural track changes.
+RateCue writes only to a USB or Thunderbolt device that Music is confirmed to be playing to and that no other app is playing to, and only within a short deadline of learning the format. Evidence that arrives late changes nothing. **Switch Ahead of Track Change**, off by default, sets the next track's format just before the current track ends, and as soon as Music is told to skip to the next track or go back to the one before. **Pause Music While the Device Switches**, also off by default, pauses Music for the write made before a track ends and starts it again when the device reports the new format, so nothing is skipped; the cost is a short silence. A write made on a skip or on going back does not pause Music. From 0.4.1 on that also covers a command that reaches Music from outside its window, such as one made in the iTunes Remote app on iOS; 0.4.0 covered a command made in Music's window only. Both options are in beta and have been timed on one interface, a Schiit Eitr 2: Switch Ahead at natural track changes, on skips and on going back, and the pause at natural track changes.
 
 [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher) has the rules, the deadlines and what has been observed on a DAC.
 
@@ -100,7 +100,7 @@ Each change is written to **Advanced Diagnostics → Logs…**. [Keep Alerts Off
 
 ## Music panel estimates
 
-RateCue can also read the format Music shows in its own Lossless panel. **Music Evidence → Read Open Music Lossless Panel…** reads a panel you have opened. **Music Evidence → Automatically Read Music Panel (Experimental)** opens the panel and reads it for you. Both need Accessibility access, which **Music Evidence → Accessibility Access…** checks or requests, and a panel reading always stays amber.
+RateCue can also read the format Music shows in its own Lossless panel. **Music Evidence → Read Open Music Lossless Panel…** reads a panel you have opened. **Music Evidence → Automatically Read Music Panel (Beta)** opens the panel and reads it for you. Both need Accessibility access, which **Music Evidence → Accessibility Access…** checks or requests, and a panel reading always stays amber.
 
 [Music panel estimates](DEVELOPER-ENGINEER.md#music-panel-estimates) describes the timing, the limits and what can go wrong.
 
@@ -117,6 +117,61 @@ ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
 ```
 
 The [command reference](DEVELOPER-ENGINEER.md#command-line) lists every command and says which ones change anything. If you ran a script with LosslessSwitcher's **Select Script…**, [Run a script when the device format changes](DEVELOPER-ENGINEER.md#run-a-script-when-the-device-format-changes) shows how to run the same script from `menu-status`. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
+
+Two short scripts show what `menu-status` is for. Both only read: neither changes a setting or what is playing. They use `jq`, which macOS includes.
+
+**What is playing, in one line.** Save it as a script, or bind it to a key or a status line:
+
+```sh
+#!/bin/sh
+# What is playing, in one line: the track's format, how sure RateCue is, the device, and what is next.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+status=$("$ratecue" menu-status 2>/dev/null) || { echo "RateCue is not running"; exit 1; }
+printf '%s' "$status" | jq -r '
+    def format(rate; depth): "\(rate / 1000) kHz / \(if depth then "\(depth)-bit" else "—" end)";
+    if .displayRateHz == null then "No format to show"
+    else
+        (if .displayLossy then "\(.displayRateHz / 1000) kHz / lossy" else format(.displayRateHz; .displayBitDepth) end)
+        + (if .certaintyLevel == "decoderConfirmed" or .certaintyLevel == "verified" then ", confirmed" else ", an estimate" end)
+        + (if .deviceRateHz then "  |  device " + format(.deviceRateHz; .deviceBitDepth) else "" end)
+        + (if .upcoming then "  |  next " + format(.upcoming.rateHz; .upcoming.bitDepth) else "" end)
+    end'
+```
+
+It prints a line such as `44.1 kHz / 24-bit, confirmed  |  device 44.1 kHz / 24-bit  |  next 44.1 kHz / 16-bit`.
+
+**Watch for anything that changes the audio.** Leave this running in a Terminal window. It says when Music's volume is below full, when another rate switcher is running, when macOS plays alerts through your output device, and when the device is not at the rate of a confirmed track or is at a lower bit depth. It says `all clear` when that has passed:
+
+```sh
+#!/bin/sh
+# Says when something stands between the track and the DAC, and when it has gone. It looks every two
+# seconds and speaks only when what it finds has held for two looks, so a track change does not set it off.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+previous=
+reported=
+while sleep 2; do
+    found=$("$ratecue" menu-status 2>/dev/null | jq -r '
+        select(.playbackState == "playing") |
+        (.certaintyLevel == "decoderConfirmed" or .certaintyLevel == "verified") as $confirmed |
+        [ (select(.musicVolume != null and .musicVolume < 100)
+              | "Music volume is at \(.musicVolume)%, so Music is scaling every sample"),
+          (.otherRateSwitchers // [] | select(length > 0)
+              | "\(join(" and ")) is running and can change the device too"),
+          (select(.alertsOnOutputDevice == true)
+              | "macOS plays alerts through the output device"),
+          (select($confirmed and .deviceRateHz != null and .deviceRateHz != .displayRateHz)
+              | "the device is at \(.deviceRateHz / 1000) kHz for a \(.displayRateHz / 1000) kHz track"),
+          (select($confirmed and .deviceBitDepth != null and .displayBitDepth != null and .deviceBitDepth < .displayBitDepth)
+              | "the device is at \(.deviceBitDepth)-bit for a \(.displayBitDepth)-bit track")
+        ] | join("; ")')
+    if [ "$found" != "$previous" ]; then previous=$found; continue; fi
+    [ "$found" = "$reported" ] && continue
+    reported=$found
+    echo "$(date '+%H:%M:%S')  ${found:-all clear}"
+done
+```
+
+[More scripts that read `menu-status`](DEVELOPER-ENGINEER.md#more-scripts-that-read-menu-status) has three more: a listening log, a count of how much of what you played was hi-res, and a record of how early the device switched. It also says what has been run of all five.
 
 ## Build and run
 
@@ -146,7 +201,7 @@ Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the
 - **RateCue will not open from an account that is not an administrator:** when macOS asks for credentials, enter an administrator's name and password. If RateCue still does not open, open it once from an administrator account on the same Mac and approve it there, then open it from your own account. On Dec 5, 2026, on a MacBook Air, the 0.4.1 download did not open from a standard account after macOS asked for credentials and they were entered, perhaps incorrectly, and it opened from that account once it had been opened from an administrator account. [If something goes wrong](INSTALL.md#if-something-goes-wrong) in the installation guide has the steps and what is not known.
 - **Music Automation denied:** grant access under **Privacy & Security → Automation**. The bundled app and terminal-launched CLI may require separate grants; `authorize-music` requests access for the CLI.
 - **Accessibility enabled but RateCue reports denied:** check **Music Evidence → Accessibility Access…** for the running build. Development builds should use the persistent `RateCue Local Development` signing identity; if a different identity was used, restore that identity before reauthorizing the exact `RateCue.app`.
-- **Amber for a track or two after RateCue starts:** this is expected. RateCue turns a reading green by checking Music's decoder report against the stream label Music logged before the track played, and it keeps those labels only while it runs. Started or restarted while Music plays, it looks back through Music's log for the label of the playing track and does not always find it, and the next track's label may have been logged before RateCue started too. Those tracks show what the decoder reports, as an amber estimate. Green returns with the first track Music queues after RateCue started. [Known behavior: estimates after RateCue starts](DEVELOPER-ENGINEER.md#known-behavior-estimates-after-ratecue-starts) has a timed example.
+- **Amber for a track or two after RateCue starts:** this is expected the first time RateCue runs, and whenever it was not running when Music queued the track. RateCue turns a reading green by checking Music's decoder report against the stream label Music logged before the track played, and Music logs that label once. A track queued while RateCue was not running has no label RateCue can read, and often the next track has none either. Those tracks show what the decoder reports, as an amber estimate, and green returns with the first track Music queues while RateCue runs. Restarting RateCue does not lose the labels: it keeps the ones it has read and reads them back. If a track RateCue had seen queued is amber after a restart, resume it or start it over, and it turns green when Music reports it again. [Known behavior: estimates after RateCue starts](DEVELOPER-ENGINEER.md#known-behavior-estimates-after-ratecue-starts) has timed examples.
 - **Automatic depth waits or shows `—`:** Music must be playing with Now Playing available. The automatic reader can reopen an open panel or briefly open a closed panel, even while Music is active. Check **Advanced Diagnostics** for failures. For a track Music plays as a lossy file it reads **Not read**: such a track has no Lossless panel.
 - **`⚠ Music's Digital Volume Is at 70%…` in the menu:** Music's own volume control is below full scale, and Music makes every sample smaller before the audio reaches the device. Set the slider in Music's window to full and set the listening level on your DAC or amplifier. RateCue does not change Music's volume.
 - **`⚠ LosslessSwitcher Is Running…` in the menu:** LosslessSwitcher changes the device's sample rate too. With RateCue's MIDI Setup Switcher on as well, each can undo the other's change. Use one of them. RateCue does not quit other apps.

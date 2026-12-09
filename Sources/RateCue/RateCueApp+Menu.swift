@@ -28,10 +28,11 @@ extension RateCueApp {
             append("Up Next: \(upcomingText(upcoming))")
         }
         append("Status: \(status(sample: sample))")
-        if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers) {
+        // Both lines are warnings for a listener who has RateCue set the device, and show only then.
+        if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showOtherSwitcherWarning))
         }
-        if let title = MusicVolume.menuTitle(for: musicVolume) {
+        if let title = MusicVolume.menuTitle(for: musicVolume, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showMusicVolumeWarning)).toolTip = MusicVolume.toolTip
         }
         append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
@@ -63,7 +64,7 @@ extension RateCueApp {
                 automatic ? .on : .off
         }
         append(
-            "MIDI Setup Switcher (Experimental)",
+            "MIDI Setup Switcher (Beta)",
             action: #selector(toggleMIDISetupSwitcher)
         ).state = settings.midiSetupSwitcher ? .on : .off
         if settings.midiSetupSwitcher {
@@ -84,10 +85,10 @@ extension RateCueApp {
             }
             predictive.addItem(.separator())
             append(
-                "Pause Music While the Device Switches (Experimental)",
+                "Pause Music While the Device Switches (Beta)",
                 action: #selector(togglePauseDuringSwitch), to: predictive
             ).state = settings.midiSetupPauseDuringSwitch ? .on : .off
-            let parent = append("Switch Ahead of Track Change (Experimental)")
+            let parent = append("Switch Ahead of Track Change (Beta)")
             parent.indentationLevel = 1
             parent.submenu = predictive
         }
@@ -100,7 +101,7 @@ extension RateCueApp {
 
         let musicEvidence = NSMenu(title: "Music Evidence")
         append(
-            "Automatically Read Music Panel (Experimental)",
+            "Automatically Read Music Panel (Beta)",
             action: #selector(toggleAutomaticPanelRead), to: musicEvidence
         ).state = settings.autoReadMusicPanel ? .on : .off
         let panelAvailable = panelTask == nil && automaticPanelTask == nil
@@ -210,7 +211,7 @@ extension RateCueApp {
         append("Copy Diagnostics", action: #selector(copyDiagnostics), to: diagnostics)
         if firstTrackTraceEnabled {
             if firstTrackTrace != nil {
-                append("Copy First-Track Trace (Experimental)", action: #selector(copyFirstTrackTrace), to: diagnostics)
+                append("Copy First-Track Trace (Beta)", action: #selector(copyFirstTrackTrace), to: diagnostics)
                 append("Delete First-Track Trace / Stop Capture", action: #selector(deleteFirstTrackTrace), to: diagnostics)
             }
             append("Restart First-Track Capture", action: #selector(restartFirstTrackTrace), to: diagnostics)
@@ -223,7 +224,7 @@ extension RateCueApp {
         }
         let developer = NSMenu(title: "Developer Mode")
         append(
-            "Developer Mode (Experimental)",
+            "Developer Mode (Beta)",
             action: #selector(toggleDeveloperMode), to: developer
         ).state = settings.developerMode ? .on : .off
         developer.addItem(.separator())

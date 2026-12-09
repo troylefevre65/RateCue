@@ -117,10 +117,10 @@ struct SessionOptionsTests {
     }
 
     @Test func warningSaysWhatToDoAndThatRateCueQuitsNothing() throws {
-        #expect(OtherRateSwitchers.menuTitle(for: []) == nil)
+        #expect(OtherRateSwitchers.menuTitle(for: [], rateCueSwitches: true) == nil)
         #expect(OtherRateSwitchers.warning(for: [], rateCueSwitches: true) == nil)
         #expect(OtherRateSwitchers.enablingNote(for: []) == "")
-        #expect(OtherRateSwitchers.menuTitle(for: ["LosslessSwitcher"]) == "⚠ LosslessSwitcher Is Running…")
+        #expect(OtherRateSwitchers.menuTitle(for: ["LosslessSwitcher"], rateCueSwitches: true) == "⚠ LosslessSwitcher Is Running…")
 
         let both = try #require(OtherRateSwitchers.warning(for: ["LosslessSwitcher"], rateCueSwitches: true))
         #expect(both.title == "LosslessSwitcher is running")
@@ -129,21 +129,48 @@ struct SessionOptionsTests {
         #expect(both.detail.contains("Quit LosslessSwitcher, or turn off MIDI Setup Switcher here"))
         #expect(both.detail.hasSuffix("RateCue does not quit other apps."))
 
-        let watching = try #require(OtherRateSwitchers.warning(for: ["LosslessSwitcher"], rateCueSwitches: false))
-        #expect(watching.title == "LosslessSwitcher is running")
-        #expect(watching.detail.contains("RateCue is only showing the format at the moment"))
-        #expect(watching.detail.contains("Quit LosslessSwitcher before you turn on MIDI Setup Switcher here."))
-        #expect(watching.detail.hasSuffix("RateCue does not quit it for you."))
-
+        // Turning switching on is when the conflict begins, and the prompt for it says so.
         #expect(OtherRateSwitchers.enablingNote(for: ["LosslessSwitcher"])
             == "\n\nLosslessSwitcher is running and also changes this device's sample rate. With both switching, each can undo the other's change. Quit LosslessSwitcher first.")
 
         // More than one, should another switcher be added to the list.
-        #expect(OtherRateSwitchers.menuTitle(for: ["LosslessSwitcher", "Another"]) == "⚠ LosslessSwitcher and Another Are Running…")
-        let two = try #require(OtherRateSwitchers.warning(for: ["LosslessSwitcher", "Another"], rateCueSwitches: false))
+        #expect(OtherRateSwitchers.menuTitle(for: ["LosslessSwitcher", "Another"], rateCueSwitches: true)
+            == "⚠ LosslessSwitcher and Another Are Running…")
+        let two = try #require(OtherRateSwitchers.warning(for: ["LosslessSwitcher", "Another"], rateCueSwitches: true))
         #expect(two.title == "LosslessSwitcher and Another are running")
         #expect(two.detail.hasPrefix("LosslessSwitcher and Another also change the sample rate"))
-        #expect(two.detail.hasSuffix("RateCue does not quit them for you."))
+        #expect(two.detail.contains("Quit LosslessSwitcher and Another, or turn off MIDI Setup Switcher here"))
+    }
+
+    /// A setting RateCue cannot act on is not switching. Auto Switch left on by an earlier build, in a
+    /// build that lists no qualified output and so has no such option in its menu, brings no warning on.
+    @Test func autoSwitchCountsAsSwitchingOnlyWhereTheBuildOffersIt() {
+        var settings = RateCueSettings()
+        #expect(!settings.switchesDevice(autoSwitchOffered: false))
+        #expect(!settings.switchesDevice(autoSwitchOffered: true))
+        settings.autoSwitch = true
+        #expect(!settings.switchesDevice(autoSwitchOffered: false))
+        #expect(settings.switchesDevice(autoSwitchOffered: true))
+        settings.midiSetupSwitcher = true
+        #expect(settings.switchesDevice(autoSwitchOffered: false))
+        settings.autoSwitch = false
+        #expect(settings.switchesDevice(autoSwitchOffered: true))
+        settings.midiSetupSwitcher = false
+        #expect(!settings.switchesDevice(autoSwitchOffered: true))
+    }
+
+    /// While RateCue only shows the format, another switcher cannot undo anything RateCue does: no mark,
+    /// no line in the menu and nothing for the line to explain. The name is still found and still logged.
+    @Test func aSwitcherIsWarnedOfOnlyWhileRateCueSwitchesToo() {
+        let running = ["LosslessSwitcher"]
+        #expect(OtherRateSwitchers.warns(of: running, rateCueSwitches: true))
+        #expect(!OtherRateSwitchers.warns(of: running, rateCueSwitches: false))
+        #expect(!OtherRateSwitchers.warns(of: [], rateCueSwitches: true))
+        #expect(!OtherRateSwitchers.warns(of: [], rateCueSwitches: false))
+        #expect(OtherRateSwitchers.menuTitle(for: running, rateCueSwitches: false) == nil)
+        #expect(OtherRateSwitchers.warning(for: running, rateCueSwitches: false) == nil)
+        #expect(OtherRateSwitchers.menuTitle(for: ["LosslessSwitcher", "Another"], rateCueSwitches: false) == nil)
+        #expect(OtherRateSwitchers.logLines(from: [], to: running).count == 1)
     }
 
     @Test func sessionLogRecordsASwitcherStartingAndQuitting() {

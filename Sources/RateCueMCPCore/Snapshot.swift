@@ -158,12 +158,19 @@ public enum FormatOutput {
               (s.otherRateSwitchers ?? []).count <= 8,
               (s.otherRateSwitchers ?? []).allSatisfy(OtherRateSwitchers.knownNames.contains),
               s.musicVolume.map({ MusicVolume.reading($0) != nil }) ?? true,
+              s.keptStreamLabels.map({
+                  (1...DecoderLifecycleTracker.capacity).contains($0.items)
+                      && MenuDiagnosticsSnapshot.KeptStreamLabels.uses.contains($0.use)
+              }) ?? true,
               s.resourceUse?.processorPercent.map({ $0.isFinite && $0 >= 0 }) ?? true,
               s.resourceUse.map({ $0.memoryBytes <= UInt64(Int.max) }) ?? true
         else { throw SnapshotError.invalid }
         // A lossy rendition has a rate and no source bit depth; an unknown format has no field at all.
         guard !lossy || (s.displayRateHz != nil && s.displayBitDepth == nil),
               certainty != .unknown || (s.displayRateHz == nil && s.displayBitDepth == nil && !lossy)
+        else { throw SnapshotError.invalid }
+        // Only a format Music's decoder confirmed can rest on a kept label, and only while one is held.
+        guard s.labelFromEarlierRun != true || (certainty == .decoderConfirmed && s.keptStreamLabels != nil)
         else { throw SnapshotError.invalid }
 
         let upcoming: Any = s.upcoming.map {
@@ -185,6 +192,11 @@ public enum FormatOutput {
             "otherRateSwitchers": s.otherRateSwitchers ?? [],
             "alertsOnOutputDevice": s.alertsOnOutputDevice as Any? ?? null,
             "musicVolume": s.musicVolume as Any? ?? null,
+            "switchesDevice": s.switchesDevice as Any? ?? null,
+            "labelFromEarlierRun": s.labelFromEarlierRun as Any? ?? null,
+            "keptStreamLabels": s.keptStreamLabels.map {
+                ["items": $0.items, "use": $0.use] as [String: Any]
+            } ?? null,
             // Music's own text for the file is free-form, so only what it was taken to mean is returned.
             "fileKindSaysLossy": s.trackKind.flatMap(TrackKind.isLossy) as Any? ?? null,
             "processorPercent": s.resourceUse?.processorPercent as Any? ?? null,
@@ -204,6 +216,13 @@ public enum FormatOutput {
                 "bitDepth": ["type": "integer", "minimum": 1, "maximum": 32], "changesCurrentItem": boolean
             ]
         ]
+        let keptStreamLabels: [String: Any] = [
+            "type": ["object", "null"], "additionalProperties": false, "required": ["items", "use"],
+            "properties": [
+                "items": ["type": "integer", "minimum": 1, "maximum": DecoderLifecycleTracker.capacity],
+                "use": ["enum": MenuDiagnosticsSnapshot.KeptStreamLabels.uses]
+            ]
+        ]
         let properties: [String: Any] = [
             "snapshotAt": ["type": "string", "format": "date-time"],
             "playbackState": ["enum": states + [null] as [Any]],
@@ -218,6 +237,9 @@ public enum FormatOutput {
             ],
             "alertsOnOutputDevice": ["type": ["boolean", "null"]],
             "musicVolume": ["type": ["integer", "null"], "minimum": 0, "maximum": MusicVolume.full],
+            "switchesDevice": ["type": ["boolean", "null"]],
+            "labelFromEarlierRun": ["type": ["boolean", "null"]],
+            "keptStreamLabels": keptStreamLabels,
             "fileKindSaysLossy": ["type": ["boolean", "null"]],
             "processorPercent": ["type": ["number", "null"], "minimum": 0],
             "memoryBytes": ["type": ["integer", "null"], "minimum": 0]

@@ -17,11 +17,11 @@ public enum RateCueCLI {
         --local-audio <file-or-folder> | --clear-local-audio
         --monitor-music <on|off>
         --auto-switch <on|off>
-        --midi-setup-switcher <on|off>         Experimental: switch the selected device before the track-start deadline.
+        --midi-setup-switcher <on|off>         Beta: switch the selected device before the track-start deadline.
         --midi-match-bit-depth <on|off>        Let that switcher also set the device's output bit depth (default on).
-        --midi-switch-ahead <off|0...1000>     Experimental: write the next track's buffered format this many
+        --midi-switch-ahead <off|0...1000>     Beta: write the next track's buffered format this many
                                                milliseconds before the predicted track end.
-        --midi-switch-pause <on|off>           Experimental: pause Music while that early write takes effect
+        --midi-switch-pause <on|off>           Beta: pause Music while that early write takes effect
                                                (default off).
         --show-rate <on|off>
         --show-depth <on|off>
@@ -32,7 +32,7 @@ public enum RateCueCLI {
         --keep-alerts-off-output <on|off>      When macOS plays alerts and sound effects through the device
                                                chosen with --device, send them to the Mac's built-in
                                                output (default on).
-        --auto-read-panel <on|off>             Experimental: lets the menu app operate Music's Lossless panel.
+        --auto-read-panel <on|off>             Beta: lets the menu app operate Music's Lossless panel.
         --camera-verification <on|off>         Does not request camera access; grant it in the menu first.
         --relay-verification <on|off>          Does not request microphone access; grant it in the menu first.
         --developer-mode <on|off>              Enable the StreamWatch developer status/control surface.

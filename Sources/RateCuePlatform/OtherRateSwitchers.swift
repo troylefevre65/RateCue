@@ -12,8 +12,9 @@ public struct RunningAppIdentity: Equatable, Sendable {
     }
 }
 
-/// Other apps that change the output device's sample rate to follow Music. RateCue reports that one is
-/// running. It never quits, pauses or changes one.
+/// Other apps that change the output device's sample rate to follow Music. RateCue warns that one is
+/// running only while it is set to change the device itself: until then it only shows the format, and
+/// the two cannot undo each other's work. It never quits, pauses or changes one.
 public enum OtherRateSwitchers {
     struct Known {
         let name: String
@@ -48,29 +49,27 @@ public enum OtherRateSwitchers {
         names.count <= 1 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + " and " + names.last!
     }
 
-    /// The line in the menu. Nil when none is running.
-    public static func menuTitle(for names: [String]) -> String? {
-        names.isEmpty ? nil : "⚠ \(list(names)) \(names.count == 1 ? "Is" : "Are") Running…"
+    /// Whether RateCue warns of them: only while it is set to change the device too.
+    public static func warns(of names: [String], rateCueSwitches: Bool) -> Bool {
+        rateCueSwitches && !names.isEmpty
     }
 
-    /// What the menu line explains. `rateCueSwitches` is true when RateCue is set to change the device too.
+    /// The line in the menu. Nil when none is running, and while RateCue only shows the format.
+    public static func menuTitle(for names: [String], rateCueSwitches: Bool) -> String? {
+        warns(of: names, rateCueSwitches: rateCueSwitches)
+            ? "⚠ \(list(names)) \(names.count == 1 ? "Is" : "Are") Running…" : nil
+    }
+
+    /// What the menu line explains. Nil when none is running, and while RateCue only shows the format.
     public static func warning(for names: [String], rateCueSwitches: Bool) -> (title: String, detail: String)? {
-        guard !names.isEmpty else { return nil }
+        guard warns(of: names, rateCueSwitches: rateCueSwitches) else { return nil }
         let apps = list(names)
         let verb = names.count == 1 ? "changes" : "change"
-        let pronoun = names.count == 1 ? "it" : "them"
-        let detail = rateCueSwitches
-            ? """
-                \(apps) also \(verb) the sample rate of your output device, and so does RateCue while its switching is on. With both at work, each can undo the other's change: the device may switch more than once at a track change, or end on the wrong format.
+        return ("\(apps) \(names.count == 1 ? "is" : "are") running", """
+            \(apps) also \(verb) the sample rate of your output device, and so does RateCue while its switching is on. With both at work, each can undo the other's change: the device may switch more than once at a track change, or end on the wrong format.
 
-                Use one of them. Quit \(apps), or turn off MIDI Setup Switcher here (and Auto Switch Sample Rate, if it is on) and let RateCue only show the format. RateCue does not quit other apps.
-                """
-            : """
-                \(apps) also \(verb) the sample rate of your output device. RateCue is only showing the format at the moment, so the two do not get in each other's way.
-
-                Quit \(apps) before you turn on MIDI Setup Switcher here. With both switching, each can undo the other's change. RateCue does not quit \(pronoun) for you.
-                """
-        return ("\(apps) \(names.count == 1 ? "is" : "are") running", detail)
+            Use one of them. Quit \(apps), or turn off MIDI Setup Switcher here (and Auto Switch Sample Rate, if it is on) and let RateCue only show the format. RateCue does not quit other apps.
+            """)
     }
 
     /// A paragraph for the prompt that turns one of RateCue's switching options on. Empty when none is running.

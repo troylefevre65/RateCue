@@ -4,8 +4,9 @@ import Foundation
 
 /// Music's own volume control: the application's `sound volume` in its scripting dictionary, 0 to 100.
 /// It is a digital control, separate from the Mac's volume and from any volume control on the device:
-/// below 100 it makes the samples smaller. RateCue reads it and says when it is below full scale. It
-/// never changes it.
+/// below 100 it makes the samples smaller. RateCue reads it, and warns when it is below full scale only
+/// while RateCue is set to change the device's format: until then RateCue only shows the track's format,
+/// which the volume does not alter. It never changes it.
 public enum MusicVolume {
     /// Full scale: the one setting at which this control leaves the samples alone.
     public static let full = 100
@@ -39,9 +40,16 @@ public enum MusicVolume {
         return waited >= readInterval && (!trackChangeNear || waited >= longestDeferral)
     }
 
-    /// The line in the menu. Nil at full scale and when the volume is not known.
-    public static func menuTitle(for volume: Int?) -> String? {
-        guard isReduced(volume), let volume else { return nil }
+    /// Whether RateCue warns of it: below full scale, and only while RateCue is set to change the device's
+    /// format.
+    public static func warns(_ volume: Int?, rateCueSwitches: Bool) -> Bool {
+        rateCueSwitches && isReduced(volume)
+    }
+
+    /// The line in the menu. Nil at full scale, when the volume is not known, and while RateCue only
+    /// shows the format.
+    public static func menuTitle(for volume: Int?, rateCueSwitches: Bool) -> String? {
+        guard warns(volume, rateCueSwitches: rateCueSwitches), let volume else { return nil }
         return "⚠ Music's Digital Volume Is at \(volume)%…"
     }
 
@@ -51,9 +59,10 @@ public enum MusicVolume {
         + "recording, and the music sits closer to the DAC's own noise. At full scale, 100%, Music's control "
         + "leaves the samples alone, so set the listening level on your DAC or amplifier."
 
-    /// What the menu line explains. Nil at full scale and when the volume is not known.
-    public static func warning(for volume: Int?) -> (title: String, detail: String)? {
-        guard isReduced(volume), let volume else { return nil }
+    /// What the menu line explains. Nil at full scale, when the volume is not known, and while RateCue
+    /// only shows the format.
+    public static func warning(for volume: Int?, rateCueSwitches: Bool) -> (title: String, detail: String)? {
+        guard warns(volume, rateCueSwitches: rateCueSwitches), let volume else { return nil }
         return ("Music's digital volume is at \(volume)%", """
             Music has its own volume control, separate from the Mac's volume, and it is below full scale. It is a digital control: Music turns the audio down by making every sample smaller, before the audio reaches your output device. The rate and bit depth RateCue shows are still the track's, but the device is sent a quieter copy of the track and not the samples Music decoded.
 

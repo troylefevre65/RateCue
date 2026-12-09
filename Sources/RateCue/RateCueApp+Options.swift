@@ -77,11 +77,11 @@ extension RateCueApp {
         let prompt = NSAlert()
         prompt.messageText = "Enable MIDI Setup Switcher?"
         prompt.informativeText = """
-            This experimental module consumes only current RateCue decoder or freshly observed panel evidence for the active track. It may change the selected Core Audio device's sample rate and, with Match Bit Depth on, its output bit depth before the short switch deadline. Late evidence never triggers a write.
+            This beta module consumes only current RateCue decoder or freshly observed panel evidence for the active track. It may change the selected Core Audio device's sample rate and, with Match Bit Depth on, its output bit depth before the short switch deadline. Late evidence never triggers a write.
 
             A missed deadline leaves the current track unchanged. The current device, route, and playback context must remain stable for a write.
             """ + OtherRateSwitchers.enablingNote(for: otherSwitchers)
-        prompt.addButton(withTitle: "Enable Experimental Switching")
+        prompt.addButton(withTitle: "Enable Beta Switching")
         prompt.addButton(withTitle: "Cancel")
         NSApp.activate()
         if prompt.runModal() == .alertFirstButtonReturn {

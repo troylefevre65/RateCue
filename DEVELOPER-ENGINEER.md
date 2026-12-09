@@ -78,6 +78,7 @@ Music.app
 
 RateCue menu app
   ├─ writes  ~/Library/Application Support/RateCue/menu-status.json ─▶ CLI, RateCueMCP, StreamWatch
+  ├─ keeps   ~/Library/Application Support/RateCue/stream-labels.json ─▶ its own next run
   └─ answers requests (distributed notification + one response file) ◀─ CLI, RateCueMCP
 ```
 
@@ -85,6 +86,7 @@ RateCue menu app
 - **The unified log.** While **Monitor Apple Music** is on, the app keeps one `/usr/bin/log stream --style ndjson` child with a fixed predicate. Bounded `log show` reads fill gaps.
 - **Core Audio.** Property reads and listeners on the system, device, stream and process objects. Three properties are ever written: two set a device's format, behind the guards in [Writing a format](#writing-a-format), and one chooses the device for alerts and sound effects ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)). RateCue does no audio input or output.
 - **The snapshot.** The app writes `menu-status.json` atomically. `menu-status`, the MCP helper and [StreamWatch](https://github.com/troylefevre65/StreamWatch) read it.
+- **The kept labels.** The app writes `stream-labels.json` as Music names the variants of its items, and reads it back when it starts. Nothing else reads it. See [Stream labels kept between runs](#stream-labels-kept-between-runs).
 - **The request channel.** A client posts a distributed notification naming an allowlisted action, and the app answers in one owner-only file. See [How the channels work](#how-the-channels-work).
 - **Other apps.** RateCue reads the list of running apps to see whether LosslessSwitcher is among them, and only reports it. See [Other rate switchers](#other-rate-switchers).
 - **Its own cost.** RateCue reads the system's accounting for itself and for the processes it started, and shows it in **Advanced Diagnostics**. See [Processor and memory use](#processor-and-memory-use).
@@ -124,7 +126,7 @@ The item is an `NSStatusItem` whose button carries an image and a title ([`main.
 
   The light set is not from the icon. The icon's cyan all but vanishes on a light bar, so each color there is a darker one of the same hue. The mark's colors never follow the reading: green and amber belong to the title. The target is gold, not the orange of an estimate, and on a light bar it was moved further from that orange for the same reason.
 - **The title** comes from `FormatDisplay.statusBarTitle`. While a track plays and at least one field is switched on, it is the format, with `—` for a field that is not known. Otherwise it is `MenuBarBrand.idleName`, which is `RateCue`.
-- **A warning** leads the item. Its mark `⚠` is drawn in the same image as RateCue's mark, to its left and 4 points from it, so that the mark and the format stay together. It is the menu bar font's own glyph, centered on the mark's middle line: in the bar's text color beside a colored mark, and part of the template otherwise. Every warning uses it: a failed or refused device write, another rate switcher running while RateCue switches, and [Music's digital volume](#musics-digital-volume) below full scale. The image is then wider by the glyph and the space, 15 points with the font of macOS 27.2. From 0.4.0, which added RateCue's mark, until 0.6.0 the `⚠` was the first character of the title and so stood between the mark and the format. `menu-status` gives the item as text in `menuTitle`, with the `⚠` first, as it always has (`MenuBarBrand.itemText`).
+- **A warning** leads the item. Its mark `⚠` is drawn in the same image as RateCue's mark, to its left and 4 points from it, so that the mark and the format stay together. It is the menu bar font's own glyph, centered on the mark's middle line: in the bar's text color beside a colored mark, and part of the template otherwise. Every warning uses it: a failed or refused device write and, while RateCue is set to switch, another rate switcher running and [Music's digital volume](#musics-digital-volume) below full scale. The image is then wider by the glyph and the space, 15 points with the font of macOS 27.2. From 0.4.0, which added RateCue's mark, until 0.6.0 the `⚠` was the first character of the title and so stood between the mark and the format. `menu-status` gives the item as text in `menuTitle`, with the `⚠` first, as it always has (`MenuBarBrand.itemText`).
 - **Dimming.** `appearsDisabled` is set while **Monitor Apple Music** is off. The item still opens its menu.
 
 | State | Menu bar |
@@ -148,9 +150,10 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | --- | --- |
 | [`Sources/RateCuePolicy/Policy.swift`](Sources/RateCuePolicy/Policy.swift) | `Confidence` (source ranking), `BitDepthCorrelationEngine` (the amber estimate), `AlignmentMachine` (the qualified Auto Switch path) and `TransitionVerification` (sensor evidence). |
 | [`Sources/RateCuePlatform/MusicObserver.swift`](Sources/RateCuePlatform/MusicObserver.swift) | Apple Events to Music: state, track identity, position, reported rate and file location; transport commands; header inspection of an authorized local file. |
-| [`Sources/RateCuePlatform/MusicProcess.swift`](Sources/RateCuePlatform/MusicProcess.swift) | Keeps following the Music process across lookups that come back empty for a moment. |
-| [`Sources/RateCuePlatform/DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift) | The parser for the three log records, the lifecycle tracker, and the `log stream` feed. |
-| [`Sources/RateCuePlatform/MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing. |
+| [`Sources/RateCuePlatform/MusicProcess.swift`](Sources/RateCuePlatform/MusicProcess.swift) | Keeps following the Music process across lookups that come back empty for a moment. The identity of one run of Music: its process identifier and when it started. |
+| [`Sources/RateCuePlatform/DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift) | The parser for the three log records, the lifecycle tracker, the labels it keeps between runs, and the `log stream` feed. |
+| [`Sources/RateCuePlatform/DecoderLabelStore.swift`](Sources/RateCuePlatform/DecoderLabelStore.swift) | The file of stream labels kept from one run to the next. |
+| [`Sources/RateCuePlatform/MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing, and the read of the log for the time RateCue was not running. |
 | [`Sources/RateCuePlatform/MusicFormatPanel.swift`](Sources/RateCuePlatform/MusicFormatPanel.swift) | The Accessibility reader for Music's Lossless panel. |
 | [`Sources/RateCuePlatform/FormatDisplay.swift`](Sources/RateCuePlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown, and the name when there is no format to show. |
 | [`Sources/RateCuePlatform/MenuBarBrand.swift`](Sources/RateCuePlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code: the icon's waveform and target ring, its colors for a dark and a light bar, when it has them, and whether the name stands beside it. |
@@ -158,7 +161,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/FilePlayerReport.swift`](Sources/RateCuePlatform/FilePlayerReport.swift) | What Music's file player logs about an item it plays: the codec and the rate, for a track Music's scripting interface gives no rate for. |
 | [`Sources/RateCuePlatform/AudioHardware.swift`](Sources/RateCuePlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the two write functions. |
 | [`Sources/RateCuePlatform/AudioChangeMonitor.swift`](Sources/RateCuePlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
-| [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The experimental switcher: decision, deadline, write, readback, continuity check and predictive timing. |
+| [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The beta switcher: decision, deadline, write, readback, continuity check and predictive timing. |
 | [`Sources/RateCuePlatform/PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift), [`RateConfirmation.swift`](Sources/RateCuePlatform/RateConfirmation.swift) | One combined observation of playback, route and devices; readback polling after a write. |
 | [`Sources/RateCuePlatform/SwitchTrial.swift`](Sources/RateCuePlatform/SwitchTrial.swift), [`QualificationFixtures.swift`](Sources/RateCuePlatform/QualificationFixtures.swift), [`PCMComparison.swift`](Sources/RateCuePlatform/PCMComparison.swift) | Hardware trials, synthetic fixtures, and offline sample comparison. |
 | [`Sources/RateCuePlatform/HardwareVerification.swift`](Sources/RateCuePlatform/HardwareVerification.swift) | Optional camera and microphone sensors for a calibrated DAC profile. No profile is packaged. |
@@ -175,6 +178,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCue/main.swift`](Sources/RateCue/main.swift) | `RateCueApp`: its state, start-up, the refresh loop, and the wiring between evidence, display and switching. After the class, the dispatch of CLI commands and the start of the app. |
 | [`RateCueApp+Switcher.swift`](Sources/RateCue/RateCueApp+Switcher.swift) | When the MIDI Setup Switcher writes the device's format, and the writes **Switch Ahead of Track Change** makes before a boundary, on a skip and on a step back. |
 | [`RateCueApp+DecoderEvidence.swift`](Sources/RateCue/RateCueApp+DecoderEvidence.swift), [`RateCueApp+MusicPanel.swift`](Sources/RateCue/RateCueApp+MusicPanel.swift) | Music's decoder records as they are written, the read of its log and the track's kind; the reads of Music's Lossless panel. |
+| [`RateCueApp+KeptLabels.swift`](Sources/RateCue/RateCueApp+KeptLabels.swift) | Reading the kept stream labels back, reading Music's log for the time RateCue was not following it, and writing the labels as they change. |
 | [`RateCueApp+Menu.swift`](Sources/RateCue/RateCueApp+Menu.swift), [`RateCueApp+Options.swift`](Sources/RateCue/RateCueApp+Options.swift) | The menu, built each time it opens; the items that change an option. |
 | [`RateCueApp+Diagnostics.swift`](Sources/RateCue/RateCueApp+Diagnostics.swift) | The first-track trace, the `menu-status.json` snapshot, **Copy Diagnostics**, the log and the qualification snapshot. |
 | [`RateCueApp+DeveloperMode.swift`](Sources/RateCue/RateCueApp+DeveloperMode.swift), [`RateCueApp+Updates.swift`](Sources/RateCue/RateCueApp+Updates.swift), [`RateCueApp+About.swift`](Sources/RateCue/RateCueApp+About.swift) | Developer Mode; the check for a newer release; About, Help and Credits. |
@@ -313,7 +317,7 @@ lookup of the Music process can come back empty for one pass while Music is
 playing; RateCue treated that as Music quitting, discarded the playback
 context, and often could not rebuild it (143 of 399 tracks showed that
 interruption). It now keeps following a process the kernel still reports as
-Music. And the experimental panel reader, once depth was lost, operated
+Music. And the beta panel reader, once depth was lost, operated
 Music's Lossless panel about every 4.5 seconds for the rest of the track; it
 now backs off. The experimental LLM and MCP helper are not on the detection
 or switching path.
@@ -365,7 +369,7 @@ The probe timing is `MusicLogProbeTiming` in [`MusicLogEvidence.swift`](Sources/
 
 For a manual estimate, open Music's Lossless panel on the current track and choose **Music Evidence → Read Open Music Lossless Panel…**. Alternatively, choose **Music Evidence → Read Fresh Music Lossless Panel…**, then manually open the badge when RateCue prompts you. The timed fresh-panel workflow has timed out in a live trial. Both manual checks only read the interface. An open panel can retain the previous track's format, and even a newly opened panel is not proven to describe the delivered rendition.
 
-For experimental automatic estimates, enable **Music Evidence → Automatically Read Music Panel (Experimental)**. Leave Music's Now Playing view available. After a two-second grace period following playback, route, or reported-rate changes, which is not waited when Music gives no sample rate for the track, RateCue opens and reads a closed Lossless panel, or closes and reopens an existing panel to establish freshness, including while Music is active. Decoder lookup continues independently; a later attributable decoder result supersedes the panel estimate. No read is sent for [a catalog track Music plays as a lossy file](#a-catalog-track-music-plays-as-a-file), which has no Lossless panel. RateCue restores the open state when a panel was already open. While depth remains unknown, it tries again after 2 seconds, then 4, 8 and so on up to a minute; when the panel could be read and shows no bit depth, it waits two minutes, because that will not change within the track. Existing snapshots remain visible until those changes invalidate them. Turning off monitoring or automatic panel reading cancels an in-flight automatic read, which can leave the panel closed or open during an interrupted interaction. Failed checks appear under **Advanced Diagnostics**.
+For beta automatic estimates, enable **Music Evidence → Automatically Read Music Panel (Beta)**. Leave Music's Now Playing view available. After a two-second grace period following playback, route, or reported-rate changes, which is not waited when Music gives no sample rate for the track, RateCue opens and reads a closed Lossless panel, or closes and reopens an existing panel to establish freshness, including while Music is active. Decoder lookup continues independently; a later attributable decoder result supersedes the panel estimate. No read is sent for [a catalog track Music plays as a lossy file](#a-catalog-track-music-plays-as-a-file), which has no Lossless panel. RateCue restores the open state when a panel was already open. While depth remains unknown, it tries again after 2 seconds, then 4, 8 and so on up to a minute; when the panel could be read and shows no bit depth, it waits two minutes, because that will not change within the track. Existing snapshots remain visible until those changes invalidate them. Turning off monitoring or automatic panel reading cancels an in-flight automatic read, which can leave the panel closed or open during an interrupted interaction. Failed checks appear under **Advanced Diagnostics**.
 
 Panel reading requires Accessibility access and a recognizable Music Now Playing layout and ALAC format text. It may fail with other layouts or localizations. If depth is omitted, ambiguous, or conflicts with Music's track rate, RateCue leaves it unknown. Panel estimates stay amber and never authorize a write on the Auto Switch path. The separate [MIDI Setup Switcher](#midi-setup-switcher), when it is on, does accept a fresh panel reading that agrees with Music's track rate. Live automatic snapshots have been displayed, but same-rate 16/24-bit attribution has not been independently qualified.
 
@@ -391,6 +395,40 @@ The cross-check is what earns the green. Stream selection and rendering are sepa
 
 So the stream holds 32 bits a sample. Whether the low 16 hold music, noise or zeros cannot be told from a bit rate, because they are stored as they are in every case. Of 1,330 decoder reports with a depth, 867 were 16-bit, 459 were 24-bit, and 4 were 32-bit, all four for that item.
 
+A second such stream was seen on Dec 8, 2026. At 7:03:31 PM Music selected a variant labelled `audio-alac-stereo-44100-16` with an average bit rate of 2,332,229 bits per second, and when the item began at 7:07:23 PM the decoder reported 44.1 kHz / 32-bit. The ten other streams labelled 44.1 kHz / 16-bit that evening had a median of 937,476, and the ten labelled 44.1 kHz / 24-bit a median of 1,710,256. Its bit rate is not that of the Dec 4 item, so it is another stream. Whether it is another track is not known: Music's tag for an item means nothing after Music is started again.
+
+What RateCue did with it, from the session log and `menu-status`:
+
+| Time | What happened |
+| --- | --- |
+| 7:03:31 PM | The label was read. No write was made ahead of the track, because the device was already at 44.1 kHz / 16-bit. |
+| 7:07:23 PM | The decoder's report. The menu read `≈44.1 kHz / 32-bit`, `decoderReported`, and **MIDI Setup Switcher** began a write to 32-bit from the report. |
+| 7:07:24 PM | The device was at 44.1 kHz / 32-bit. |
+| 7:07:58 PM | The automatic read of Music's Lossless panel gave 16-bit, as the label does. The bit-depth model put 16-bit at 90%. The display stayed on the decoder's report, and the switcher logged `Switch deadline passed for 44.1 kHz / 16-bit; late evidence was not applied`. |
+
+The evidence line read `decoder 44100 Hz / 32-bit at 7:07:23 PM; shown as an estimate: the stream's label says 44.1 kHz / 16-bit`. The label had been read by the running app, not kept from an earlier run.
+
+Music reported the same track three more times that evening, and twice the device was written a second time. These rows are from the `menu-status` snapshots the StreamWatch collector saved. The session log of that run was not kept: the app was restarted at 7:17:39 PM.
+
+| Time | Decoder report | Device |
+| --- | --- | --- |
+| 7:14:15 PM | 32-bit, on a resume | 32-bit |
+| 7:15:43 PM | 32-bit, reported again at 7:15:42 PM | 32-bit, `Device set to 44.1 kHz / 32-bit.` |
+| 7:15:45 PM | The same | 16-bit, `Device set to 44.1 kHz / 16-bit.`, in the first snapshot to hold the panel's reading |
+| 7:17:10 PM | 32-bit, for a new item after a step back, reported at 7:17:09 PM | 32-bit |
+| 7:17:22 PM | The same | 16-bit, again in the first snapshot to hold the panel's reading |
+
+The menu read `≈44.1 kHz / 32-bit` throughout. At 7:15:45 PM the panel's reading came inside the four seconds in which a panel candidate may write, and the switcher wrote it: a second write two seconds into the track, to the depth the label gives. At 7:07:58 PM the reading had come too late to write. That was a fault. On the display the decoder's report outranks a panel snapshot, and the device now follows the same order: **a panel reading that disagrees with the decoder's report for the track does not move the device**. The session log then has `MIDI Setup Switcher: Music's panel reads 44.1 kHz / 16-bit; the device follows the decoder's report of 44.1 kHz / 32-bit.` The rule is `maySwitch(to:decoderReport:)` in [`MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift), and it is tested.
+
+It was seen in the running app the same evening, when the track was started over with the changed build:
+
+| Time | What happened |
+| --- | --- |
+| 7:25:36 PM | The decoder's report, 44.1 kHz / 32-bit. |
+| 7:25:37 PM | The switcher wrote 32-bit from the report: `Device set to 44.1 kHz / 32-bit.` |
+| 7:25:39 PM | The panel's reading, 16-bit, three seconds into the track and so inside its four. The session log had the line above, and no write followed. |
+| 7:26:04 PM | The device was still at 44.1 kHz / 32-bit, and the menu read `≈44.1 kHz / 32-bit`. |
+
 The rule for a disagreement is that **the best information is shown as an estimate**. Nothing is confirmed, and nothing known is left out:
 
 - A report the label does not back is never green. That is unchanged.
@@ -399,7 +437,7 @@ The rule for a disagreement is that **the best information is shown as an estima
 - It ranks below a confirmed format and above a panel snapshot and the model's estimate. Music's track rate must agree with it, as for a confirmation.
 - The decoder evidence line in **Copy Diagnostics** and `menu-status` gives both cues: `decoder 44100 Hz / 32-bit at 2:01:00 PM; shown as an estimate: the stream's label says 44.1 kHz / 16-bit`. When no label was seen it says so.
 
-**MIDI Setup Switcher** acts on the decoder's report whether or not the label backs it, as before, so the device was and is set to 32-bit for that item where the device offers it.
+**MIDI Setup Switcher** acts on the decoder's report whether or not the label backs it, as before, so the device was and is set to 32-bit for that item where the device offers it. A panel reading that says otherwise does not set it back.
 
 One kind of disagreement still leaves the depth out: when accepted evidence inside the bit-depth model points both ways, 16-bit and 24-bit, the model publishes no candidate. See [The bit-depth model](#the-bit-depth-model).
 
@@ -498,13 +536,23 @@ Not yet seen: such a track played for the first time while RateCue is running, w
 
 ### Known behavior: estimates after RateCue starts
 
-Start or restart RateCue while Music plays, and the track that is playing can show as an amber estimate, and so can the one after it. The reading turns green again at the first track whose label Music logs after RateCue started. This is expected, and it follows from what RateCue is. It gathers the cues Music gives about a track and correlates them. It has no reading of the format of its own, and it keeps the cues only in memory:
+Start RateCue while Music has a track playing or paused, and that track can show as an amber estimate, and so can the one after it. This is expected, and it follows from what RateCue is. It gathers the cues Music gives about a track and correlates them. It has no reading of the format of its own:
 
-- The tracker (`DecoderLifecycleTracker`) is empty at launch.
-- Music names an item's variant when it queues the item and when it starts buffering it, both before the item plays. In the run below it did not name it again when the track was resumed or started over.
-- A decoder report whose label only an earlier run of RateCue saw cannot be confirmed by this run. By [the cross-check](#the-cross-check), anything less than both records stays amber.
+- Music names an item's variant when it queues the item and when it starts buffering it, both before the item plays. In the two runs below it did not name it again when the track was resumed or started over.
+- By [the cross-check](#the-cross-check), a decoder report without that label stays amber.
+- Music's log does not hold the label for long. On Dec 5, 2026 the records of the afternoon before were gone by morning. On Dec 8 the player's records began at 7:45 AM.
 
-At launch RateCue tries to recover the records with the [backfill](#backfill-from-log-show). It reads the log for 30 seconds on either side of where the track should have started, which for a new run is the time now less the track's position. That misses when the track did not play straight through from its start.
+So a RateCue that was not running when Music named a variant has two places to find it:
+
+- **The log.** At launch the [backfill](#backfill-from-log-show) reads the log for 30 seconds on either side of where the track should have started, which for a new run is the time now less the track's position. That misses when the track did not play straight through from its start.
+- **The file an earlier run kept.** See [Stream labels kept between runs](#stream-labels-kept-between-runs). With it, restarting RateCue no longer costs a track its green.
+
+What is still amber:
+
+- **A track Music queued while RateCue was not running.** That is the track playing or paused the first time RateCue is run, and usually the one after it, which Music queues about a second after a track begins. Green returns at the first track whose label Music logs while RateCue runs.
+- **A track that was paused or moved within before a restart, until Music reports it again.** No decoder report is kept, and the backfill looks where the track should have started. Resume the track or start it over, and Music reports it. The kept label then confirms that report.
+
+Both runs below were made before the labels were kept.
 
 **Observed on Dec 5, 2026.** RateCue was restarted at 9:35:44 AM during a 44.1 kHz / 16-bit track that the run before had shown in green. The track had been paused at 4:31:02 PM the day before, 89 seconds in, and resumed at 9:34:37 AM.
 
@@ -526,7 +574,92 @@ At launch RateCue tries to recover the records with the [backfill](#backfill-fro
 
 **What has not been observed.** A track without a label that needs a change of device format. [MIDI Setup Switcher](#midi-setup-switcher) acts on the decoder's report with or without the label. **Switch Ahead of Track Change** needs the variant Music queued or buffered, so by its rules the write for such a track would come after the track's report, not before the track. On Dec 4, 2026 a restart during a 44.1 kHz / 24-bit track left that track at `≈44.1 kHz / —` until it ended; why the backfill missed was not recorded.
 
-RateCue does not save cues between runs. Saving the formats it has confirmed and reading them back at launch would keep the green across a restart; it has not been built.
+By the rules of the next section, the labels the earlier run held on Dec 5 would have confirmed the report of 9:36:17 AM and the next track's report at 9:40:21 AM. That is what the rules give, not something that was seen.
+
+**Observed on Dec 8, 2026.** RateCue was restarted at 5:37:09 PM while Music sat paused 117 seconds into a 44.1 kHz / 24-bit track.
+
+| Time | What Music logged for its audio player | What RateCue showed |
+| --- | --- | --- |
+| 5:41:38 PM | A play command, then one decoder report for the item, 44.1 kHz / 24-bit. No record naming a variant. | `≈44.1 kHz / 24-bit`, **Correlated bit depth, unverified** |
+| 5:43:57 PM | A go-back command, `ordered rendering`, and the same report. No variant. | The same |
+| 5:48:00 PM | A go-back command and the same report. No variant. | The same |
+
+- **The label.** Music's log held none for the item. Its player records began at 7:45 AM, and at 9:01 AM the item already stood at 117.67 seconds.
+- **The track after it.** Music queued nothing for its audio player after the restart, so the menu had no **Up Next** either.
+- **What came of it.** This run is why the labels are now kept.
+
+### Stream labels kept between runs
+
+RateCue keeps the labels it has read in `~/Library/Application Support/RateCue/stream-labels.json` and reads them back when it starts. The labels and the rules for them are `DecoderLabels` and `DecoderLifecycleTracker.restore` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift). The file is [`DecoderLabelStore.swift`](Sources/RateCuePlatform/DecoderLabelStore.swift), and the app's side is [`RateCueApp+KeptLabels.swift`](Sources/RateCue/RateCueApp+KeptLabels.swift).
+
+**What the file holds.** For each of up to 48 queue items:
+
+- Music's tag for the item;
+- the variants Music named when it queued the item and when it started buffering it, each with its time;
+- when the item began to play, if it had.
+
+With them it names the Music process the tags belong to, by process identifier and start time, and gives when the file was written and from when RateCue had followed Music's log without a break. It holds no decoder report, no track identifier and no title. A stand-in for a buffering start that named no variant is not kept, because it repeats a selection that is.
+
+**When it is written and read.** RateCue writes the file atomically when the labels change, when it quits, and when **Monitor Apple Music** is turned off. It reads it once for each tracker: at launch, and when monitoring is turned back on. A tag means nothing outside the Music process that made it, so the file is read back only when Music's process identifier and start time are the ones it names. A file for another run of Music is removed.
+
+**A kept label backs a report. It is never one.** The rule for green is unchanged: both records, for the same item. What changed is where the label may come from.
+
+- Music's log is the source either way. The file stands in for the part of the log that Music no longer holds.
+- The decoder report must be one this run reads, from the live stream or the backfill. A format is confirmed only by what Music says it is rendering now.
+- The item is matched by its tag. A RateCue that was never restarted relies on the same thing for as long as Music runs.
+- A record this run reads for itself replaces the kept copy of it.
+- When a kept label confirms a report, the decoder evidence line says so: `decoder 44100 Hz / 24-bit at 5:41:38 PM; the stream's label was kept from an earlier run of RateCue`.
+
+**What plays next is held to more.** **Up Next** and **Switch Ahead of Track Change** act on what Music selected most recently, and a kept label cannot say that Music selected nothing since. So a kept label says what is next only when Music's log has been followed without a break since Music made it:
+
+- Once the live stream has run for 3 seconds, RateCue reads Music's log for the time it was not following it, in one `log show` that starts two seconds before the file was written. It does this when that time is 15 minutes or less, the age past which a variant Music buffered no longer counts as next.
+- When the read succeeds, the kept labels made since the earlier run began following the log count toward what is next. The file carries that time forward, so this holds through any number of restarts. A stream that fails and starts again begins a new stretch, and the file is not written while the stream is down.
+- When RateCue was away longer, or the read fails twice, kept labels back a report and nothing more. **Up Next** then appears as it did before, when Music next names a variant.
+- A stand-in made from a kept label is as current as that label.
+- An item that had begun to play before the restart is never offered as next from kept records. Its reports were not kept, so there is nothing to hold a variant against.
+
+The ages past which a variant stops counting as next are unchanged: 15 minutes for one Music is buffering, and an hour for one it queued. After a pause longer than that, **Up Next** stays empty until Music names a variant again.
+
+**Limits on what is read back.** A file over 1 MiB, or one with another version number, is not read. At most 48 items are read, the most recent, and at most 8 selections of each kind for an item. A tag over 64 bytes is dropped, and so is a selection with a rate outside 8,000 to 768,000 Hz or a depth other than 16, 20, 24 or 32.
+
+**Where to look.** **Copy Diagnostics** has a **Kept stream labels** line: how many items still hold a label this run has not read for itself, and what became of the read of Music's log. The session log has a line when labels are read back, when the log for the time away is read or is not, and when a file for another run of Music is discarded.
+
+The same is given as values, for a script or an assistant. `menu-status` carries `labelFromEarlierRun`, true when the confirmed format on display rests on a kept label, and `keptStreamLabels`, absent when no item rests on one. Its `items` is the count on the **Kept stream labels** line. Its `use` is `awaitingLog` until Music's log for the time away has been read, `reportAndNext` once it has, and `reportOnly` when the time was too long or the read failed. The MCP tool `ratecue_get_format` returns both. It refuses a snapshot that says a display rests on a kept label when the display is not a decoder confirmation or no kept label is held.
+
+`decoder-status` does not read the file. It answers from Music's log alone, so for an item whose label only the file holds it shows the decoder report and no format for what is next.
+
+**What has been checked, and what has not.** [`KeptLabelsTests.swift`](Tests/RateCueTests/KeptLabelsTests.swift) covers the rules above, with the Dec 8 run as its first case. On Dec 8, 2026 the built app was started four times against a file made for the running Music process, holding one item in the device's own format:
+
+| The file | What the app did |
+| --- | --- |
+| Written 6 seconds before | Read the item back, read Music's log for the 7 seconds it had been away, and showed the item as **Up Next**. |
+| As the app itself wrote it on quitting | The same, for the 1 second it had been away. |
+| Written two hours before | Read the item back and did not offer it as next. |
+| Naming another start time for Music | Discarded the file. |
+
+Music was stopped during those four. The same evening it was tried in a listening session, with Music paused in the third track it had played:
+
+| Time | What happened | What RateCue showed |
+| --- | --- | --- |
+| 6:32:21 PM | RateCue was restarted. It read back the labels of 4 items and read Music's log for the 1 second it had been away. | **Up Next** `≈44.1 kHz / 24-bit (queued)`, from the kept label of the item Music had queued at 6:30:23 PM. **Track Format** `— / —`. |
+| 6:33:49 PM | A play command, then one decoder report for the playing item, 44.1 kHz / 24-bit. Music named no variant. | Green `44.1 kHz / 24-bit`, **Confirmed by Music's decoder**. Depth detection read 137 ms. |
+| 6:34:54 PM | A go-back command, `ordered rendering` and the same report. No variant. | Still green. The session log has no line for a change of status. |
+| 6:34:59 PM | The same again. | Still green. |
+
+The evidence line read `decoder 44100 Hz / 24-bit at 6:33:49 PM; the stream's label was kept from an earlier run of RateCue`. Those are the sequences that gave an amber estimate at 5:41:38 PM and 5:43:57 PM.
+
+The values were read from the app at 6:57 PM, after a restart at 6:57:05 PM with a track playing. Music's last decoder report for it was at 6:56:50 PM. Nothing was paused or skipped after the restart.
+
+| Time | `menu-status` |
+| --- | --- |
+| 6:57:07 PM | `certaintyLevel` `estimated`, `labelFromEarlierRun` false, `keptStreamLabels` with `items` 15 and `use` `awaitingLog`. No `upcoming`. |
+| 6:57:19 PM | `certaintyLevel` `decoderConfirmed`, `labelFromEarlierRun` true, `keptStreamLabels` with `items` 15 and `use` `reportAndNext`, and `upcoming` at 44.1 kHz / 24-bit, queued. |
+
+The session log has the read of Music's log at 6:57:09 PM. The report behind the confirmation was Music's of 6:56:50 PM, which this run read from the log after it started. `ratecue_get_format`, called through `Scripts/mcp-call.py` at 6:57:19 PM, returned the same three values, and **Copy Diagnostics** read `15 items read back from an earlier run`. `switchesDevice` was true, with **MIDI Setup Switcher** on.
+
+Not yet seen in the running app: a kept label that a report disagrees with, `use` reading `reportOnly`, and `switchesDevice` reading false.
+
+In the same session Music used an item's address again within minutes: `0x767d444000` was `I/TIX.01` and then `I/GQT.02`. A tag carries both the address and the label, and those two tags differ.
 
 ## Core Audio: what RateCue reads and writes
 
@@ -575,7 +708,7 @@ A format write also requires that the device has exactly one output stream, the 
 
 ### MIDI Setup Switcher
 
-The experimental **MIDI Setup Switcher** is separate from the existing
+The beta **MIDI Setup Switcher** is separate from the existing
 qualified-local-file Auto Switch engine. When enabled, it accepts a current
 RateCue decoder report or a fresh matching Music-panel reading for an
 unqualified catalog track and may change the selected Core Audio device's
@@ -604,7 +737,9 @@ check, and the first of each kind by a separate read of the device afterwards.
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
 a panel candidate within four seconds of the playback boundary. Late candidates
-are recorded but do not write. Because a change of rendition inside a track has
+are recorded but do not write. Nor does a panel candidate that disagrees with
+the decoder's report for the track: the report outranks the panel
+([The cross-check](#the-cross-check)). Because a change of rendition inside a track has
 its own decoder report, a hi-res track that starts at 48 kHz and steps up to
 192 kHz a few seconds later is now followed, whether or not Music's track rate
 shows the change. The selected device must be
@@ -1172,11 +1307,11 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | Command | Purpose and effects |
 | --- | --- |
 | `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON, and marks the Mac's built-in output (`builtIn`) and the device macOS plays alerts and sound effects through (`playsAlerts`). Neither changes audio settings. |
-| `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The experimental panel option is set in the menu. |
-| `config set --midi-setup-switcher on\|off` | Enable the separate experimental Core Audio format switcher for current RateCue decoder/panel candidates. |
+| `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The beta panel option is set in the menu. |
+| `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
-| `config set --midi-switch-ahead off\|<0...1000>` | Experimental: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
-| `config set --midi-switch-pause on\|off` | Experimental: pause Music while that early write takes effect, and start it again afterwards (default off). |
+| `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
+| `config set --midi-switch-pause on\|off` | Beta: pause Music while that early write takes effect, and start it again afterwards (default off). |
 | `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
 | `config set --presentation-mode on\|off` | Keep the display awake, and the screen saver away, while Music is playing (default off). It needs `--monitor-music on`. |
 | `config set --keep-alerts-off-output on\|off` | When macOS plays alerts and sound effects through the device chosen with `--device`, send them to the Mac's built-in output (default on). See [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device). |
@@ -1202,7 +1337,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher and about Music's volume are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -1284,6 +1419,115 @@ What differs from LosslessSwitcher:
 
 Not run: macOS versions before 27.2.1, **Monitor Apple Music** off, and RateCue with no device chosen or with the chosen device disconnected. What this section says about the last two comes from the code ([`PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift)): RateCue reads the output devices whether or not it is monitoring Music, and it fills the two fields only from a connected device whose identifier is the chosen one.
 
+### More scripts that read `menu-status`
+
+The README has two more scripts under [Command line](README.md#command-line): one prints what is playing in one line, and one watches for anything that changes the audio. Three more are here. All five only read: none changes a setting or what is playing. They use `jq`, which macOS includes at `/usr/bin/jq`.
+
+Each reads the snapshot as the loop above does. `menu-status` fails while RateCue is not running, and the loops then wait and print nothing.
+
+**A listening log.** One line of CSV for each track, with the format RateCue showed for it:
+
+```sh
+#!/bin/sh
+# A listening log: one CSV line for each track, written once RateCue has confirmed the track's format,
+# or after 15 seconds for a track it can only estimate. RateCue never gives out a title, so this asks
+# Music for it, every five seconds.
+# Usage: log.sh [file]     The file defaults to ~/Music/ratecue-log.csv.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+log=${1:-$HOME/Music/ratecue-log.csv}
+[ -s "$log" ] || echo 'time,rate_hz,bit_depth,lossy,certainty,device_rate_hz,device_bit_depth,artist,album,title' > "$log"
+current=
+logged=
+looks=0
+while sleep 5; do
+    pgrep -xq Music || continue          # asking a Music that is not running would open it
+    track=$(osascript -e 'tell application "Music" to tell current track to return artist & tab & album & tab & name' 2>/dev/null) || continue
+    if [ "$track" != "$current" ]; then current=$track; looks=0; continue; fi
+    [ "$track" = "$logged" ] && continue
+    looks=$((looks + 1))
+    status=$("$ratecue" menu-status 2>/dev/null) || continue
+    confirmed=$(printf '%s' "$status" | jq -r '.certaintyLevel == "decoderConfirmed" or .certaintyLevel == "verified"')
+    [ "$confirmed" = true ] || [ "$looks" -ge 3 ] || continue
+    printf '%s' "$status" | jq -r --arg track "$track" '
+        select(.playbackState == "playing" and .displayRateHz != null) |
+        [(now | strflocaltime("%Y-%m-%d %H:%M:%S")), .displayRateHz, .displayBitDepth, .displayLossy,
+         .certaintyLevel, .deviceRateHz, .deviceBitDepth] + ($track | split("\t")) | @csv' >> "$log" && logged=$track
+done
+```
+
+- The snapshot holds no title, artist or album, and no RateCue command gives one. The script asks Music for them with `osascript`, every five seconds. The first time, macOS asks whether Terminal may control Music.
+- The file then says what you played and when. Look at it before you share it.
+- A track is seen twice, five seconds apart, before its format is read, so that the format is that track's and not the one before it. The line is written as soon as the format is confirmed. For a track RateCue can only estimate, it is written 15 seconds after the track was first seen, with `certainty` saying which estimate it is.
+- `pgrep` is there because asking a Music that is not running opens it.
+- A track that plays twice in a row is logged once.
+- The columns are `time`, `rate_hz`, `bit_depth`, `lossy`, `certainty`, `device_rate_hz`, `device_bit_depth`, `artist`, `album` and `title`. `certainty` is `certaintyLevel` from the snapshot. `bit_depth` is empty for a lossy track.
+
+**How much of what you played was hi-res.** This counts the tracks in that log by resolution:
+
+```sh
+#!/bin/sh
+# How much of what you played was hi-res? Counts the tracks in the listening log by resolution.
+# Usage: summary.sh [file]
+awk -F, 'NR > 1 {
+    kind = $4 == "true" ? "Lossy" : $2 > 48000 ? "Hi-res lossless, above 48 kHz" \
+         : $3 > 16 ? "Lossless, 24-bit" : "Lossless, 16-bit"
+    count[kind]++; total++
+} END {
+    for (kind in count) printf "%5.1f%%  %4d  %s\n", 100 * count[kind] / total, count[kind], kind
+}' "${1:-$HOME/Music/ratecue-log.csv}" | sort -rn
+```
+
+It reads only the first seven columns, which hold no commas, so a comma in a title does not mislead it. On a log of eight tracks it printed:
+
+```
+ 37.5%     3  Lossless, 16-bit
+ 25.0%     2  Lossless, 24-bit
+ 25.0%     2  Hi-res lossless, above 48 kHz
+ 12.5%     1  Lossy
+```
+
+**How early the device switched.** With **Switch Ahead of Track Change (Beta)** on, RateCue writes the next track's format to the device shortly before the track ends, and `predictedSwitch` in the snapshot times the last such write ([MIDI Setup Switcher](#midi-setup-switcher)). This loop prints one line for each write once it is settled:
+
+```sh
+#!/bin/sh
+# For tuning Switch Ahead of Track Change (Beta): one line for each early write, saying how long the
+# device had been in the new format when the next track's audio began.
+ratecue=/Applications/RateCue.app/Contents/MacOS/RateCue
+last=
+while sleep 2; do
+    line=$("$ratecue" menu-status 2>/dev/null | jq -r '
+        def format(rate; depth): "\(rate / 1000) kHz / \(if depth then "\(depth)-bit" else "—" end)";
+        .predictedSwitch | select(. != null and .outcome != "writing" and .outcome != "awaitingDecoderReport") |
+        (.decidedAt | fromdateiso8601 | strflocaltime("%H:%M:%S"))
+        + "  lead \(.leadMilliseconds) ms  "
+        + format(.deviceRateHzBefore; .deviceBitDepthBefore) + " to " + format(.predictedRateHz; .predictedBitDepth)
+        + "  \(.outcome)"
+        + (if .readbackMilliseconds != null and .decoderReportMilliseconds != null then
+               (.decoderReportMilliseconds - .readbackMilliseconds) as $margin |
+               "  device ready \($margin | fabs) ms \(if $margin >= 0 then "before" else "after" end) the track began"
+           else "" end)')
+    [ -n "$line" ] && [ "$line" != "$last" ] || continue
+    last=$line
+    echo "$line"
+done
+```
+
+A line reads `18:59:51  lead 150 ms  44.1 kHz / 16-bit to 44.1 kHz / 24-bit  confirmed  device ready 493 ms before the track began`. The last figure is `decoderReportMilliseconds` less `readbackMilliseconds`: the time from the first read of the device that showed the new format to the next track's first decoder report. `before` means the device was in the new format when the track's audio began. The line has no such figure when either time is missing, as for a write that did not complete. `outcome` is one of `confirmed`, `differentFormat`, `notCompleted`, `superseded`, `trackChangeDidNotHappen` and `cancelled`.
+
+**What has been run.** All five were run on Dec 8, 2026, on one Mac with macOS 27.2.1, against a development build of RateCue. Music was playing. Where the table says made-up snapshots, a stand-in for the command printed them.
+
+| Script | Against the running app | From made-up snapshots |
+| --- | --- | --- |
+| One line | Printed `44.1 kHz / 24-bit, confirmed  \|  device 44.1 kHz / 24-bit  \|  next 44.1 kHz / 16-bit`. With `RATECUE_DIAGNOSTICS_DIR` naming an empty folder it printed `RateCue is not running` and returned 1. | `No format to show`, a lossy track, an estimate with no depth, and a device with no depth. |
+| Watch | Printed nothing in 10 seconds, with nothing wrong. | Each of the five messages, then `all clear`. A device at another rate for one look was not reported, and an estimate was not compared with the device. |
+| Listening log | 22 seconds: one line, for the track playing, confirmed at 16-bit. Then nearly six minutes from 7:07:17 PM, across a track change at 7:07:23 PM to the 32-bit item under [When the cross-check fails](#the-cross-check): its line was written at 7:07:43 PM with `decoderReported`, 44100 and 32. | A title holding a comma and a quotation mark was quoted as CSV requires. |
+| Count | The one-line log of the first run. | The log of eight tracks shown above. |
+| How early | The writes of 6:59:51 PM and 7:03:30 PM, each already settled when the loop began. The second read `device ready 480 ms before the track began`. | A device ready after the track began, a write that did not complete, a write still awaiting its report, which prints nothing, and a snapshot with no write. |
+
+`jq` converts the times. Its conversion was compared with `date` for four dates in three time zones, among them the days the clocks change, and agreed on all twelve.
+
+Not run: a write that settled while the last loop was running, a track logged as soon as it was confirmed after a track change, a lossy track in the log, Music not running, and macOS versions before 27.2.1.
+
 ### How the channels work
 
 Two local mechanisms connect the running menu app to everything else.
@@ -1304,7 +1548,7 @@ The answer is one file, `app-response-<uuid>.json`, in the same directory. It is
 
 Neither mechanism authenticates the other side beyond the user account: any process running as you can read the snapshot and post a request.
 
-### Experimental first-track diagnostic pilot
+### Beta first-track diagnostic pilot
 
 For a deliberately opted-in capture, launch a built menu executable **without
 arguments** with `RATECUE_FIRST_TRACK_TRACE=1` in its environment. This does not
@@ -1333,7 +1577,7 @@ steps separately; the first track after a restart stays buffered until the
 next restart, so it can be exported later.
 
 The same actions are in the menu: **Advanced Diagnostics → Copy First-Track
-Trace (Experimental)** copies JSON to the clipboard, **Restart First-Track
+Trace (Beta)** copies JSON to the clipboard, **Restart First-Track
 Capture** drops the buffer and waits for the next playback start, and
 **Delete First-Track Trace / Stop Capture** drops the buffer; app exit also
 deletes it. Remove the launch flag to disable future capture. Clipboard history
@@ -1354,7 +1598,7 @@ are not actual listening-session-first-track cases. A trace that ends before
 the deadline remains inconclusive. Late outcomes are retrospective.
 This pilot is a diagnostic prerequisite, **not an agent evaluation**;
 live resource overhead and diagnostic usefulness are unmeasured.
-See the [trace contract](MCP-SPECIFICATION.md#implemented-first-track-observation-pilot-experimental)
+See the [trace contract](MCP-SPECIFICATION.md#implemented-first-track-observation-pilot-beta)
 and [remaining pilot gates](MCP-PLAN.md#implemented-prerequisite-and-next-gates).
 
 ### Qualification kit and PCM comparison
@@ -1513,7 +1757,7 @@ RateCue reported Music playing, and the device at the same format, at every step
 
 ## Other rate switchers
 
-Two apps that each set the device's sample rate to follow Music will undo each other's work. RateCue looks for one it knows of and says so. It does nothing else about it: it does not quit, pause or change the other app, and its own switching carries on as set. The code is [`OtherRateSwitchers.swift`](Sources/RateCuePlatform/OtherRateSwitchers.swift). It is new in 0.4.0.
+Two apps that each set the device's sample rate to follow Music will undo each other's work. RateCue looks for one it knows of and, while it is set to switch the device itself, warns of it. It does nothing else about it: it does not quit, pause or change the other app, and its own switching carries on as set. The code is [`OtherRateSwitchers.swift`](Sources/RateCuePlatform/OtherRateSwitchers.swift). It is new in 0.4.0.
 
 **What is looked for.** The list holds one app:
 
@@ -1525,20 +1769,23 @@ Both were read from LosslessSwitcher 3.0 as installed. The executable name is th
 
 **How.** Every five seconds, and each time the menu opens, RateCue reads the list of running apps from `NSWorkspace` and compares it with the list above. It reads only each app's bundle identifier and executable name.
 
-**What the listener sees.**
+**What the listener sees.** The warning is shown only while **MIDI Setup Switcher** or **Auto Switch Sample Rate** is on (`OtherRateSwitchers.warns`). With RateCue only showing the format there is no conflict, and so no mark and no line in the menu. From 0.4.0 to 0.6.0 only the mark depended on RateCue's switching: the line was in the menu whenever LosslessSwitcher ran, and with switching off its explanation said that the two were not in each other's way.
 
-- A line in the menu under **Status**: **⚠ LosslessSwitcher Is Running…**. Choosing it explains the conflict and what to do. The wording depends on whether RateCue is itself set to switch.
-- The warning mark `⚠` at the left of the menu bar item, only while **MIDI Setup Switcher** or **Auto Switch Sample Rate** is on. With RateCue only showing the format there is no conflict, and no mark.
-- A paragraph in the confirmation for **MIDI Setup Switcher**, if LosslessSwitcher is running when it is turned on.
-- A line in the session log when it starts and when it quits.
+Auto Switch counts only in a build that offers it, which is one that lists a [qualified output](#the-qualified-auto-switch-path) (`RateCueSettings.switchesDevice`). This preview lists none: the menu has no **Auto Switch Sample Rate** item and the engine never writes, so here the rule comes down to **MIDI Setup Switcher**. From 0.4.0 to 0.6.0 the stored setting counted by itself. On a Mac where an earlier build had left it on, the mark stood in the menu bar whenever LosslessSwitcher ran, with **MIDI Setup Switcher** off and nothing in the menu to turn off.
 
-`menu-status` carries `otherRateSwitchers`, the names of those running, and **Copy Diagnostics** has the same.
+- The warning mark `⚠` at the left of the menu bar item.
+- A line in the menu under **Status**: **⚠ LosslessSwitcher Is Running…**. Choosing it explains the conflict and what to do.
+- A paragraph in the confirmation for **MIDI Setup Switcher**, if LosslessSwitcher is running when it is turned on. This is where a listener who has not been switching learns of it.
 
-**What has been checked, and what has not.** Matching is tested against LosslessSwitcher's identifiers ([`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift)). It was run with LosslessSwitcher 3.0 open on Dec 4, 2026: RateCue was started while LosslessSwitcher ran, logged that it was running one second after launch, showed the warning mark and carried the name in `menu-status`, and logged that it was no longer running when it was quit 20 seconds later. What the two apps do to a device when both switch has not been measured.
+Whether or not RateCue switches, the session log has a line when LosslessSwitcher starts and when it quits, `menu-status` carries `otherRateSwitchers`, the names of those running, and **Copy Diagnostics** has the same. `switchesDevice` in `menu-status` and in the MCP tool `ratecue_get_format` says whether RateCue's switching is on, and so whether the warning is shown.
+
+**What has been checked, and what has not.** Matching is tested against LosslessSwitcher's identifiers ([`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift)). It was run with LosslessSwitcher 3.0 open on Dec 4, 2026: RateCue was started while LosslessSwitcher ran, logged that it was running one second after launch, showed the warning mark and carried the name in `menu-status`, and logged that it was no longer running when it was quit 20 seconds later. That the mark and the menu line show only while RateCue switches is tested in the same file. The menu without its line, with LosslessSwitcher running and RateCue's switching off, has not been looked at in the running app. What the two apps do to a device when both switch has not been measured.
 
 ## Music's digital volume
 
-Music has a volume control of its own: the slider in its window, which its scripting dictionary calls `sound volume`, from 0 to 100. It is separate from the Mac's volume and from any volume control on the device, and it is a digital control: below 100, Music turns the music down by making every sample smaller, before the audio reaches the device. The rate and bit depth still match, and the device is no longer sent the samples Music decoded. RateCue reads the volume and says when it is below full scale. It never changes it. The code is [`MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift). It was added in 0.6.0.
+Music has a volume control of its own: the slider in its window, which its scripting dictionary calls `sound volume`, from 0 to 100. It is separate from the Mac's volume and from any volume control on the device, and it is a digital control: below 100, Music turns the music down by making every sample smaller, before the audio reaches the device. The rate and bit depth still match, and the device is no longer sent the samples Music decoded. RateCue reads the volume and, while it is set to switch the device, warns when it is below full scale. It never changes it. The code is [`MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift). It was added in 0.6.0.
+
+**When it is a warning.** Only while **MIDI Setup Switcher** is on, or **Auto Switch Sample Rate** in a build that offers it (`MusicVolume.warns`). It is the rule that [other rate switchers](#other-rate-switchers) follow, and that section says when Auto Switch counts. With both off, RateCue shows the track's format and says how it knows it, and Music's volume changes neither. With one on, the listener has asked RateCue to set the device to the track's format, and a volume below full scale then means the matched device is still not sent the samples Music decoded. In 0.6.0 the warning was shown whenever the volume was below full scale, whatever RateCue was set to do.
 
 **Why full scale.** A digital volume control multiplies every sample by a number below one. This is what the menu line and its explanation tell the listener, and it is arithmetic, not a measurement made here:
 
@@ -1548,19 +1795,20 @@ Music has a volume control of its own: the slider in its window, which its scrip
 
 At 100 the multiplier should be one, and the control should then leave the samples alone.
 
-**How.** One Apple Event, `pVol` on the application, every two seconds while **Monitor Apple Music** is on and Music answers, whether it is playing or not. It is sent apart from the playback sample, which is taken several times a second and whose length counts at a track change. For the same reason the read waits while a track change is under way or a device write is due or in flight, for eight seconds at most. A reading is dropped when Music quits, when monitoring is turned off, and fifteen seconds after Music last gave one. A reply that is not a whole number from 0 to 100 is no reading, and is never taken for zero.
+**How.** One Apple Event, `pVol` on the application, every two seconds while **Monitor Apple Music** is on and Music answers, whether it is playing or not and whether or not RateCue switches. It is sent apart from the playback sample, which is taken several times a second and whose length counts at a track change. For the same reason the read waits while a track change is under way or a device write is due or in flight, for eight seconds at most. A reading is dropped when Music quits, when monitoring is turned off, and fifteen seconds after Music last gave one. A reply that is not a whole number from 0 to 100 is no reading, and is never taken for zero.
 
-**What the listener sees**, while the volume is below 100:
+**What the listener sees**, while the volume is below 100 and RateCue is set to switch:
 
 - The warning mark `⚠` at the left of the menu bar item, before RateCue's mark, where every warning's mark stands ([The menu bar item](#the-menu-bar-item)). The format keeps its color: green and amber say how sure RateCue is of the track's format, and that has not changed.
 - A line in the menu under **Status**: **⚠ Music's Digital Volume Is at 70%…**. Resting the pointer on it says in three sentences why full scale matters to the sound. Choosing it says the same at more length, with what to do. The menu bar item's own tooltip gives the volume as well.
-- A line in the session log when the volume goes below full scale, and one when it is back. A move from one reduced volume to another has no line.
 
-`menu-status` carries `musicVolume`, the MCP tool `ratecue_get_format` returns it, and **Copy Diagnostics** has a **Music digital volume** line. Each gives the value at full scale too. `status` reads it from Music at that moment, without the menu app.
+Whether or not RateCue switches, the session log has a line when the volume goes below full scale, and one when it is back. A move from one reduced volume to another has no line.
+
+`menu-status` carries `musicVolume`, the MCP tool `ratecue_get_format` returns it, and **Copy Diagnostics** has a **Music digital volume** line. Each gives the value at full scale too, and with RateCue's switching off. `menuTitle` in `menu-status` begins with the `⚠` only while the warning is shown, and `switchesDevice` in `menu-status` and in `ratecue_get_format` says whether RateCue's switching is on: the warning is shown when it is true and `musicVolume` is below 100. `status` reads the volume from Music at that moment, without the menu app.
 
 **What it does not cover.** Full scale is the one setting at which this control leaves the samples alone. It does not show that the samples reach the device unchanged. Music's equalizer is in the scripting dictionary (`EQ enabled`) and RateCue does not read it. Sound Check and Sound Enhancer are not in the dictionary. What [SPECIFICATION.md](SPECIFICATION.md#bit-perfect-claims) says about bit-perfect claims stands.
 
-**What has been checked, and what has not.** The rules and the wording are tested ([`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift)), and so is where the warning mark is drawn ([`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift)). On Dec 6, 2026, on a Mac mini running macOS 27.2.1, `status` from this build read `musicVolume` as 100 while Music played: the property answers the Apple Event RateCue sends. One process then sent the same event 24 times, half a second apart. Every reply was 100, the median took 2.7 ms and the longest 78 ms. Both runs used a terminal's permission to control Music, not the app's.
+**What has been checked, and what has not.** The rules and the wording are tested ([`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift)), among them that there is no warning while RateCue only shows the format, and so is where the warning mark is drawn ([`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift)). On Dec 6, 2026, on a Mac mini running macOS 27.2.1, `status` from this build read `musicVolume` as 100 while Music played: the property answers the Apple Event RateCue sends. One process then sent the same event 24 times, half a second apart. Every reply was 100, the median took 2.7 ms and the longest 78 ms. Both runs used a terminal's permission to control Music, not the app's.
 
 The app was then run from an earlier build of this change, reading Music with its own permission, and Music's volume was moved by hand while a separate process read `menu-status` once a second:
 
@@ -1575,6 +1823,7 @@ At 58 the format was still green, **Confirmed by Music's decoder**, **Status** r
 
 The app was run again from this build, and the volume was moved by hand again. The session log read `Music's digital volume is at 61%, below full scale. Music turns the audio down before it reaches the output device.` at 8:58:20 PM, `Music's digital volume is back at full scale.` at 8:58:24 PM, the first line again, at 70%, at 8:58:48 PM, and the second again at 8:59:32 PM, when `menuTitle` lost its `⚠`. At 70, `menuTitle` was `⚠ 44.1 kHz / 16-bit`, the format was still green, Copy Diagnostics read `Music digital volume: 70%, below full scale`, and an AppleScript read of `sound volume` gave 70. Not checked:
 
+- The app with RateCue's switching off. Every run above was made with a build that warned whatever RateCue was set to do, and whether **MIDI Setup Switcher** was on in them was not recorded. That a reduced volume then puts no mark in the menu bar and no line in the menu is tested as a rule, and has not been seen in the running app.
 - By a process, anything drawn in the menu bar or the menu: where the `⚠` stands, the line in the menu, the text shown when the pointer rests on it, and the explanation it opens. None of them is in `menu-status`, the session log or Copy Diagnostics.
 - A read while Music is paused or stopped.
 - What the read adds to RateCue's processor use, and whether it lengthens a playback sample taken at the same moment.
@@ -1791,7 +2040,9 @@ By default the helper offers seven read-only tools:
 - `ratecue_get_format`: the format on display (rate, depth or lossy), its
   certainty level and whether it is confirmed or an estimate, the next track's
   buffered or queued format, the device's format, which other rate switchers
-  are running, Music's own volume, and RateCue's processor and memory use.
+  are running, Music's own volume, whether RateCue is set to change the device
+  itself, whether a confirmation rests on a stream label kept from an earlier
+  run, and RateCue's processor and memory use.
 - `ratecue_get_diagnostics`: the redacted menu snapshot, with the bit-depth
   model's scores.
 - `ratecue_get_settings`: every on/off preference and the Switch Ahead lead;
@@ -1983,6 +2234,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | --- | --- |
 | [`RateCueTests.swift`](Tests/RateCueTests/RateCueTests.swift) | The broad suite: evidence ranking, the bit-depth model, alignment, the display, Apple Event construction, transport, fixtures, the switcher, the `check` command and switch trials. |
 | [`DecoderLifecycleTests.swift`](Tests/RateCueTests/DecoderLifecycleTests.swift) | The parser and the lifecycle tracker. |
+| [`KeptLabelsTests.swift`](Tests/RateCueTests/KeptLabelsTests.swift) | The stream labels kept between runs: what is kept, what a label read back may do, the file, and the values `menu-status` and the MCP tool `ratecue_get_format` give for them. |
 | [`TrackTransitionRegressionTests.swift`](Tests/RateCueTests/TrackTransitionRegressionTests.swift) | Track transitions (skips, steps back, replays, early buffering, a track that changes format after a cold start), replayed from log lines shaped like Music's. The sequences recorded on Dec 4, 2026 are under "Captured 2026-12-04". |
 | [`MusicLogEvidenceTests.swift`](Tests/RateCueTests/MusicLogEvidenceTests.swift) | The `log show` backfill and its probe timing. |
 | [`MusicPanelTests.swift`](Tests/RateCueTests/MusicPanelTests.swift) | The panel reader and automatic reads, without Music. |
@@ -1990,7 +2242,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`FirstTrackDiagnosticsTests.swift`](Tests/RateCueTests/FirstTrackDiagnosticsTests.swift) | The trace recorder and its assessment. |
 | [`MCPAdapterTests.swift`](Tests/RateCueTests/MCPAdapterTests.swift) | The MCP server and tools. |
 | [`InterfaceParityTests.swift`](Tests/RateCueTests/InterfaceParityTests.swift) | The rule that every menu action has a command: the menu's source is read and each action is checked against `RateCue --help`. Also the wording of the Developer Mode results, `developer report`, and the MCP tools for the displayed format, the app information and the settings a control tool may change. |
-| [`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition and wording. Both fields in `menu-status`. |
+| [`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition, wording, that it shows only while RateCue switches, and when Auto Switch counts as switching. Both fields in `menu-status`. |
 | [`AlertsOutputTests.swift`](Tests/RateCueTests/AlertsOutputTests.swift) | Keep Alerts Off the Output Device: each case in which alerts are moved or left alone, which built-in output is chosen, the option's default and its `config set` flag, a write refused for a device that is gone, the wording, and the field in `menu-status`. |
 | [`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift) | Music's digital volume: which replies count as a reading, when the warning shows and what it says, the text for the pointer, the session log lines, when Music is asked, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`ResourceUseTests.swift`](Tests/RateCueTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |

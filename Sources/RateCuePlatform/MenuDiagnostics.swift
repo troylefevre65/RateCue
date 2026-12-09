@@ -38,6 +38,25 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    /// The stream labels read back from the file an earlier run of RateCue wrote, that this run has not
+    /// read for itself.
+    public struct KeptStreamLabels: Codable, Equatable, Sendable {
+        public static let uses = ["awaitingLog", "reportAndNext", "reportOnly"]
+
+        /// How many items rest on a kept label.
+        public let items: Int
+        /// What the kept labels are used for. `awaitingLog`: Music's log for the time RateCue was not
+        /// following it is still to be read, and until then they back a decoder report only.
+        /// `reportAndNext`: that log was read, so they also say what plays next. `reportOnly`: it was
+        /// not read, because the time was too long or the read failed.
+        public let use: String
+
+        public init(items: Int, use: String) {
+            self.items = items
+            self.use = use
+        }
+    }
+
     /// The last write made ahead of a predicted track boundary, kept until the next one replaces it.
     /// Every offset is in milliseconds after the decision to write, on one monotonic clock.
     public struct PredictedSwitch: Codable, Equatable, Sendable {
@@ -200,6 +219,16 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// Music's own volume, 0 to 100, as RateCue last read it. Below 100 Music turns the audio down
     /// before it reaches the device. Absent when Music is not being read or has not answered.
     public let musicVolume: Int?
+    /// True while RateCue is set to change the device's format itself: MIDI Setup Switcher is on, or
+    /// Auto Switch in a build that offers it. The warnings about another rate switcher and about Music's
+    /// volume are shown only then, so with `otherRateSwitchers` and `musicVolume` this says whether
+    /// either is on display.
+    public let switchesDevice: Bool?
+    /// True when the format on display is confirmed by Music's decoder and the stream's label for it
+    /// was kept from an earlier run of RateCue. False for every other display.
+    public let labelFromEarlierRun: Bool?
+    /// The kept stream labels this run still rests on. Absent when there is none.
+    public let keptStreamLabels: KeptStreamLabels?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -216,7 +245,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         certaintyLevel: String? = nil, predictedSwitch: PredictedSwitch? = nil,
         displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil, resourceUse: ResourceReport? = nil,
         trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil,
-        filePlayerCodec: String? = nil, musicVolume: Int? = nil
+        filePlayerCodec: String? = nil, musicVolume: Int? = nil, switchesDevice: Bool? = nil,
+        labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -261,6 +291,9 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.availableUpdateVersion = availableUpdateVersion
         self.alertsOnOutputDevice = alertsOnOutputDevice
         self.musicVolume = musicVolume
+        self.switchesDevice = switchesDevice
+        self.labelFromEarlierRun = labelFromEarlierRun
+        self.keptStreamLabels = keptStreamLabels
     }
 }
 

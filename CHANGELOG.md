@@ -2,6 +2,30 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- RateCue keeps the stream labels it has read and reads them back when it is restarted. A track that was in Music's queue before the restart now turns green as soon as Music reports it again: at once for a track that has played straight through, and otherwise when you resume it or start it over. Until now such a track stayed an amber estimate until it ended, however often it was resumed or started over, and the track after it was often amber too. Music logs a stream's label once, before the track plays, and RateCue held the labels only while it ran. The rule for green has not changed: Music's decoder report must agree with the label, and the report must be one the running app reads. No report is kept.
+- **Up Next** after a restart. When RateCue was away for 15 minutes or less, it reads Music's log for that time, and the labels it kept then say what is next as well. After a longer time away they do not, and **Up Next** appears when Music next names a format, as before.
+- The labels are in `~/Library/Application Support/RateCue/stream-labels.json`. For up to 48 queue items it holds Music's own tag for the item, the formats Music named and their times, and when the item began to play. It holds nothing that identifies a track. It is read back only for the same run of Music and is removed otherwise.
+- **Copy Diagnostics** has a **Kept stream labels** line, and its **Decoder evidence** line says when the label behind a confirmed format was kept by an earlier run.
+- For scripts and assistants, the same as values in `menu-status` and in the MCP tool `ratecue_get_format`. `labelFromEarlierRun` is true when the confirmed format on display rests on a kept label. `keptStreamLabels` gives how many items rest on one and whether the labels also say what is next (`awaitingLog`, `reportAndNext` or `reportOnly`), and is absent when there is none.
+- `switchesDevice` in `menu-status` and in `ratecue_get_format`: whether RateCue is set to change the device's format itself. The warnings about Music's volume and about another rate switcher are shown only then, so a script can tell whether either is on display without reading `menuTitle`.
+
+The first time RateCue runs, and for a track Music queued while RateCue was not running, the reading is an amber estimate as before.
+
+### Changed
+
+- The six menu options that were marked **(Experimental)** are now marked **(Beta)**: **MIDI Setup Switcher**, **Switch Ahead of Track Change**, **Pause Music While the Device Switches**, **Automatically Read Music Panel**, **Copy First-Track Trace** and **Developer Mode**. The prompts that turn on the switcher and the panel reader, the command line's help and the documents say **beta** for the same options. How they work has not changed, and each is still off until you turn it on. The MCP adapter is still called experimental.
+- The warnings about Music's digital volume and about LosslessSwitcher are now shown only while RateCue is set to change the device: with **MIDI Setup Switcher** on, or **Auto Switch Sample Rate** in a build that offers it. Otherwise RateCue only shows the track's format, and neither is a fault in that: the format is still the track's whatever Music's volume, and another switcher has nothing of RateCue's to undo. In 0.6.0 a volume below full scale put the `⚠` in the menu bar and a line in the menu whatever RateCue was set to do. Since 0.4.0 the **⚠ LosslessSwitcher Is Running…** line was in the menu whenever LosslessSwitcher ran; its mark in the menu bar already depended on RateCue's switching. Turn switching on and a warning that applies is shown, and the prompt for **MIDI Setup Switcher** still names LosslessSwitcher when it is running.
+- For scripts: `menuTitle` in `menu-status` no longer begins with `⚠` for a reduced volume while RateCue's switching is off. `musicVolume` and `otherRateSwitchers` are reported as before in `menu-status`, in the MCP tool `ratecue_get_format` and in **Copy Diagnostics**, and the session log still has its lines for both.
+
+### Fixed
+
+- **MIDI Setup Switcher (Beta)** writing the device twice at the start of a track whose stream is mislabelled. Music's decoder reported 32-bit for a stream labelled 16-bit. RateCue set the device to 32-bit from the report and, two seconds later, to 16-bit from Music's Lossless panel, which shows the label. The menu went on reading `≈44.1 kHz / 32-bit`. A panel reading that disagrees with the decoder's report for the track no longer moves the device, and the session log says so. A panel reading still sets the device for a track the decoder has not reported. It needed **Automatically Read Music Panel (Beta)** on, or the panel read by hand in the track's first four seconds.
+- The `⚠` standing in the menu bar while LosslessSwitcher ran, with **MIDI Setup Switcher** off. Auto Switch counted as RateCue's switching whenever its setting was on. This preview does not offer Auto Switch: no output is qualified for it, the menu has no item for it and it never changes the device. A Mac on which an earlier build had left the setting on therefore showed the warning with nothing in the menu to turn off. Auto Switch now counts only in a build that offers it. Since 0.4.0.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

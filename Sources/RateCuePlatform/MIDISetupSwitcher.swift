@@ -18,6 +18,15 @@ public enum MIDISetupEvidenceSource: String, Sendable, Codable {
 
     /// A prediction is written before Music shows the track it describes.
     public var precedesPlayback: Bool { self == .prebuffer }
+
+    /// Whether evidence from this source may set the device to `format` when Music's decoder has reported
+    /// the track at `report`. The decoder's report outranks Music's panel on the device, as it does on the
+    /// display: a panel reading that disagrees with it does not move the device. Without that, a stream
+    /// whose label is wrong had the device set from the report and then set again from the panel, which
+    /// shows the label.
+    public func maySwitch(to format: Format, decoderReport report: Format?) -> Bool {
+        self != .panel || report == nil || report == format
+    }
 }
 
 public struct MIDISetupSwitchCandidate: Sendable {

@@ -3,7 +3,7 @@ import AppKit
 import RateCuePlatform
 import RateCuePolicy
 
-// The reads of Music's Lossless panel: the experimental automatic read and the two reads asked for
+// The reads of Music's Lossless panel: the beta automatic read and the two reads asked for
 // from the menu.
 extension RateCueApp {
     @objc func toggleAutomaticPanelRead() {
@@ -14,11 +14,11 @@ extension RateCueApp {
         let prompt = NSAlert()
         prompt.messageText = "Automatically read Music's Lossless panel?"
         prompt.informativeText = """
-            This experimental feature reads Music's Lossless panel after playback, route, or reported-rate changes, including while Music is active. It opens a closed panel or closes and reopens an existing panel to establish freshness, then restores the open state. The interaction can be interrupted by playback or interface changes.
+            This beta feature reads Music's Lossless panel after playback, route, or reported-rate changes, including while Music is active. It opens a closed panel or closes and reopens an existing panel to establish freshness, then restores the open state. The interaction can be interrupted by playback or interface changes.
 
             Music's Now Playing view must be available and RateCue needs Accessibility access. The result can be stale and remains amber and unverified. The separately enabled MIDI Setup Switcher may use a reading that arrives within a few seconds of a track's start; the snapshot does not qualify the source format.
             """
-        prompt.addButton(withTitle: "Enable Experimental Reading")
+        prompt.addButton(withTitle: "Enable Beta Reading")
         prompt.addButton(withTitle: "Cancel")
         NSApp.activate()
         if prompt.runModal() == .alertFirstButtonReturn {
@@ -159,13 +159,13 @@ extension RateCueApp {
 
     @objc func showAccessibilityAccess() {
         if MusicFormatPanel.hasAccessibilityAccess {
-            alert("Accessibility access enabled", detail: "macOS reports that this running RateCue build can access Music's interface. Manual panel checks only read it; the opt-in experimental reader can also open and close its Lossless panel.")
+            alert("Accessibility access enabled", detail: "macOS reports that this running RateCue build can access Music's interface. Manual panel checks only read it; the opt-in beta reader can also open and close its Lossless panel.")
             return
         }
         let prompt = NSAlert()
         prompt.messageText = "Accessibility access is not enabled"
         prompt.informativeText = """
-            RateCue needs Accessibility access to read Music's Lossless panel. This permission can allow an app to control other apps. Manual panel checks only read it; the opt-in experimental reader can also open and close Music's Lossless panel.
+            RateCue needs Accessibility access to read Music's Lossless panel. This permission can allow an app to control other apps. Manual panel checks only read it; the opt-in beta reader can also open and close Music's Lossless panel.
 
             Select Request Access to let macOS show its permission prompt. \(MusicFormatPanel.accessibilityGuidance)
             """
@@ -272,10 +272,20 @@ extension RateCueApp {
                 )
             )
             if allowMIDISwitch {
-                considerMIDISetupSwitch(
-                    rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: playbackBoundary,
-                    trackID: trackID, observedSample: previous
-                )
+                let panel = Format(rate: reading.rate, depth: depth)
+                let report = decoderReportForCurrentTrack
+                if MIDISetupEvidenceSource.panel.maySwitch(to: panel, decoderReport: report) {
+                    considerMIDISetupSwitch(
+                        rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: playbackBoundary,
+                        trackID: trackID, observedSample: previous
+                    )
+                } else if let report, settings.midiSetupSwitcher {
+                    appendLog(
+                        "MIDI Setup Switcher: Music's panel reads \(FormatText.format(rate: reading.rate, depth: depth)); "
+                            + "the device follows the decoder's report of "
+                            + "\(FormatText.format(rate: report.rate ?? reading.rate, depth: report.depth))."
+                    )
+                }
             }
         }
         updateButton()

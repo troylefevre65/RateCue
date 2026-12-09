@@ -196,7 +196,7 @@ The export summary says this in plain words. The timing is the subject of most r
 | --- | --- | --- |
 | **Copy Diagnostics** | One moment, as text for a person | Unchanged |
 | **Qualification Snapshot…** | One moment of qualified evidence, as JSON | Unchanged |
-| **Copy First-Track Trace (Experimental)** | Up to 512 events over two minutes from the first played track, behind a launch flag | Unchanged; its bounds, its validation before export and its rule that collection persists nothing are the precedent for sections 4 and 5 |
+| **Copy First-Track Trace (Beta)** | Up to 512 events over two minutes from the first played track, behind a launch flag | Unchanged; its bounds, its validation before export and its rule that collection persists nothing are the precedent for sections 4 and 5 |
 | `menu-status` | The live snapshot, for scripts on the same Mac | Unchanged; the bundle takes its typed fields through its own allow-list and is not a copy of it |
 
 ## 9. Importing a bundle

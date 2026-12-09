@@ -7,8 +7,8 @@ reliably; privacy and live resource measurements remain unqualified.
 
 ## Implemented prerequisite and next gates
 
-The experimental observation-only subset of pilot A is implemented; see the
-[trace contract and instrumentation audit](MCP-SPECIFICATION.md#implemented-first-track-observation-pilot-experimental).
+The beta observation-only subset of pilot A is implemented; see the
+[trace contract and instrumentation audit](MCP-SPECIFICATION.md#implemented-first-track-observation-pilot-beta).
 It does not complete A's independent session labeling, human scoring, or agent
 comparison. The separate snapshot MCP adapter is not part of the pilot.
 
