@@ -272,10 +272,20 @@ extension RateCueApp {
                 )
             )
             if allowMIDISwitch {
-                considerMIDISetupSwitch(
-                    rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: playbackBoundary,
-                    trackID: trackID, observedSample: previous
-                )
+                let panel = Format(rate: reading.rate, depth: depth)
+                let report = decoderReportForCurrentTrack
+                if MIDISetupEvidenceSource.panel.maySwitch(to: panel, decoderReport: report) {
+                    considerMIDISetupSwitch(
+                        rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: playbackBoundary,
+                        trackID: trackID, observedSample: previous
+                    )
+                } else if let report, settings.midiSetupSwitcher {
+                    appendLog(
+                        "MIDI Setup Switcher: Music's panel reads \(FormatText.format(rate: reading.rate, depth: depth)); "
+                            + "the device follows the decoder's report of "
+                            + "\(FormatText.format(rate: report.rate ?? reading.rate, depth: report.depth))."
+                    )
+                }
             }
         }
         updateButton()

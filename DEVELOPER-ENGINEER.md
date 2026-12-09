@@ -395,6 +395,40 @@ The cross-check is what earns the green. Stream selection and rendering are sepa
 
 So the stream holds 32 bits a sample. Whether the low 16 hold music, noise or zeros cannot be told from a bit rate, because they are stored as they are in every case. Of 1,330 decoder reports with a depth, 867 were 16-bit, 459 were 24-bit, and 4 were 32-bit, all four for that item.
 
+A second such stream was seen on Dec 8, 2026. At 7:03:31 PM Music selected a variant labelled `audio-alac-stereo-44100-16` with an average bit rate of 2,332,229 bits per second, and when the item began at 7:07:23 PM the decoder reported 44.1 kHz / 32-bit. The ten other streams labelled 44.1 kHz / 16-bit that evening had a median of 937,476, and the ten labelled 44.1 kHz / 24-bit a median of 1,710,256. Its bit rate is not that of the Dec 4 item, so it is another stream. Whether it is another track is not known: Music's tag for an item means nothing after Music is started again.
+
+What RateCue did with it, from the session log and `menu-status`:
+
+| Time | What happened |
+| --- | --- |
+| 7:03:31 PM | The label was read. No write was made ahead of the track, because the device was already at 44.1 kHz / 16-bit. |
+| 7:07:23 PM | The decoder's report. The menu read `≈44.1 kHz / 32-bit`, `decoderReported`, and **MIDI Setup Switcher** began a write to 32-bit from the report. |
+| 7:07:24 PM | The device was at 44.1 kHz / 32-bit. |
+| 7:07:58 PM | The automatic read of Music's Lossless panel gave 16-bit, as the label does. The bit-depth model put 16-bit at 90%. The display stayed on the decoder's report, and the switcher logged `Switch deadline passed for 44.1 kHz / 16-bit; late evidence was not applied`. |
+
+The evidence line read `decoder 44100 Hz / 32-bit at 7:07:23 PM; shown as an estimate: the stream's label says 44.1 kHz / 16-bit`. The label had been read by the running app, not kept from an earlier run.
+
+Music reported the same track three more times that evening, and twice the device was written a second time. These rows are from the `menu-status` snapshots the StreamWatch collector saved. The session log of that run was not kept: the app was restarted at 7:17:39 PM.
+
+| Time | Decoder report | Device |
+| --- | --- | --- |
+| 7:14:15 PM | 32-bit, on a resume | 32-bit |
+| 7:15:43 PM | 32-bit, reported again at 7:15:42 PM | 32-bit, `Device set to 44.1 kHz / 32-bit.` |
+| 7:15:45 PM | The same | 16-bit, `Device set to 44.1 kHz / 16-bit.`, in the first snapshot to hold the panel's reading |
+| 7:17:10 PM | 32-bit, for a new item after a step back, reported at 7:17:09 PM | 32-bit |
+| 7:17:22 PM | The same | 16-bit, again in the first snapshot to hold the panel's reading |
+
+The menu read `≈44.1 kHz / 32-bit` throughout. At 7:15:45 PM the panel's reading came inside the four seconds in which a panel candidate may write, and the switcher wrote it: a second write two seconds into the track, to the depth the label gives. At 7:07:58 PM the reading had come too late to write. That was a fault. On the display the decoder's report outranks a panel snapshot, and the device now follows the same order: **a panel reading that disagrees with the decoder's report for the track does not move the device**. The session log then has `MIDI Setup Switcher: Music's panel reads 44.1 kHz / 16-bit; the device follows the decoder's report of 44.1 kHz / 32-bit.` The rule is `maySwitch(to:decoderReport:)` in [`MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift), and it is tested.
+
+It was seen in the running app the same evening, when the track was started over with the changed build:
+
+| Time | What happened |
+| --- | --- |
+| 7:25:36 PM | The decoder's report, 44.1 kHz / 32-bit. |
+| 7:25:37 PM | The switcher wrote 32-bit from the report: `Device set to 44.1 kHz / 32-bit.` |
+| 7:25:39 PM | The panel's reading, 16-bit, three seconds into the track and so inside its four. The session log had the line above, and no write followed. |
+| 7:26:04 PM | The device was still at 44.1 kHz / 32-bit, and the menu read `≈44.1 kHz / 32-bit`. |
+
 The rule for a disagreement is that **the best information is shown as an estimate**. Nothing is confirmed, and nothing known is left out:
 
 - A report the label does not back is never green. That is unchanged.
@@ -403,7 +437,7 @@ The rule for a disagreement is that **the best information is shown as an estima
 - It ranks below a confirmed format and above a panel snapshot and the model's estimate. Music's track rate must agree with it, as for a confirmation.
 - The decoder evidence line in **Copy Diagnostics** and `menu-status` gives both cues: `decoder 44100 Hz / 32-bit at 2:01:00 PM; shown as an estimate: the stream's label says 44.1 kHz / 16-bit`. When no label was seen it says so.
 
-**MIDI Setup Switcher** acts on the decoder's report whether or not the label backs it, as before, so the device was and is set to 32-bit for that item where the device offers it.
+**MIDI Setup Switcher** acts on the decoder's report whether or not the label backs it, as before, so the device was and is set to 32-bit for that item where the device offers it. A panel reading that says otherwise does not set it back.
 
 One kind of disagreement still leaves the depth out: when accepted evidence inside the bit-depth model points both ways, 16-bit and 24-bit, the model publishes no candidate. See [The bit-depth model](#the-bit-depth-model).
 
@@ -703,7 +737,9 @@ check, and the first of each kind by a separate read of the device afterwards.
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
 a panel candidate within four seconds of the playback boundary. Late candidates
-are recorded but do not write. Because a change of rendition inside a track has
+are recorded but do not write. Nor does a panel candidate that disagrees with
+the decoder's report for the track: the report outranks the panel
+([The cross-check](#the-cross-check)). Because a change of rendition inside a track has
 its own decoder report, a hi-res track that starts at 48 kHz and steps up to
 192 kHz a few seconds later is now followed, whether or not Music's track rate
 shows the change. The selected device must be

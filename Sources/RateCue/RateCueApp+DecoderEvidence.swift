@@ -138,6 +138,14 @@ extension RateCueApp {
         )
     }
 
+    /// The format Music's decoder reports for the track now showing, whether or not the stream's label
+    /// backs it. Nil when there is no report, or Music's track rate does not agree with it.
+    var decoderReportForCurrentTrack: Format? {
+        guard let (_, reportedRate, evidence) = currentDecoderEvidence(),
+              evidence.agrees(withTrackRate: reportedRate) else { return nil }
+        return Format(rate: evidence.report.rate, depth: evidence.report.depth)
+    }
+
     /// True when the report shown as confirmed is backed by a stream label kept from an earlier run of
     /// RateCue. The conditions are those of `decoderConfirmation()`.
     var confirmationRestsOnKeptLabel: Bool {

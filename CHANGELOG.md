@@ -23,6 +23,7 @@ The first time RateCue runs, and for a track Music queued while RateCue was not 
 
 ### Fixed
 
+- **MIDI Setup Switcher (Beta)** writing the device twice at the start of a track whose stream is mislabelled. Music's decoder reported 32-bit for a stream labelled 16-bit. RateCue set the device to 32-bit from the report and, two seconds later, to 16-bit from Music's Lossless panel, which shows the label. The menu went on reading `≈44.1 kHz / 32-bit`. A panel reading that disagrees with the decoder's report for the track no longer moves the device, and the session log says so. A panel reading still sets the device for a track the decoder has not reported. It needed **Automatically Read Music Panel (Beta)** on, or the panel read by hand in the track's first four seconds.
 - The `⚠` standing in the menu bar while LosslessSwitcher ran, with **MIDI Setup Switcher** off. Auto Switch counted as RateCue's switching whenever its setting was on. This preview does not offer Auto Switch: no output is qualified for it, the menu has no item for it and it never changes the device. A Mac on which an earlier build had left the setting on therefore showed the warning with nothing in the menu to turn off. Auto Switch now counts only in a build that offers it. Since 0.4.0.
 
 ## [0.6.0] - 2026-12-06

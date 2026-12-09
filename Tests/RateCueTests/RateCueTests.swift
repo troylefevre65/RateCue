@@ -1131,6 +1131,22 @@ struct RateCueTests {
         ]))
     }
 
+    @Test func aPanelReadingDoesNotMoveTheDeviceAwayFromTheDecoderReport() {
+        // Dec 8, 2026: a stream labelled 16-bit that the decoder reported at 32-bit. The device was set to
+        // 32-bit from the report and, two seconds later, to 16-bit from the panel, which shows the label.
+        let report = Format(rate: 44_100, depth: 32)
+        let panel = Format(rate: 44_100, depth: 16)
+        #expect(!MIDISetupEvidenceSource.panel.maySwitch(to: panel, decoderReport: report))
+        // A panel that agrees with the report, or a track the decoder has not reported, is as before.
+        #expect(MIDISetupEvidenceSource.panel.maySwitch(to: report, decoderReport: report))
+        #expect(MIDISetupEvidenceSource.panel.maySwitch(to: panel, decoderReport: nil))
+        // A lossy report has no depth, and a panel that names one disagrees with it.
+        #expect(!MIDISetupEvidenceSource.panel.maySwitch(to: panel, decoderReport: Format(rate: 44_100)))
+        // The rule is about the panel alone.
+        #expect(MIDISetupEvidenceSource.decoder.maySwitch(to: report, decoderReport: panel))
+        #expect(MIDISetupEvidenceSource.prebuffer.maySwitch(to: panel, decoderReport: report))
+    }
+
     @Test func midiSetupSwitcherUsesOnlyDeadlineBoundCurrentTrackRates() throws {
         let dac = OutputDevice(
             objectID: 17, uid: "dac", name: "DAC", transport: kAudioDeviceTransportTypeUSB,
