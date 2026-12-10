@@ -857,5 +857,19 @@ struct DecoderLifecycleTests {
         feed.start()
         #expect(Self.wait { collector.snapshot.1.contains(.retrying(MusicLogAccess.administratorNeeded)) })
         feed.stopAndWait()
+
+        // The reason is read the first time, every time: none is lost between the two pipes' readers.
+        for _ in 0..<40 {
+            let each = Collector()
+            let again = MusicDecoderFeed(
+                executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "echo \"log: Must be admin to run 'stream' command\" >&2; exit 77"],
+                onEvents: { each.add($0) }, onState: { each.add($0) }
+            )
+            again.start()
+            #expect(Self.wait { each.snapshot.1.contains { if case .retrying = $0 { true } else { false } } })
+            again.stopAndWait()
+            #expect(each.snapshot.1.first { !$0.isRunning } == .retrying(MusicLogAccess.administratorNeeded))
+        }
     }
 }

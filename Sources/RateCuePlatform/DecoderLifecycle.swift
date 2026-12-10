@@ -927,8 +927,15 @@ public final class MusicDecoderFeed: @unchecked Sendable {
         private let lock = NSLock()
         private var data = Data()
 
-        func append(_ more: Data) {
-            lock.withLock { data.append(more.prefix(max(0, Self.limit - data.count))) }
+        /// Reads and keeps under one lock: what one reader has taken from the pipe is kept before
+        /// another reader looks. False at the end of the pipe.
+        @discardableResult
+        func take(_ read: () -> Data) -> Bool {
+            lock.withLock {
+                let more = read()
+                data.append(more.prefix(max(0, Self.limit - data.count)))
+                return !more.isEmpty
+            }
         }
 
         var text: String { lock.withLock { String(decoding: data, as: UTF8.self) } }
@@ -938,7 +945,7 @@ public final class MusicDecoderFeed: @unchecked Sendable {
     private func finishErrorOutput(of child: Process?) -> String {
         guard let handle = (child?.standardError as? Pipe)?.fileHandleForReading else { return "" }
         handle.readabilityHandler = nil
-        errorOutput.append(handle.readDataToEndOfFile())
+        errorOutput.take { handle.readDataToEndOfFile() }
         return errorOutput.text
     }
 
@@ -957,9 +964,8 @@ public final class MusicDecoderFeed: @unchecked Sendable {
         errorOutput = said
         child.standardError = errors
         errors.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
             // End of file would call this again and again: stop listening.
-            if data.isEmpty { handle.readabilityHandler = nil } else { said.append(data) }
+            if !said.take({ handle.availableData }) { handle.readabilityHandler = nil }
         }
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
