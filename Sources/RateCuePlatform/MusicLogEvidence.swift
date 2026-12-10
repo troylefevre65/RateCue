@@ -217,22 +217,49 @@ public enum MusicLogEvidenceReader {
     }
 
     private static func show(arguments: [String], predicate: String) throws -> Data {
+        try run(
+            executable: URL(fileURLWithPath: "/usr/bin/log"),
+            arguments: ["show"] + arguments + ["--style", "json", "--predicate", predicate]
+        )
+    }
+
+    static func run(executable: URL, arguments: [String], deadline seconds: TimeInterval = 20) throws -> Data {
         let process = Process()
         let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-        process.arguments = ["show"] + arguments + ["--style", "json", "--predicate", predicate]
+        let errors = Pipe()
+        process.executableURL = executable
+        process.arguments = arguments
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        process.standardError = errors
         try process.run()
         let deadline = ProcessDeadline(process)
-        deadline.schedule(seconds: 20)
+        deadline.schedule(seconds: seconds)
+        // Read both at once: a child that fills one pipe while the other is being read would stop.
+        let errorText = ErrorText()
+        let reading = DispatchGroup()
+        DispatchQueue.global(qos: .utility).async(group: reading) {
+            errorText.set(errors.fileHandleForReading.readDataToEndOfFile())
+        }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         deadline.cancel()
+        reading.wait()
         guard process.terminationStatus == 0 else {
+            // What the tool said is why it failed. One that said nothing was stopped at the deadline
+            // or failed without a word.
+            let reason = MusicLogAccess.reason(errorOutput: errorText.value)
+                ?? "The system log query failed or timed out."
             throw NSError(domain: "MusicLogEvidenceReader", code: Int(process.terminationStatus),
-                          userInfo: [NSLocalizedDescriptionKey: "The system log query failed or timed out."])
+                          userInfo: [NSLocalizedDescriptionKey: reason])
         }
         return data
+    }
+
+    private final class ErrorText: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+
+        func set(_ data: Data) { lock.withLock { self.data = data } }
+        var value: String { lock.withLock { String(decoding: data.prefix(4096), as: UTF8.self) } }
     }
 }

@@ -170,4 +170,33 @@ struct MusicLogEvidenceTests {
         #expect(parsed.map(\.depth) == [24, 16])
     }
 
+
+    @Test func logRefusalNamesTheAdministratorRule() {
+        // What `log stream` and `log show` wrote for a standard account on macOS 27.2.1.
+        let stream = "log: Must be admin to run 'stream' command\n"
+        let show = "log: Could not open local log store: Operation not permitted\n"
+        #expect(MusicLogAccess.reason(errorOutput: stream, accountIsAdministrator: false)
+            == MusicLogAccess.administratorNeeded)
+        #expect(MusicLogAccess.reason(errorOutput: show, accountIsAdministrator: false)
+            == MusicLogAccess.administratorNeeded)
+        // An administrator who is refused the store was refused for some other reason: say what the tool said.
+        #expect(MusicLogAccess.reason(errorOutput: show, accountIsAdministrator: true)
+            == "The log tool said: Could not open local log store: Operation not permitted")
+        #expect(MusicLogAccess.reason(errorOutput: "", accountIsAdministrator: false) == nil)
+        #expect(MusicLogAccess.reason(errorOutput: " \n", accountIsAdministrator: false) == nil)
+    }
+
+    @Test func logReadFailureCarriesWhatTheToolSaid() throws {
+        let shell = URL(fileURLWithPath: "/bin/sh")
+        #expect(try MusicLogEvidenceReader.run(executable: shell, arguments: ["-c", "printf '[]'"]) == Data("[]".utf8))
+        #expect {
+            try MusicLogEvidenceReader.run(
+                executable: shell, arguments: ["-c", "echo \"log: Must be admin to run 'stream' command\" >&2; exit 77"]
+            )
+        } throws: { ($0 as NSError).localizedDescription == MusicLogAccess.administratorNeeded }
+        // A query stopped at its deadline said nothing.
+        #expect {
+            try MusicLogEvidenceReader.run(executable: shell, arguments: ["-c", "exec sleep 30"], deadline: 0.2)
+        } throws: { ($0 as NSError).localizedDescription == "The system log query failed or timed out." }
+    }
 }

@@ -845,4 +845,17 @@ struct DecoderLifecycleTests {
         #expect(Self.wait { restarting.snapshot.1.filter(\.isRunning).count >= 2 })
         second.stopAndWait()
     }
+
+    @Test func feedSaysWhyTheLogToolRefused() {
+        // `log stream` from a standard account: one line on standard error, then exit 77.
+        let collector = Collector()
+        let feed = MusicDecoderFeed(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "echo \"log: Must be admin to run 'stream' command\" >&2; exit 77"],
+            onEvents: { collector.add($0) }, onState: { collector.add($0) }
+        )
+        feed.start()
+        #expect(Self.wait { collector.snapshot.1.contains(.retrying(MusicLogAccess.administratorNeeded)) })
+        feed.stopAndWait()
+    }
 }

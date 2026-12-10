@@ -57,7 +57,11 @@ extension RateCueApp {
         }
         if case let .retrying(reason) = state, decoderFeedNote != reason {
             decoderFeedNote = reason
-            appendLog("Decoder feed: \(reason) Retrying; log backfill continues.")
+            appendLog(
+                reason == MusicLogAccess.administratorNeeded
+                    ? "Decoder feed: \(reason) Formats stay estimates until it is."
+                    : "Decoder feed: \(reason) Retrying; log backfill continues."
+            )
         }
         audioRefresh.signal()
     }
@@ -94,6 +98,12 @@ extension RateCueApp {
         if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
         // A report is the audible boundary and a prebuffer arms the next one: look at Music now.
         if look { audioRefresh.signal() }
+    }
+
+    /// macOS refused the live stream because this account is not an administrator. The read of the
+    /// log for records the stream missed is refused for the same reason, so no format can be confirmed.
+    var logAccessRefused: Bool {
+        decoderFeedState == .retrying(MusicLogAccess.administratorNeeded)
     }
 
     var decoderFeedDescription: String {

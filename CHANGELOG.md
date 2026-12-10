@@ -2,6 +2,12 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Fixed
+
+- RateCue now says when it cannot confirm a format because the account is not an administrator. macOS lets only an administrator account read the system log, and that log is where RateCue reads Music's decoder reports. From a standard account every track stayed an amber estimate such as `≈44.1 kHz / —`, the read of Music's log said only that it had "failed or timed out", and the decoder feed said "The log stream ended." and tried again without end. The menu now has the line **⚠ Formats Stay Estimates: This Account Is Not an Administrator** while that is the cause, and **Advanced Diagnostics**, **Copy Diagnostics**, the session log and `logEvidenceStatus` in `menu-status` give the same reason. For any other refusal they give what the `log` tool said. Nothing about what RateCue can read has changed: from a standard account the readings are still estimates. Seen on a MacBook Air with macOS 27.2.1 and 0.7.0.
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
