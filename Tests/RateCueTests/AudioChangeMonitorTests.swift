@@ -120,11 +120,12 @@ struct AudioChangeMonitorTests {
     }
 
     @Test func refreshGateDoesNotLoseChangesDuringSampling() async {
-        // A wait lasts 30 seconds when a change is lost, so a 10-second limit tells the two cases apart.
-        // The limit is generous because every suite shares the main actor: on a busy runner the wake-up
-        // has arrived more than a second after the change.
-        let timeoutMilliseconds = 30_000
-        let limit = Duration.seconds(10)
+        // A wait lasts 90 seconds when a change is lost, so a 45-second limit tells the two cases apart.
+        // The limit is generous because every suite shares the main actor: on GitHub's runners the
+        // wake-up has arrived 11.6 and 11.0 seconds after the change (Dec 10 and 11, 2026), which a
+        // 10-second limit took for a lost change.
+        let timeoutMilliseconds = 90_000
+        let limit = Duration.seconds(45)
         let gate = AudioRefreshGate()
         let version = gate.version
         gate.signal()
@@ -150,8 +151,12 @@ struct AudioChangeMonitorTests {
         // command twice and then the start of the new item while each was under way. The third was
         // used at 551 ms. A record from Music's log asks for another look. It does not spoil the one
         // under way, which has what Music showed when it was asked.
-        let timeoutMilliseconds = 30_000
-        let limit = Duration.seconds(10)
+        //
+        // Nothing here waits on a timer. A wait since an earlier version returns without starting
+        // one, and waking a wait that is under way is `refreshGateDoesNotLoseChangesDuringSampling`,
+        // since a signal ends a wait by the same call a nudge makes.
+        let timeoutMilliseconds = 90_000
+        let limit = Duration.seconds(45)
         let gate = AudioRefreshGate()
         // A look notes both counts as it begins.
         let version = gate.version
@@ -164,17 +169,6 @@ struct AudioChangeMonitorTests {
         var start = ContinuousClock.now
         await gate.wait(since: version, milliseconds: timeoutMilliseconds)
         #expect(start.duration(to: .now) < limit)
-
-        // A nudge ends a wait that is already under way, as a signal does.
-        let waiter = Task { @MainActor in
-            let start = ContinuousClock.now
-            await gate.wait(since: gate.version, milliseconds: timeoutMilliseconds)
-            return start.duration(to: .now)
-        }
-        await Task.yield()
-        gate.nudge()
-        #expect(await waiter.value < limit)
-        #expect(gate.spoilCount == spoilCount)
 
         // A change of what the look reads, such as the audio device, spoils it and ends the wait too.
         let before = gate.version
