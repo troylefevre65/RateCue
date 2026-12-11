@@ -642,26 +642,59 @@ struct TwoPlayerTests {
         #expect(early.report.depth == 24)
         #expect(early.report.at == Self.t("19:58:06.285"))
         #expect(early.corroborated)
-        #expect(early.attributable)
+        // It stands in for the new item, and is not recorded as the track's.
+        #expect(!early.attributable)
         #expect(early.preparedAhead)
         #expect(early.since == start)
         #expect(early.agrees(withTrackRate: 44_100))
         #expect(early.statusText(time: "7:58:06 PM")
             == "decoder 44100 Hz / 24-bit at 7:58:06 PM, when Music prepared the item ahead of this track")
 
-        // Recorded as the track's, it stands until the new item reports, and then gives way to it.
-        tracker.attribute(early.lifecycle, to: "next", heardSince: early.since)
+        // It stands while Music buffers the new item, and gives way to that item's own report.
+        tracker.ingest(MusicDecoderEvent(
+            kind: .prebuffered, lifecycle: new, at: Self.t("19:58:09.963"), rate: 44_100, depth: 24, player: "P/DN.2"
+        ))
         #expect(tracker.evidence(trackID: "next", estimatedStart: start)?.lifecycle == prepared)
-        tracker.ingest([
-            MusicDecoderEvent(
-                kind: .prebuffered, lifecycle: new, at: Self.t("19:58:09.963"), rate: 44_100, depth: 24, player: "P/DN.2"
-            ),
-            Self.reported(new, "19:58:10.369", 44_100, 24, on: "P/DN.2")
-        ])
+        tracker.ingest(Self.reported(new, "19:58:10.369", 44_100, 24, on: "P/DN.2"))
         let reported = try #require(tracker.evidence(trackID: "next", estimatedStart: start))
         #expect(reported.lifecycle == new)
         #expect(!reported.preparedAhead)
         #expect(reported.corroborated)
+        #expect(reported.attributable)
+        tracker.attribute(reported.lifecycle, to: "next")
+
+        // The prepared item still holds its player, and reports again behind the one playing when the
+        // track is resumed. It was never the track's, and the track keeps its own item.
+        tracker.ingest([
+            Self.reported(new, "19:58:12.100", 44_100, 24, on: "P/DN.2"),
+            Self.reported(prepared, "19:58:12.130", 44_100, 24, on: "P/DN")
+        ])
+        let resumed = try #require(tracker.evidence(
+            trackID: "next", estimatedStart: start, resumedAt: Self.t("19:58:12.090")
+        ))
+        #expect(resumed.lifecycle == new)
+        #expect(resumed.report.at == Self.t("19:58:12.100"))
+    }
+
+    @Test func aBufferingStartThatNamesAnotherStreamWithdrawsTheEarlierReport() throws {
+        // Music can select one stream for an item and begin to buffer another. The earlier report
+        // stands only while the latest record of the new item names its stream.
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.queued("<0x1|I/JBI.01>", "19:58:05.085", 44_100, 24),
+            Self.reported("<0x1|I/JBI.01>", "19:58:06.285", 44_100, 24, on: "P/DN"),
+            MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("19:58:09.508")),
+            Self.queued("<0x2|I/JBI.02>", "19:58:09.722", 44_100, 24)
+        ])
+        let start = Self.t("19:58:09.550")
+        #expect(tracker.evidence(trackID: "next", estimatedStart: start)?.lifecycle == "<0x1|I/JBI.01>")
+        // A track that began long after the command is not the one the command led to.
+        #expect(tracker.evidence(trackID: "later", estimatedStart: Self.t("19:58:14.000")) == nil)
+        tracker.ingest(MusicDecoderEvent(
+            kind: .prebuffered, lifecycle: "<0x2|I/JBI.02>", at: Self.t("19:58:09.963"), rate: 44_100, depth: 16,
+            player: "P/DN.2"
+        ))
+        #expect(tracker.evidence(trackID: "next", estimatedStart: start) == nil)
     }
 
     @Test func anEarlierReportStandsOnlyForTheSameQueueEntryAndTheSameStream() throws {

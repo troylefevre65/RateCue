@@ -874,11 +874,13 @@ public struct DecoderLifecycleTracker: Sendable {
         }
         var heardSince: Date?
         // The item a command led to has not reported yet, and Music has already reported another item
-        // of the same queue entry: the one it had prepared for this track, most often. That report is
-        // of this track's stream, and it is not waited for twice.
-        if selected == nil, let goneTo,
-           let earlier = earlierItemOfSameEntry(as: goneTo, trackID: trackID) {
-            selected = (earlier, true)
+        // of the same queue entry: the one it had prepared for this track. That report is of this
+        // track's stream, and it is not waited for twice. The earlier item is not recorded as the
+        // track's. It stands in until the new item reports, which is then the track's alone: an item
+        // Music prepared can go on holding its player for some seconds, and reports again behind the
+        // one playing when the track is resumed.
+        if selected == nil, let goneTo, let earlier = earlierItemOfSameEntry(as: goneTo) {
+            selected = (earlier, false)
             heardSince = estimatedStart
         }
         if selected == nil, fresh.isEmpty, let prepared,
@@ -942,15 +944,18 @@ public struct DecoderLifecycleTracker: Sendable {
     /// Music running two players reports the next track's item when it prepares it. A skip to that
     /// track makes a new item for the same entry, and Music shows the track at once and reports the new
     /// item up to a second later. The earlier report is of the same track: it is given when the item
-    /// it belongs to has a label that backs it, no other track has claimed that item, and the stream
-    /// Music selected for the new item is the one the report gives. Nil once `goneTo` has reported.
-    private func earlierItemOfSameEntry(as goneTo: Lifecycle, trackID: String) -> Lifecycle? {
+    /// it belongs to has a label that backs it, no track has claimed that item, and the stream Music
+    /// last named for the new item is the one the report gives. Nil once `goneTo` has reported.
+    ///
+    /// An item a track has claimed is not looked at here. The track it belongs to already has it, by
+    /// the rule for an item recorded as the track's.
+    private func earlierItemOfSameEntry(as goneTo: Lifecycle) -> Lifecycle? {
         guard goneTo.reports.isEmpty, let entry = Self.queueEntry(of: goneTo.tag),
               let chosen = goneTo.bufferings.last ?? goneTo.queueings.last,
               let made = goneTo.madeAt else { return nil }
         let earlier = lifecycles.filter { other in
             other.tag != goneTo.tag && Self.queueEntry(of: other.tag)?.code == entry.code
-                && (other.trackID == nil || other.trackID == trackID)
+                && other.trackID == nil
                 && (other.lastReport.map { $0.at < made } ?? false)
                 && other.variantAgreesWithReport == true
         }.max { $0.lastReport!.at < $1.lastReport!.at }
