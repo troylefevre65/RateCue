@@ -113,17 +113,24 @@ The wait ends at once when a Core Audio property listener fires or a decoder rec
 
 ### What ends a wait, and what spoils a look
 
-Asking Music what is playing takes about a tenth of a second, in a detached task. If a signal arrives while the question is out, the answer is thrown away and the question is asked again, because the answer may describe the moment before whatever the signal was about. That is right for a signal that marks a start. Through 0.8.0 every decoder record the tracker took was such a signal, and Music logs the start of one item in several: the start of buffering, the order to render and the report, within a few hundredths of a second, and then the same for the item it prepares behind it. A track started by hand threw away two or three answers in a row.
+Asking Music what is playing takes about a tenth of a second, in a detached task, and 0.2 to 0.3 seconds while Music is changing tracks. Something can arrive while the question is out, and what becomes of the answer depends on what arrived (`AudioRefreshGate` in [`AudioChangeMonitor.swift`](Sources/RateCuePlatform/AudioChangeMonitor.swift)).
+
+- **A change in what the look reads spoils it** (`signal()`). The answer is thrown away and the question is asked again. That is what a Core Audio listener does, and a changed setting, and the end of a device write: the device, the route and Music's state are read together, and must belong together.
+- **A record from Music's log does not** (`nudge()`). It ends the wait, the look under way stands, and the next look follows it at once. The answer is what Music showed when it was asked. When that is the moment before the record, nothing changes and the next look is already due. When it is the track the record is about, a look taken in its place could only say the same thing later.
+
+Through 0.8.1 a record that marks a start spoiled the look too, on the reasoning that the answer may describe the moment before. [The skips traced on Dec 11, 2026](#skips-traced) are what that cost. The other things that end a wait spoil a look as they did: the end of a read of Music's log or of its panel, a change in the state of the decoder feed, and an application coming to the front while **Automatically Read Music Panel** is on. They were not what the traced skips lost their looks to, and were left alone.
+
+Which records end a wait was settled in 0.8.1. Through 0.8.0 every decoder record the tracker took was such a signal, and Music logs the start of one item in several: the start of buffering, the order to render and the report, within a few hundredths of a second, and then the same for the item it prepares behind it. A track started by hand threw away two or three answers in a row.
 
 `ItemStartWatch` in [`MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) tells the first record of an item starting from those that follow within a second. `receiveDecoderEvents` then signals as follows.
 
 | Record | What it does |
 | --- | --- |
-| A skip or a step back | Ends the wait and spoils a look under way. |
+| A skip or a step back | Ends the wait. |
 | The first record of an item starting | The same. |
-| A later record of the same start | Ends the wait when no look is under way. A look under way began after the first record, and stands. |
+| A later record of the same start | Ends the wait when no look is under way. A look under way began after the first record, or is followed at once by one that did. |
 | Any record of the item Music holds ready behind the one playing (`isPreparedItem`) | Nothing. No track starts when Music prepares an item. |
-| The stream Music selects for the item a skip or a step back led to (`isItemGoneTo`) | Ends the wait when no look is under way. Music may already have reported that track: see [a skip to a track Music had prepared](#two-players-the-next-item-reports-early). |
+| The stream Music selects for the item a skip or a step back led to (`isItemGoneTo`) | Ends the wait, whether or not a look is under way. Music may already have reported that track: see [a skip to a track Music had prepared](#two-players-the-next-item-reports-early). A look begun at the command can come back with nothing, because Music changes the track it shows at about that moment, and the look that follows it has the track and this record. |
 | Any other queueing record | Nothing, as before. |
 
 An item that has started and has no track yet still brings the 40 ms passes of the table above, so a look that came back a moment too early is followed at once.
@@ -131,6 +138,47 @@ An item that has started and has no track yet still brings the 40 ms passes of t
 **What it was costing.** On Dec 10, 2026, with 0.8.0 on a MacBook Air, five tracks reached by a skip showed their bit depth 116, 381, 385, 498 and 820 ms after RateCue first saw them, and the session log gave 0.49 to 0.76 seconds between one look that was kept and the next. For a skip at 6:49:09 PM Music logged the start of buffering at 9.615 and the report at 9.641. With this change and the one for [an item a skip led to](#two-players-the-next-item-reports-early), two skips at 7:04 PM showed it 115 and 117 ms after: the first look that showed the new track already had its report, so no amber reading came first.
 
 Two was too few. Twenty more skips were timed at 7:55 PM with that build. Eleven showed their bit depth 112 to 119 ms after RateCue first saw the track. Nine took 139 to 685 ms, behind an amber reading, and for those nothing was being thrown away: Music had shown the track before the item it made for it had reported. For a skip at 7:58:09.508 PM it selected the new item's stream at 9.722, began to buffer it at 9.963 and reported it at 10.369. RateCue first saw the track at about 9.8 and showed its depth 685 ms later. The listener put it this way: tracks that play on are quick, and it is the skips ahead that lag. The rule for [a skip to a track Music had prepared](#two-players-the-next-item-reports-early) came from those nine.
+
+#### Skips, traced
+
+The rule for a skip to a track Music had prepared went out in 0.8.1 checked against Music's log and not against the clock. On Dec 11, 2026 it was timed, with a build of `main` at `042df45` on the same MacBook Air: 12 skips made in Music's window at 8:05 AM and 10 at 8:39 AM, each timed from Music's record of the command to the write of RateCue's status file. One of the 22 went to a track RateCue had no format for, and is left out of the table.
+
+| | Skips | Format shown after the command | Music's own report of the new item |
+| --- | --- | --- | --- |
+| Quick | 14 of 21 | 207 to 360 ms | 30 to 461 ms later |
+| Slow | 7 of 21 | 475 to 677 ms | 91 to 323 ms earlier |
+
+No amber reading came first in any of them: the look that first showed the track had its format. So the rule does what it was made for in the quick ones, and the slow ones were slow in seeing the track at all. In the first set the session log gave 0.75 to 1.03 seconds since the look before for the four slow ones, and 0.36 to 0.67 for seven of the eight quick ones.
+
+The second set was recorded with the app's own trace of its looks ([Beta first-track diagnostic pilot](#beta-first-track-diagnostic-pilot)), which holds two minutes, so it was exported and restarted every 30 seconds. A trace was placed on the clock of Music's log by its display events, which fall at the writes of the status file. In milliseconds after the command:
+
+| Skip | Looks: began, in hand, what became of it | Music: selected, started, reported |
+| --- | --- | --- |
+| 8:39:37.058 AM, slow | +3 to +182, thrown away. +184 to +437, thrown away. +439 to +551, used | +130, +395, +431 |
+| 8:40:22.924 AM, slow | 0 to +231, thrown away. +233 to +387, thrown away. +390 to +503, used | +124, +298, +325 |
+| 8:40:35.891 AM, slow | −85 to +95, thrown away. +95 to +368, thrown away. +370 to +485, used | +144, +325, +361 |
+| 8:39:51.658 AM, quick | +3 to +201, used | +138, +436, +498 |
+| 8:40:07.891 AM, quick | +2 to +320, used | +265, +661, +713 |
+| 8:40:32.157 AM, quick | +2 to +236, used | +189, +440, +468 |
+
+RateCue began a look two or three milliseconds after the command in every one, as it is meant to. In the quick ones Music answered it 0.2 to 0.3 seconds later with the new track, and the format was on display a few milliseconds after that. In the slow ones that look was thrown away as it came back, and so was the one after it, and each cost what Music took to answer: 0.15 to 0.27 seconds. The trace has that a look was thrown away and not why. By the rules of 0.8.1 two of Music's records spoil a look: a command, and the first record of an item starting. The second look was under way when Music logged the start in all three, and in the quick ones the start came after the first look was in hand. The first look was under way when the command came in one of the three, where it had begun at −85 ms. In the other two it began at the command, and nothing else that spoils a look was logged before it was in hand. The likely cause is the command itself: Music logs a command made in its window twice, in the same millisecond, and when the two records reach RateCue separately the second spoils the look begun on the first. A step back at 8:39:22 AM, which Music logged once, had its first look used. In the fourth slow skip of that set (8:39:44.624 AM) the trace was being restarted. Its look at +96 ms came back with nothing, the reading before was kept, and the next look was not made until Music logged the start, at +353 ms.
+
+A record from Music's log no longer spoils a look, and the stream Music selects for the item a skip led to asks for a look even when one is under way. By the trace, the three slow skips above would have had the track at their second look, in hand at +368 to +437 ms, where they had it at +485 to +551. The first look of one of them, in hand at +231 ms, may already have shown it.
+
+**What the spoiling had been guarding.** The first build with that change was run at 9:32 AM, and the listener made runs of skips: 22 in 4.4 seconds at the last. Through such a run Music's scripting interface shows a track a moment after its item starts, not at the command. Music started `I/UHQ.01` at 9:35:41.537 and `I/TMP.01`, for the track it settled on, at 9:35:42.362, reporting it at 42.392. A look begun at 42.154 came back with nothing at 42.427, because Music changed the track it showed in between, and the reading before was kept, as it is for any look Music does not answer. That pass then gave the report that had just arrived to the track seen before, and recorded the item as that track's. The look begun at 42.436 came back with the track that was playing, and nothing was left for it: it read `≈44.1 kHz / —` until the listener moved on. 0.8.1 would have thrown the first of those looks away, since Music logged a start while it was under way, and recorded nothing. Two rules now do what the spoiling did there, and no more:
+
+- **A pass whose look came back with nothing applies no decoder evidence.** Music gives no answer while it changes the track it shows, which is when a report is most likely to have just arrived.
+- **An item is recorded as a track's only by a look that began after Music logged the item starting** (`Evidence.mayBeRecorded`, with the first record of the start from `ItemStartWatch.startLogged`, or the report when RateCue did not see the start arrive). A look that was under way then may show the report, and the look that follows it records the item. An item that no track has claimed keeps the passes 40 ms apart, so that look comes at once.
+
+Music's records alone cannot say which of the two tracks such an item is. Both were reached by a skip in the same second, and the tracker gives the item to either (`anItemIsRecordedOnlyByALookThatBeganAfterMusicLoggedItStarting`). A look that began after the start and still came back with the track before would record it wrongly, in 0.8.1 as now.
+
+That run is not a timing of the change: two of its skips stood alone, and both had the track 0.31 and 0.32 seconds after the command, with no look thrown away. The status file is no clock for this build. It is written at most every 0.25 seconds, so when looks follow one another at once it can show a change a quarter of a second after the menu did, and the trace's display events are used.
+
+With the two rules in, a run at 9:52 AM had five skips made one at a time and seven runs of 6 to 50 skips or steps back. Three of the five went to tracks RateCue had a format for, and showed it 245, 257 and 259 ms after the command, from the look begun at the command. The other two went to the track Music gives no sample rate for. No look was thrown away for a record from Music's log, in this run or the one before. Each of the seven runs ended with a confirmed reading for the track Music settled on, and none with an estimate. For six it was the right one, shown 29 to 517 ms after Music reported that track's item. Five skips are few: of the 21 timed before the change, 14 were as quick.
+
+**A wrong reading after a run of skips, which is not from this change.** The seventh ended on the wrong format, shown as confirmed. Music logged seven skips from 9:55:08.388 to 9:55:10.188 AM. It selected `I/VHC.01` at 9.912, started it at 10.261 and reported it at 10.289 as 44.1 kHz / 16-bit: it did not act on the skips it logged at 9.921 and 10.188. It then prepared `I/XEZ.01` behind that item, and reported it at 11.345 as 24-bit. RateCue showed `44.1 kHz / 24-bit` from 9:55:11.466 until the listener stepped back at 9:55:23.888, when Music started `I/VHC.01` over. The tracker holds that an item made before a command is not what plays after it (`supersededByCommand`), and that the first item Music makes after the command is the track's (`itemGoneTo`). Both fail when Music logs a command and does not act on it. Those records put through the tracker by themselves give nothing once `I/VHC.01` has reported and `I/XEZ.01` once that has, whatever the looks were, so 0.8.1 does the same. It is not fixed here.
+
+Two other things were seen in those minutes and are not part of this. The tenth skip of the second set went to a track for which Music's scripting interface gave no sample rate. RateCue showed `— / —` for the 12 seconds that track was on, though Music's decoder had reported it as 44.1 kHz / 16-bit: a first confirmation needs Music's track rate, and without one the report is not looked for (`currentDecoderEvidence`). That is the skip left out of the table. RateCue first showed the track 490 ms after the command, after two looks thrown away like the others. And the log helper moved its file aside at 8:40:57 AM, when the file was four hours old and held 1 MB. The daemon counts characters towards its 8 MB limit, and moving the file aside for its age, as it had at 4:48 AM with 7.4 MB in it, does not set that count back. The file moved aside at 4:48 AM was replaced, so the records kept went back four hours and not twelve.
 
 **How a change of track was seen.** Each one puts a line in the session log (`TrackChangeTiming`): what was left of the track before by Music's position, how far into the new track Music was when it first showed it, and how long RateCue had gone without looking.
 

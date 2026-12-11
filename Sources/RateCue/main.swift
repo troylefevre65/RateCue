@@ -418,7 +418,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let enabled = automation
         let folder = approvedFolder
         let generation = preferenceGeneration
-        let audioVersion = audioRefresh.version
+        let spoilCount = audioRefresh.spoilCount
         samplingMusic = true
         let (observedSample, alertsDevice) = await Task.detached {
             (PlaybackSample.collect(pid: pid, automation: enabled, folder: folder, includeRateEstimate: true),
@@ -427,7 +427,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         samplingMusic = false
         let sampleAvailableAt = ProcessInfo.processInfo.systemUptime
         if observedSample.playback?.state == .playing { sampleCost = sampleAvailableAt - observedSample.at }
-        guard !Task.isCancelled, reloadSettings(), generation == preferenceGeneration, audioVersion == audioRefresh.version else {
+        guard !Task.isCancelled, reloadSettings(), generation == preferenceGeneration, spoilCount == audioRefresh.spoilCount else {
             traceSample(
                 observedSample, availableAt: sampleAvailableAt, disposition: .discarded,
                 trackChanged: false, processChanged: pid != previousMusicPID
@@ -568,8 +568,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rateDetectionMilliseconds = max(0, Int(((now - playbackBoundary) * 1_000).rounded()))
         }
         // Decoder evidence first: a report that already arrived should reach the display and the switcher
-        // in the same pass that first sees its track.
-        applyDecoderEvidence()
+        // in the same pass that first sees its track. Not in a pass whose look came back with nothing:
+        // Music gives no answer while it changes the track it shows, and a report that arrived
+        // meanwhile would be given to the track seen before.
+        if !holdPlayback { applyDecoderEvidence() }
         applyFilePlayerEvidence()
         resolvePredictiveSwitch()
         considerPredictiveSwitch()

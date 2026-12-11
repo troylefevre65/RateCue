@@ -97,8 +97,10 @@ extension RateCueApp {
             case .queued, .queuedLossy:
                 // The stream Music selects for the item a skip or a step back led to. When Music has
                 // already reported that queue entry, the format can be shown now and not when the new
-                // item reports, up to a second on.
-                if decoderTracker.isItemGoneTo(event.lifecycle) { follow = true }
+                // item reports, up to a second on. A look under way began before Music had got this
+                // far and can come back with nothing, since Music changes the track it shows at about
+                // this moment. So this asks for a look whether or not one is under way.
+                if decoderTracker.isItemGoneTo(event.lifecycle) { look = true }
             case .skipRequested, .backRequested: break
             // The file player's records, which `filePlayerTracker` took above.
             case .fileReported, .filePipelineCreated, .audioQueueBuilt: break
@@ -111,8 +113,11 @@ extension RateCueApp {
         }
         if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
         // A report is the audible boundary and a prebuffer arms the next one: look at Music now. A look
-        // that began after the first record of a start is still good when the rest of them arrive.
-        if look || (follow && !samplingMusic) { audioRefresh.signal() }
+        // under way is not thrown away for it. It has what Music showed when it was asked, which may
+        // already be the track these records are about, and the look asked for here follows it at
+        // once. A look that began after the first record of a start is still good when the rest of
+        // them arrive.
+        if look || (follow && !samplingMusic) { audioRefresh.nudge() }
     }
 
     /// macOS refused the live stream because this account is not an administrator. The read of the
@@ -239,7 +244,12 @@ extension RateCueApp {
     func applyDecoderEvidence() {
         guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
               let context = depthContext(for: previous) else { return }
-        if evidence.attributable {
+        // An item is recorded as the track's only by a look that began after Music logged it starting:
+        // a look that was under way then may have come back with the track before.
+        let lookBegan = previous.map { Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - $0.at)) }
+        let startLogged = itemStarts.startLogged(of: evidence.lifecycle)
+        if evidence.attributable,
+           lookBegan.map({ evidence.mayBeRecorded(byLookBegunAt: $0, startLogged: startLogged) }) ?? false {
             decoderTracker.attribute(
                 evidence.lifecycle, to: trackID, heardSince: evidence.preparedAhead ? evidence.since : nil
             )

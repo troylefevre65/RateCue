@@ -134,14 +134,33 @@ public final class AudioChangeMonitor {
     }
 }
 
+/// What ends the wait between two looks at Music, and what spoils a look that is under way.
+///
+/// A look takes a tenth of a second or more, off the main actor, and two kinds of thing can happen
+/// meanwhile. Something the look reads can change: the audio device, the route, a setting, or the
+/// device's format after a write. What was read may then not belong together, and the look is
+/// thrown away: `signal()`. Or Music can log a record that says a track is starting: `nudge()`.
+/// The look under way may show the moment before that record, or the track it is about. Either is
+/// what Music showed when it was asked, so the look stands, and the next one follows it at once.
 @MainActor
 public final class AudioRefreshGate {
+    /// Counts every request to look again. The app's loop waits on it.
     public private(set) var version: UInt64 = 0
+    /// Counts the requests that spoil a look under way. A look is thrown away when this has
+    /// changed since it began.
+    public private(set) var spoilCount: UInt64 = 0
     private var sleeper: Task<Void, Never>?
 
     public init() {}
 
+    /// Ends the wait and spoils a look under way.
     public func signal() {
+        spoilCount &+= 1
+        nudge()
+    }
+
+    /// Ends the wait. A look under way stands.
+    public func nudge() {
         version &+= 1
         sleeper?.cancel()
     }

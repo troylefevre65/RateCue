@@ -494,6 +494,20 @@ public struct DecoderLifecycleTracker: Sendable {
             report.rate == trackRate || (rateAgreed && corroborated)
         }
 
+        /// True when a look at Music that began at `lookBegan` may record the item as the track it
+        /// showed: Music had begun to log the item's start by then. `startLogged` is the first record
+        /// of that start when RateCue saw it arrive, and the report stands in for it otherwise.
+        ///
+        /// A look takes a tenth of a second or more, and Music can start an item while one is under
+        /// way. The track that look comes back with is the one Music showed as the look was made,
+        /// which can be the track before: through a run of skips Music's scripting interface shows a
+        /// track a moment after its item starts. Recorded as that track's, the item would be lost to
+        /// the track it belongs to, which would stay an estimate for as long as it played. So the
+        /// report may be shown at once, and the item is recorded by the next look, which follows it.
+        public func mayBeRecorded(byLookBegunAt lookBegan: Date, startLogged: Date? = nil) -> Bool {
+            min(startLogged ?? report.at, report.at) <= lookBegan
+        }
+
         /// True when the report is of a Dolby Atmos stream, as far as Music's records say.
         ///
         /// A corroborated report is named by both of Music's records: the stream's label says Dolby

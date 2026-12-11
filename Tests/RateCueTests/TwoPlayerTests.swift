@@ -1472,6 +1472,62 @@ struct TwoPlayerTests {
             == "Track change seen: the track before gave no position; this one was 0.00 s in; 0.30 s since the last look.")
     }
 
+    @Test func anItemIsRecordedOnlyByALookThatBeganAfterMusicLoggedItStarting() throws {
+        // As logged and traced at 09:35:41 on Dec 11, 2026, at the end of 22 skips made in four
+        // seconds. Music started the item for one track, was skipped on, and started the item for the
+        // next 0.8 seconds later. Its scripting interface went on showing the first track until about
+        // then. A look begun at 42.154 came back with nothing at 42.427, while Music changed the
+        // track it showed, and the look begun at 42.436 came back with the track then playing.
+        let earlier = "<0x7c3b541c00|I/UHQ.01>", last = "<0x7c3b949c00|I/TMP.01>"
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.queued(earlier, "09:35:41.280", 44_100, 16),
+            Self.reported(earlier, "09:35:41.571", 44_100, 16, on: "P/DN.2"),
+            MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("09:35:41.855")),
+            MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("09:35:41.855"), fromPlayer: true),
+            Self.queued(last, "09:35:41.945", 44_100, 16),
+            Self.reported(last, "09:35:42.392", 44_100, 16, on: "P/DN.2")
+        ])
+        var watch = ItemStartWatch()
+        let startIsFirst = watch.isFirstRecord(of: last, at: Self.t("09:35:42.362"))
+        let reportIsFirst = watch.isFirstRecord(of: last, at: Self.t("09:35:42.392"))
+        #expect(startIsFirst)
+        #expect(!reportIsFirst)
+        #expect(watch.startLogged(of: last) == Self.t("09:35:42.362"))
+        #expect(watch.startLogged(of: earlier) == nil)
+
+        // Music's records cannot say which of the two tracks the last item is: the track still
+        // showing was reached by a skip a moment before, as the track playing was.
+        let shown = try #require(tracker.evidence(trackID: "shown", estimatedStart: Self.t("09:35:41.693")))
+        #expect(shown.lifecycle == last)
+        #expect(shown.attributable)
+        // The look that was under way when the item started may show its report and not record it.
+        #expect(!shown.mayBeRecorded(byLookBegunAt: Self.t("09:35:42.154"), startLogged: watch.startLogged(of: last)))
+        // The next look began after the start, and has the track that is playing.
+        let playing = try #require(tracker.evidence(trackID: "playing", estimatedStart: Self.t("09:35:42.470")))
+        #expect(playing.lifecycle == last)
+        #expect(playing.attributable)
+        #expect(playing.mayBeRecorded(byLookBegunAt: Self.t("09:35:42.436"), startLogged: watch.startLogged(of: last)))
+
+        // What was seen with the item recorded by the first of those looks: nothing was left for the
+        // track playing, which stayed an estimate until the listener moved on.
+        var mistaken = tracker
+        mistaken.attribute(last, to: "shown")
+        #expect(mistaken.evidence(trackID: "playing", estimatedStart: Self.t("09:35:42.470")) == nil)
+        tracker.attribute(last, to: "playing")
+        #expect(tracker.evidence(trackID: "playing", estimatedStart: Self.t("09:35:42.470"))?.lifecycle == last)
+
+        // A start RateCue did not see arrive, as when the records came from a read of the log: the
+        // report stands in for it.
+        #expect(!playing.mayBeRecorded(byLookBegunAt: Self.t("09:35:42.380")))
+        #expect(playing.mayBeRecorded(byLookBegunAt: Self.t("09:35:42.392")))
+        // A look that began between the first record of the start and the report is good: it began
+        // after Music had started the item.
+        #expect(playing.mayBeRecorded(byLookBegunAt: Self.t("09:35:42.370"), startLogged: Self.t("09:35:42.362")))
+        // An item Music prepared minutes before is recorded by the look that first shows its track.
+        #expect(playing.mayBeRecorded(byLookBegunAt: Self.t("09:40:00.000"), startLogged: nil))
+    }
+
     @Test func onlyTheFirstRecordOfAnItemStartingCallsForANewLook() throws {
         // A skip at 18:49:09, as logged: the item started, was ordered to render and reported within
         // 26 ms, and the item prepared behind it was ordered and reported half a second on.
