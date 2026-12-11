@@ -80,7 +80,9 @@ struct DolbyAtmosTests {
         #expect(MusicDecoderEventParser.event(message: Self.queuedRecord, at: Self.base)
             == MusicDecoderEvent(kind: .queuedLossy, lifecycle: Self.tag, at: Self.base, atmos: true))
         #expect(MusicDecoderEventParser.event(message: Self.startRecord, at: Self.base)
-            == MusicDecoderEvent(kind: .prebufferedLossy, lifecycle: Self.tag, at: Self.base, atmos: true, player: "P/DN.2"))
+            == MusicDecoderEvent(
+                kind: .prebufferedLossy, lifecycle: Self.tag, at: Self.base, atmos: true, player: "P/DN.2", plays: true
+            ))
         // The report gives the rate. Its zero bit depth is no depth, as for any stream that is not lossless.
         #expect(MusicDecoderEventParser.event(message: Self.reportRecord, at: Self.base)
             == MusicDecoderEvent(

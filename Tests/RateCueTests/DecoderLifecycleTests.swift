@@ -46,7 +46,7 @@ struct DecoderLifecycleTests {
         let start = MusicDecoderEventParser.event(message: Self.startRecord, at: Self.base)
         #expect(start == MusicDecoderEvent(
             kind: .prebuffered, lifecycle: "<0x7bb728aa00|I/BPP.01>", at: Self.base, rate: 44_100, depth: 16,
-            player: "P/ZA"
+            player: "P/ZA", plays: true
         ))
         let report = MusicDecoderEventParser.event(message: Self.reportRecord, at: Self.base)
         #expect(report == MusicDecoderEvent(
