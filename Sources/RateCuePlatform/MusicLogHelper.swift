@@ -266,29 +266,60 @@ public enum MusicLogHelper {
         let eventMessage: String
     }
 
+    /// How far out of order two neighbouring records of the file may be. The daemon appends them as
+    /// the log gives them, which is in order of time to well within this.
+    static let recordOrderSlack: TimeInterval = 5
+
     /// The records the helper kept for a stretch of time, as the one array `log show --style json`
     /// gives, so that the same parsers read both.
+    ///
+    /// The file is read from its end, and the reading stops at the first record older than the
+    /// stretch: what is asked for is nearly always the last minute of a file that holds hours. Only
+    /// the time of a record is looked at on the way; a record that is kept is decoded as before.
     static func records(paths: Paths = .system, from start: Date, to end: Date) throws -> Data {
         guard feedIsTrusted(paths: paths) else {
             throw Failure.failed("The log helper's file is missing, or is not one only root can write.")
         }
         let formatter = MusicDecoderEventParser.timestampFormatter()
         let decoder = JSONDecoder()
+        let oldest = start.addingTimeInterval(-recordOrderSlack)
         var kept: [Data] = []
-        for file in [paths.previous, paths.feed] {
+        var reachedStart = false
+        for file in [paths.feed, paths.previous] where !reachedStart {
             guard isTrusted(file, kind: .typeRegular, owner: paths.owner),
-                  let data = try? Data(contentsOf: file) else { continue }
-            for line in data.split(separator: 0x0A) where line.first == UInt8(ascii: "{") {
-                guard line.count <= MusicDecoderFeed.maximumLineLength,
-                      let stamp = try? decoder.decode(Stamp.self, from: line),
-                      let at = formatter.date(from: stamp.timestamp), at >= start, at <= end else { continue }
+                  let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { continue }
+            var upper = data.endIndex
+            while upper > data.startIndex {
+                let lower = data[data.startIndex..<upper].lastIndex(of: 0x0A).map { data.index(after: $0) }
+                    ?? data.startIndex
+                let line = data[lower..<upper]
+                upper = lower > data.startIndex ? data.index(before: lower) : data.startIndex
+                // A line the daemon is still writing has no end yet.
+                guard line.first == UInt8(ascii: "{"), line.last == UInt8(ascii: "}"),
+                      line.count <= MusicDecoderFeed.maximumLineLength,
+                      let at = time(of: line, formatter: formatter) else { continue }
+                if at < oldest {
+                    reachedStart = true
+                    break
+                }
+                guard at >= start, at <= end, (try? decoder.decode(Stamp.self, from: line)) != nil else { continue }
                 kept.append(Data(line))
             }
         }
         var array = Data("[".utf8)
-        array.append(contentsOf: kept.joined(separator: Data(",".utf8)))
+        array.append(contentsOf: kept.reversed().joined(separator: Data(",".utf8)))
         array.append(Data("]".utf8))
         return array
+    }
+
+    private static let timestampKey = Data(#""timestamp":""#.utf8)
+
+    /// The time of one record, read from its `timestamp` without decoding the rest of it. A quotation
+    /// mark inside a JSON string is escaped, so the key as written here is the record's own.
+    private static func time(of line: Data, formatter: DateFormatter) -> Date? {
+        guard let key = line.range(of: timestampKey),
+              let close = line[key.upperBound...].firstIndex(of: UInt8(ascii: "\"")) else { return nil }
+        return formatter.date(from: String(decoding: line[key.upperBound..<close], as: UTF8.self))
     }
 
     // MARK: - Status

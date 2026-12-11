@@ -34,6 +34,7 @@ extension RateCueApp {
 
     func resetDecoderTracking() {
         decoderTracker = DecoderLifecycleTracker()
+        decoderEvidenceMemo = nil
         trackStarts = TrackStartHistory()
         decoderHistoryRead = false
         resetKeptLabels()
@@ -71,6 +72,8 @@ extension RateCueApp {
     private func receiveDecoderEvents(_ events: [MusicDecoderEvent]) {
         guard automation, decoderFeed != nil else { return }
         var look = false
+        // A further record of a start already noted. It asks for a look only when none is under way.
+        var follow = false
         var skip: (at: Date, origin: TransportCommandWatch.Origin)?
         for event in events {
             let taken = decoderTracker.ingest(event)
@@ -94,12 +97,16 @@ extension RateCueApp {
             // The file player's records, which `filePlayerTracker` took above.
             case .fileReported, .filePipelineCreated, .audioQueueBuilt: break
             // Video items order rendering every few seconds; the tracker sets those records aside.
-            case .prebuffered, .prebufferedLossy, .orderedRendering, .reported: look = look || taken
+            case .prebuffered, .prebufferedLossy, .orderedRendering, .reported:
+                // The item Music holds ready behind the one playing starts nothing by reporting.
+                guard taken, !decoderTracker.isPreparedItem(event.lifecycle) else { break }
+                if itemStarts.isFirstRecord(of: event.lifecycle, at: event.at) { look = true } else { follow = true }
             }
         }
         if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
-        // A report is the audible boundary and a prebuffer arms the next one: look at Music now.
-        if look { audioRefresh.signal() }
+        // A report is the audible boundary and a prebuffer arms the next one: look at Music now. A look
+        // that began after the first record of a start is still good when the rest of them arrive.
+        if look || (follow && !samplingMusic) { audioRefresh.signal() }
     }
 
     /// macOS refused the live stream because this account is not an administrator. The read of the
@@ -144,23 +151,39 @@ extension RateCueApp {
     private func currentDecoderEvidence() -> (trackID: String, reportedRate: Int, evidence: DecoderLifecycleTracker.Evidence)? {
         guard automation, let sample = previous, let playback = sample.playback, playback.state == .playing,
               let trackID = playback.trackID, let reportedRate = playback.reportedRate else { return nil }
+        let key = DecoderEvidenceMemo.Key(
+            revision: decoderTracker.revision, sampleAt: sample.at, trackID: trackID, reportedRate: reportedRate,
+            resumedAt: resumedAt, previousStart: trackStarts.previousStart
+        )
+        if let memo = decoderEvidenceMemo, memo.key == key {
+            return memo.evidence.map { (trackID, reportedRate, $0) }
+        }
+        let evidence = decoderEvidence(for: sample, playback: playback, trackID: trackID)
+        decoderEvidenceMemo = DecoderEvidenceMemo(key: key, evidence: evidence)
+        return evidence.map { (trackID, reportedRate, $0) }
+    }
+
+    private func decoderEvidence(
+        for sample: PlaybackSample, playback: Playback, trackID: String
+    ) -> DecoderLifecycleTracker.Evidence? {
         // Music can show a track while it is still buffering it: the position stays at zero and the report
         // comes when the audio starts. The current position then places the start better than the anchor.
         let observedAt = Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - sample.at))
-        let starts = [estimatedStart(of: playback, trackID: trackID)]
-            + (playback.position.map { [observedAt.addingTimeInterval(-max(0, $0))] } ?? [])
+        let byPosition = playback.position.map { observedAt.addingTimeInterval(-max(0, $0)) }
+        let starts = [estimatedStart(of: playback, trackID: trackID)] + (byPosition.map { [$0] } ?? [])
+        if let reported = starts.lazy.compactMap({
+            self.decoderTracker.evidence(trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt, now: Date())
+        }).first { return reported }
         // A track that follows the one before without a command begins with no report: Music reported
         // its item ahead, on its other player. That item is taken only once Music's own position says
-        // the track is under way, so that a track started by hand has had time to report its own.
-        let underWay = playback.position.map { $0 >= DecoderLifecycleTracker.preparedItemSettleTime } ?? false
-        let prepared = underWay
-            ? DecoderLifecycleTracker.PreparedItemContext(previousStart: trackStarts.previousStart) : nil
-        guard let evidence = starts.lazy.compactMap({
-            self.decoderTracker.evidence(
-                trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt, now: Date(), prepared: prepared
-            )
-        }).first else { return nil }
-        return (trackID, reportedRate, evidence)
+        // the track is under way, so that a track started by hand has had time to report its own, and
+        // by the start that position gives: the first sight of a track can come before its audio.
+        guard let position = playback.position, position >= DecoderLifecycleTracker.preparedItemSettleTime,
+              let byPosition else { return nil }
+        return decoderTracker.evidence(
+            trackID: trackID, estimatedStart: byPosition, resumedAt: resumedAt, now: Date(),
+            prepared: .init(previousStart: trackStarts.previousStart)
+        )
     }
 
     /// The report shown as confirmed: it agrees with the variant Music buffered and with Music's track rate.
@@ -442,4 +465,19 @@ extension RateCueApp {
             self.audioRefresh.signal()
         }
     }
+}
+
+/// The decoder evidence worked out for one sample of Music and one state of the tracker.
+struct DecoderEvidenceMemo {
+    struct Key: Equatable {
+        let revision: UInt64
+        let sampleAt: TimeInterval
+        let trackID: String
+        let reportedRate: Int
+        let resumedAt: Date?
+        let previousStart: Date?
+    }
+
+    let key: Key
+    let evidence: DecoderLifecycleTracker.Evidence?
 }
