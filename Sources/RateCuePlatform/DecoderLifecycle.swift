@@ -371,6 +371,11 @@ public struct DecoderLifecycleTracker: Sendable {
             [queueings.first?.at, bufferings.first?.at].compactMap { $0 }.min()
         }
 
+        /// The time of the first record this tracker holds of the item: about when Music made it.
+        fileprivate var madeAt: Date? {
+            [firstSelectionAt, reports.first?.at].compactMap { $0 }.min()
+        }
+
         /// When the item began to render, by this run's reading of Music's log or an earlier run's.
         fileprivate var startedAt: Date? {
             [earlierStart, reports.first?.at].compactMap { $0 }.min()
@@ -570,10 +575,17 @@ public struct DecoderLifecycleTracker: Sendable {
     /// How far into a track Music's own position must be before an item prepared ahead is taken as the
     /// track's. A track started by hand has its own item, which reports as its audio starts.
     public static let preparedItemSettleTime: TimeInterval = 0.75
+    /// How long after the item of a track started by hand Music has been seen to report the item it
+    /// prepares behind it: 0.2 to 6.7 seconds. Two items that began no further apart began together.
+    public static let preparedFollowTime: TimeInterval = 8
 
     public private(set) var lifecycles: [Lifecycle] = []
     /// When Music last logged a skip or a step back. A track that follows one was started by hand.
     public private(set) var lastCommandAt: Date?
+    /// When Music last logged a command that takes it to another item: a skip, or a step back that its
+    /// player logged, which goes to the item before. A step back that only its window logged starts
+    /// the item playing over.
+    public private(set) var lastItemChangeAt: Date?
     /// From when the labels read back from an earlier run may also say what plays next: the start of
     /// the stretch of Music's log that RateCue has followed without a break, the time it was not
     /// running included once that has been read. Nothing Music selected since then is missing. A label
@@ -591,6 +603,9 @@ public struct DecoderLifecycleTracker: Sendable {
     public mutating func ingest(_ event: MusicDecoderEvent) -> Bool {
         if event.kind == .skipRequested || event.kind == .backRequested {
             lastCommandAt = max(lastCommandAt ?? event.at, event.at)
+            if event.kind == .skipRequested || event.fromPlayer {
+                lastItemChangeAt = max(lastItemChangeAt ?? event.at, event.at)
+            }
         }
         // The file player's records belong to `FilePlayerTracker`: its items are not followed here.
         guard !event.lifecycle.isEmpty, !event.kind.isFilePlayerRecord else { return false }
@@ -765,17 +780,30 @@ public struct DecoderLifecycleTracker: Sendable {
         // or reports the same one again as it starts it over. Music's scripting interface can show the
         // track gone to before that item reports, and the item of the step before, which reported a
         // moment earlier, is not that track's.
+        //
+        // A command that takes Music to another item says more: the item it goes to is one Music makes
+        // afterwards. An item made before it can still report a moment after it, as Music lets go of
+        // the item the step before had led to, and that report is not the new track's either.
+        func supersededByCommand(_ lifecycle: Lifecycle) -> Bool {
+            guard let lastItemChangeAt, let madeAt = lifecycle.madeAt else { return false }
+            return madeAt <= lastItemChangeAt
+        }
         let qualified = lifecycles.compactMap { lifecycle in qualifying(lifecycle).map { (lifecycle, $0) } }
-            .filter { candidate in lastCommandAt.map { candidate.1.at > $0 } ?? true }
+            .filter { candidate in
+                (lastCommandAt.map { candidate.1.at > $0 } ?? true) && !supersededByCommand(candidate.0)
+            }
         let own = lifecycles.filter { $0.trackID == trackID && $0.lastReport != nil }
             .max { $0.lastReport!.at < $1.lastReport!.at }
+        // An item recorded as the track's that Music has left by such a command, or has replaced on its
+        // player, is the track's from an earlier play at best.
+        let ownSuperseded = own.map(supersededByCommand) ?? false
         // With two players, an item another has since reported over on its own player is gone: Music
         // replaced it, as it replaces both items at each of several skips made one after another. Only
         // the item that holds a player can be the one playing or the one prepared behind it.
         let twoPlayers = playerHolders() != nil
         let holding = twoPlayers ? qualified.filter { $0.0.player == nil || holdsItsPlayer($0.0) } : qualified
         // The track's own item still holds its player: what reports on the other one is prepared behind it.
-        let ownPlayer = own.flatMap { own in holdsItsPlayer(own) ? own.player : nil }
+        let ownPlayer = own.flatMap { own in !ownSuperseded && holdsItsPlayer(own) ? own.player : nil }
         // The item playing is answered: within seconds of its report the other player's item reports
         // too, a newly prepared one or the same one again. An item that reported once the track was
         // under way and has had no answer is the one Music prepared next, a few seconds into a track
@@ -808,10 +836,10 @@ public struct DecoderLifecycleTracker: Sendable {
                 selectedDistance = fresh.first { $0.0.tag == latest.tag }?.1 ?? nearest.1
             }
         }
-        // An item recorded as the track's that Music has since replaced on its player gives way to the
-        // item that reported at the start, however the two lie to the estimate of it.
+        // Such an item gives way to the item that reported at the start, however the two lie to the
+        // estimate of it. With nothing at the start, it stands: the same track has the same format.
         let ownReplaced = twoPlayers && (own.map { $0.player != nil && !holdsItsPlayer($0) } ?? false)
-        if let own, !(ownReplaced && selected != nil),
+        if let own, !((ownReplaced || ownSuperseded) && selected != nil),
            abs(own.lastReport!.at.timeIntervalSince(estimatedStart)) <= selectedDistance {
             selected = (own, true)
         }
@@ -893,10 +921,12 @@ public struct DecoderLifecycleTracker: Sendable {
     ///
     /// Of the two items that held Music's players when the track began, the prepared one is the one no
     /// track has claimed, when a track has claimed the other and the prepared one reported after that
-    /// one began. When no track has claimed either, as after RateCue starts, their times decide, and
-    /// `previousStart` must be known: the one playing had begun to report by the time the track before
-    /// began, and the prepared one began after it, either once that track was under way or, when both
-    /// began with that track, second. Nothing has reported on the prepared item's player since.
+    /// one began. When no track has claimed either, as after RateCue starts, their times decide. Two
+    /// that began within `preparedFollowTime` of each other began as a track started by hand and the
+    /// item prepared behind it do, and the second is the prepared one. Otherwise `previousStart` must
+    /// be known: the one playing had begun to report by the time the track before began, and the
+    /// prepared one began once that track was under way. Nothing has reported on the prepared item's
+    /// player since.
     ///
     /// Nothing is given for a track started by hand, whose own item reports as it starts: when Music
     /// logged a skip or a step back around the start, or has made an item since that has not reported.
@@ -927,10 +957,13 @@ public struct DecoderLifecycleTracker: Sendable {
         if let claimed = playing.trackID {
             return claimed != trackID && lastBefore > playingBegan ? item : nil
         }
-        guard let previousStart, began > playingBegan else { return nil }
+        guard began > playingBegan else { return nil }
+        // The two began together, the way a track started by hand and the item prepared behind it do:
+        // the second is the prepared one, whenever that was.
+        if began.timeIntervalSince(playingBegan) <= Self.preparedFollowTime { return item }
+        guard let previousStart else { return nil }
         let settled = previousStart.addingTimeInterval(tolerance)
-        let beganWithTrackBefore = abs(playingBegan.timeIntervalSince(previousStart)) <= tolerance
-        return playingBegan <= settled && (began > settled || beganWithTrackBefore) ? item : nil
+        return playingBegan <= settled && began > settled ? item : nil
     }
 
     /// True when an item no track has claimed began rendering after `date`: Music moved on, even if its

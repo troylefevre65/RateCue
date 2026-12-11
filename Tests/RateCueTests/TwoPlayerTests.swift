@@ -180,23 +180,31 @@ struct TwoPlayerTests {
         // The item that was playing is known by the track that claimed it: the time is not needed.
         #expect(item(claimed, previousStart: nil) == Self.prepared)
 
-        // No track claimed the item that was playing, as after RateCue starts. The times then say
-        // which was playing: it had begun by the time the track before did, and this one began after.
+        // No track claimed the item that was playing, as after RateCue starts. The two as logged began
+        // 6.7 seconds apart, as a track started by hand and the item prepared behind it do: the second
+        // is the prepared one, and when the track before began does not come into it.
         let unclaimed = try Self.loggedTracker()
         #expect(item(unclaimed) == Self.prepared)
-        #expect(item(unclaimed, previousStart: nil) == nil)
-        // Both began during the track before: neither is known to have been the one playing.
-        #expect(item(unclaimed, previousStart: "17:18:40.000") == nil)
-        // The later one began with the track before, not behind it.
-        #expect(item(unclaimed, previousStart: "17:19:00.000") == nil)
-        // Both began with the track before, which was started by hand: the second of them is the one
-        // Music prepared behind the first.
+        #expect(item(unclaimed, previousStart: nil) == Self.prepared)
         var pair = DecoderLifecycleTracker()
         pair.ingest([
             Self.reported("C", "17:18:53.841", 48_000, 24, on: "P/DN"), Self.reported("N", "17:18:54.100", 44_100, 16, on: "P/DN.2")
         ])
         #expect(item(pair) == "N")
-        #expect(item(pair, previousStart: nil) == nil)
+        #expect(item(pair, previousStart: nil) == "N")
+        // Two that began minutes apart did not begin together. The times then have to say which was
+        // playing: it had begun to report by the time the track before began, and the other began
+        // once that track was under way.
+        var chain = DecoderLifecycleTracker()
+        chain.ingest([
+            Self.reported("K", "17:15:00.000", 48_000, 24, on: "P/DN"), Self.reported("N", "17:19:00.497", 44_100, 16, on: "P/DN.2")
+        ])
+        #expect(item(chain, previousStart: "17:18:55.000") == "N")
+        #expect(item(chain, previousStart: nil) == nil)
+        // Both began during the track before: neither is known to have been the one playing.
+        #expect(item(chain, previousStart: "17:14:00.000") == nil)
+        // The later one began with the track before, not behind it.
+        #expect(item(chain, previousStart: "17:19:00.000") == nil)
 
         // A skip or a step back around the start: the track was started by hand, and its own item reports.
         var skipped = claimed
@@ -439,6 +447,67 @@ struct TwoPlayerTests {
         alone.attribute("<0x3|I/NHS.01>", to: "t")
         alone.attribute("<0x7|I/OLD.01>", to: "other")
         #expect(alone.evidence(trackID: "t", estimatedStart: Self.t("18:25:00.000"))?.lifecycle == "<0x3|I/NHS.01>")
+    }
+
+    @Test func anItemMadeBeforeACommandThatLeavesItIsNotTheTrackGoneTo() throws {
+        // As logged at 18:24:12, in a run of steps back less than a second apart. Music selected the
+        // item to prepare behind the track just gone to, was told to step back again 117 ms later, and
+        // reported that item 24 ms after the command. The item for the track then gone to was
+        // selected half a second on and reported a second on.
+        // Music's window logs a step back, and its player logs it too when it goes to the item before.
+        func back(_ clock: String, player: Bool = true) -> [MusicDecoderEvent] {
+            (player ? [false, true] : [false]).map {
+                MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: Self.t(clock), fromPlayer: $0)
+            }
+        }
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest(back("18:24:11.413") + [
+            Self.queued("<0x1|I/ATC.01>", "18:24:11.791", 44_100, 24),
+            Self.reported("<0x1|I/ATC.01>", "18:24:12.126", 44_100, 24, on: "P/DN"),
+            Self.queued("<0x2|I/TEB.03>", "18:24:12.145", 44_100, 16)
+        ] + back("18:24:12.262") + [
+            Self.reported("<0x2|I/TEB.03>", "18:24:12.286", 44_100, 16, on: "P/DN.2")
+        ])
+        // Music shows the track gone to. The item that reported since the command was made before it.
+        for start in ["18:24:12.300", "18:24:12.700"] {
+            #expect(tracker.evidence(trackID: "gone-to", estimatedStart: Self.t(start)) == nil)
+        }
+        tracker.ingest([
+            Self.queued("<0x3|I/FLO.01>", "18:24:12.720", 44_100, 16),
+            Self.reported("<0x3|I/FLO.01>", "18:24:13.224", 44_100, 16, on: "P/DN")
+        ])
+        #expect(tracker.evidence(trackID: "gone-to", estimatedStart: Self.t("18:24:13.200"))?.lifecycle == "<0x3|I/FLO.01>")
+
+        // Had the earlier item been recorded as the track's, it would still hold its player, and the
+        // track's own item would look like one prepared behind it. The command says otherwise.
+        var mistaken = tracker
+        mistaken.attribute("<0x2|I/TEB.03>", to: "gone-to")
+        #expect(mistaken.evidence(trackID: "gone-to", estimatedStart: Self.t("18:24:13.200"))?.lifecycle == "<0x3|I/FLO.01>")
+
+        // A step back that only Music's window logs starts the item playing over. That item was made
+        // before the command, and is still the track's when it reports again.
+        var startedOver = DecoderLifecycleTracker()
+        startedOver.ingest([
+            Self.queued("C", "18:30:00.000", 44_100, 16), Self.reported("C", "18:30:00.400", 44_100, 16, on: "P/DN"),
+            Self.queued("N", "18:30:00.500", 96_000, 24), Self.reported("N", "18:30:00.800", 96_000, 24, on: "P/DN.2")
+        ] + back("18:31:00.000", player: false) + [
+            Self.reported("C", "18:31:00.300", 44_100, 16, on: "P/DN"), Self.reported("N", "18:31:00.340", 96_000, 24, on: "P/DN.2")
+        ])
+        #expect(startedOver.lastItemChangeAt == nil)
+        #expect(startedOver.evidence(trackID: "t", estimatedStart: Self.t("18:31:00.300"))?.lifecycle == "C")
+        // A skip from anywhere, which only Music's player logs, leaves the item as a step to the item before does.
+        var skipped = DecoderLifecycleTracker()
+        skipped.ingest([
+            Self.reported("C", "18:30:00.400", 44_100, 16, on: "P/DN"),
+            Self.queued("N", "18:30:00.450", 96_000, 24),
+            MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("18:30:00.500"), fromPlayer: true),
+            Self.reported("N", "18:30:00.520", 96_000, 24, on: "P/DN.2")
+        ])
+        #expect(skipped.lastItemChangeAt == Self.t("18:30:00.500"))
+        #expect(skipped.evidence(trackID: "t", estimatedStart: Self.t("18:30:00.600")) == nil)
+        // An item first seen after the command is taken as made after it.
+        skipped.ingest(Self.reported("X", "18:30:00.900", 44_100, 24, on: "P/DN"))
+        #expect(skipped.evidence(trackID: "t", estimatedStart: Self.t("18:30:00.900"))?.lifecycle == "X")
     }
 
     @Test func anItemThatReportsOnceTheTrackIsUnderWayIsThePreparedOneNotTheTracks() throws {
