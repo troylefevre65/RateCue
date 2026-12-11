@@ -19,7 +19,13 @@ What it risks: a track started by hand in the last half second or so of another 
 
 Timed on Dec 11, 2026, on the same MacBook Air and before this change: 22 skips made by hand in Music's window, one of them to a track RateCue had no format for. Of the other 21, 14 showed the new format 207 to 360 ms after the skip, ahead of Music's own report of the new item, and 7 took 475 to 677 ms. None showed an amber reading first. RateCue's own trace of its looks at Music, kept for ten of them, has the slow ones: a look begun within 3 ms of the skip, thrown away as Music answered it, and the next one thrown away too, 0.15 to 0.27 seconds each. With the change, a run had five skips made one at a time. Three went to tracks RateCue had a format for and showed it 245, 257 and 259 ms after the skip. Five are few: 14 of the 21 before were as quick. Seven runs of 6 to 50 quick skips or steps back each ended with a confirmed reading.
 
-One of those seven readings was wrong, for a reason that is in 0.8.1 too and is not fixed here. Music logged two skips it did not act on, and RateCue took the item Music prepared next, at 24-bit, for the one playing, at 16-bit. It showed that as confirmed for 12 seconds, until the listener stepped back.
+One of those seven readings was wrong, for a reason that is in 0.8.1 too: see Fixed, below.
+
+### Fixed
+
+- **The wrong format, shown as confirmed, after a run of quick skips.** Music logs every skip, and through a run of them it does not act on each one. After seven skips in 1.8 seconds it started an item it had selected before the last two, a 16-bit one, and played it. RateCue holds that an item Music made before a skip is not what plays after it, so it set that item aside and took the next item Music made, the 24-bit one it prepared behind, for the track's. It showed `44.1 kHz / 24-bit` in green for 12 seconds, until the listener stepped back and Music started the 16-bit item over. Music's record of an item starting says whether the item is to play (`desiredRate is 1.000000`) or is only being prepared (`0.000000`). RateCue now reads that: the item Music has last started to play since a skip is the track's, whenever Music made it.
+
+Found on Dec 11, 2026, in one of seven runs of quick skips made to press the app, and checked against Music's records of that run, which are now a test. It was not made to happen again. A skip Music logs after it has started the item, and does not act on, is not covered: nothing in Music's records tells that item from one it is letting go of.
 
 ## [0.8.1] - 2026-12-10
 

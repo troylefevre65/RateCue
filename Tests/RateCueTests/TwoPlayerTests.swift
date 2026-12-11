@@ -97,10 +97,10 @@ struct TwoPlayerTests {
     }
 
     @Test func parserReadsThePlayerOfAReportAndOfABufferingStart() throws {
-        #expect(MusicDecoderEventParser.version == 9)
+        #expect(MusicDecoderEventParser.version == 10)
         #expect(try Self.parsed(Self.startedBuffering, "17:18:53.807") == MusicDecoderEvent(
             kind: .prebuffered, lifecycle: Self.started, at: Self.t("17:18:53.807"), rate: 48_000, depth: 24,
-            player: "P/DN"
+            player: "P/DN", plays: true
         ))
         #expect(try Self.parsed(Self.preparedReport, "17:19:00.497") == MusicDecoderEvent(
             kind: .reported, lifecycle: Self.prepared, at: Self.t("17:19:00.497"), rate: 44_100, depth: 16,
@@ -1470,6 +1470,124 @@ struct TwoPlayerTests {
             == "Track change seen: the track before was 0.50 s past its end; this one gave no position; 0.30 s since the last look.")
         #expect(TrackChangeTiming(remainingBefore: nil, positionNow: 0, sinceLastSample: 0.3).logLine
             == "Track change seen: the track before gave no position; this one was 0.00 s in; 0.30 s since the last look.")
+    }
+
+    // As logged at 09:55:10 on Dec 11, 2026: the buffering start of the item Music played after a run
+    // of seven skips, and at 09:54:43 that of an item it prepared behind the one playing.
+    private static let playedStart = "<<<< FigStreamPlayer >>>> fpfs_StartTrackPlaying: [QE Critical]"
+        + "[0x7c44444000|P/DN.2]: <0x7c3bc4aa00|I/VHC.01>: (1794): playback switches; startTime nan desiredRate is "
+        + "1.000000 rate 0.000000 at currentTime 0.000000 track 1 first image 0 Variant [<FigAlternate( 1):"
+        + "[0x7c4526d180] [Peak/Avg 1075018/981470] [AudioOnly] [AudioGroup audio-alac-stereo-44100-16] [alac] "
+        + "[StableID 7fd369aab...d6846cf]>]"
+    private static let preparedStart = "<<<< FigStreamPlayer >>>> fpfs_StartTrackPlaying: [QE Critical]"
+        + "[0x7c4308f800|P/DN]: <0x7c3b542a00|I/BEI.01>: (1771): playback switches; startTime nan desiredRate is "
+        + "0.000000 rate 0.000000 at currentTime 0.000000 track 1 first image 0 Variant [<FigAlternate( 1):"
+        + "[0x7c428b8c80] [Peak/Avg 1768576/1656778] [AudioOnly] [AudioGroup audio-alac-stereo-44100-24] [alac] "
+        + "[StableID 7hmxxnevh]>]"
+
+    @Test func aBufferingStartSaysWhetherMusicMeansTheItemToPlay() throws {
+        #expect(try Self.parsed(Self.playedStart, "09:55:10.261") == MusicDecoderEvent(
+            kind: .prebuffered, lifecycle: "<0x7c3bc4aa00|I/VHC.01>", at: Self.t("09:55:10.261"), rate: 44_100,
+            depth: 16, player: "P/DN.2", plays: true
+        ))
+        #expect(try Self.parsed(Self.preparedStart, "09:54:43.869") == MusicDecoderEvent(
+            kind: .prebuffered, lifecycle: "<0x7c3b542a00|I/BEI.01>", at: Self.t("09:54:43.869"), rate: 44_100,
+            depth: 24, player: "P/DN", plays: false
+        ))
+        // A record that does not give the rate says nothing either way, and neither does any other record.
+        let silent = Self.playedStart.replacingOccurrences(of: "desiredRate is 1.000000 ", with: "")
+        #expect(try Self.parsed(silent, "09:55:10.261").plays == nil)
+        #expect(try Self.parsed(Self.startedReport, "17:18:53.841").plays == nil)
+    }
+
+    /// Music's records from 09:55:09.344 to 09:55:10.289 on Dec 11, 2026: the last four of seven
+    /// skips made in 1.8 seconds, and the item Music then played. `plays` is what the buffering
+    /// start of that item says of it.
+    private static func trackerAfterSkipsMusicDidNotActOn(plays: Bool?) -> DecoderLifecycleTracker {
+        func skip(_ clock: String) -> [MusicDecoderEvent] {
+            [MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: t(clock)),
+             MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: t(clock), fromPlayer: true)]
+        }
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest(skip("09:55:09.188"))
+        tracker.ingest(queued(skippedPast, "09:55:09.344", 44_100, 16))
+        tracker.ingest(skip("09:55:09.567"))
+        tracker.ingest(queued(played, "09:55:09.912", 44_100, 16))
+        // Music logged these two and acted on neither.
+        tracker.ingest(skip("09:55:09.921"))
+        tracker.ingest(skip("09:55:10.188"))
+        tracker.ingest(MusicDecoderEvent(
+            kind: .prebuffered, lifecycle: played, at: t("09:55:10.261"), rate: 44_100, depth: 16, player: "P/DN.2",
+            plays: plays
+        ))
+        tracker.ingest(reported(played, "09:55:10.289", 44_100, 16, on: "P/DN.2"))
+        return tracker
+    }
+
+    private static let skippedPast = "<0x7c3b541c00|I/FIP.01>"
+    private static let played = "<0x7c3bc4aa00|I/VHC.01>"
+    private static let preparedBehind = "<0x7c37464000|I/XEZ.01>"
+
+    @Test func anItemMusicStartsToPlayAfterASkipItDidNotActOnIsTheTracks() throws {
+        // RateCue showed 44.1 kHz / 24-bit as confirmed from 09:55:11 to 09:55:23, while Music played
+        // the 16-bit item: the listener then stepped back, and Music started that item over. The
+        // tracker had set the item aside as made before a command, and taken the first item made
+        // after the command, which Music had prepared behind it, for the track's.
+        let shownSince = Self.t("09:55:09.600")
+        func given(_ tracker: DecoderLifecycleTracker, at clock: String) -> DecoderLifecycleTracker.Evidence? {
+            tracker.evidence(trackID: "playing", estimatedStart: shownSince, now: Self.t(clock))
+        }
+        var tracker = Self.trackerAfterSkipsMusicDidNotActOn(plays: true)
+        let own = try #require(given(tracker, at: "09:55:10.400"))
+        #expect(own.lifecycle == Self.played)
+        #expect(own.report.depth == 16)
+        #expect(own.attributable)
+        // The item Music prepares behind it is the first it makes after the last command. It is
+        // not the one Music started to play, and is not taken for the track.
+        tracker.ingest(Self.queued(Self.preparedBehind, "09:55:10.718", 44_100, 24))
+        #expect(given(tracker, at: "09:55:10.800")?.lifecycle == Self.played)
+        tracker.ingest(Self.reported(Self.preparedBehind, "09:55:11.345", 44_100, 24, on: "P/DN"))
+        #expect(given(tracker, at: "09:55:11.460")?.lifecycle == Self.played)
+        tracker.attribute(Self.played, to: "playing")
+        #expect(given(tracker, at: "09:55:12.000")?.lifecycle == Self.played)
+
+        // What 0.8.1 gave, and what is still given when the buffering start does not say whether
+        // the item is to play: nothing at the item's own report, and then the item prepared behind.
+        var silent = Self.trackerAfterSkipsMusicDidNotActOn(plays: nil)
+        #expect(given(silent, at: "09:55:10.400") == nil)
+        silent.ingest(Self.queued(Self.preparedBehind, "09:55:10.718", 44_100, 24))
+        silent.ingest(Self.reported(Self.preparedBehind, "09:55:11.345", 44_100, 24, on: "P/DN"))
+        #expect(given(silent, at: "09:55:11.460")?.lifecycle == Self.preparedBehind)
+    }
+
+    @Test func anItemMusicStartedBeforeASkipIsStillSetAsideByIt() throws {
+        // The rule the change leaves alone. An item Music had started to play before a command can
+        // report a moment after it, as Music lets go of it, and is not what plays after the command.
+        let letGo = "<0x7c3b541c00|I/QYW.02>", goneTo = "<0x7c3bc4aa00|I/FIP.01>"
+        func skip(_ clock: String) -> [MusicDecoderEvent] {
+            [MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t(clock)),
+             MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t(clock), fromPlayer: true)]
+        }
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest(skip("09:55:08.388"))
+        tracker.ingest(Self.queued(letGo, "09:55:08.537", 44_100, 16))
+        tracker.ingest(MusicDecoderEvent(
+            kind: .prebuffered, lifecycle: letGo, at: Self.t("09:55:08.825"), rate: 44_100, depth: 16,
+            player: "P/DN.2", plays: true
+        ))
+        tracker.ingest(skip("09:55:08.840"))
+        tracker.ingest(Self.reported(letGo, "09:55:08.860", 44_100, 16, on: "P/DN.2"))
+        let start = Self.t("09:55:08.900")
+        #expect(tracker.evidence(trackID: "next", estimatedStart: start, now: Self.t("09:55:09.000")) == nil)
+        // Music then starts the item the command led to, on its other player. That one is the
+        // track's, though the item let go reported first and still holds its player.
+        tracker.ingest(Self.queued(goneTo, "09:55:09.050", 44_100, 24))
+        tracker.ingest(MusicDecoderEvent(
+            kind: .prebuffered, lifecycle: goneTo, at: Self.t("09:55:09.300"), rate: 44_100, depth: 24,
+            player: "P/DN", plays: true
+        ))
+        tracker.ingest(Self.reported(goneTo, "09:55:09.330", 44_100, 24, on: "P/DN"))
+        #expect(tracker.evidence(trackID: "next", estimatedStart: start, now: Self.t("09:55:09.450"))?.lifecycle == goneTo)
     }
 
     @Test func anItemIsRecordedOnlyByALookThatBeganAfterMusicLoggedItStarting() throws {
