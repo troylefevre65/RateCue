@@ -47,6 +47,7 @@ extension RateCueApp {
         predictiveAttemptLifecycle = nil
         predictiveWakeAt = nil
         trackChangeHoldSince = nil
+        trackArrival = nil
     }
 
     private func decoderFeedChanged(_ state: MusicDecoderFeed.State) {
@@ -174,20 +175,29 @@ extension RateCueApp {
         // Music can show a track while it is still buffering it: the position stays at zero and the report
         // comes when the audio starts. The current position then places the start better than the anchor.
         let observedAt = Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - sample.at))
-        let byPosition = playback.position.map { observedAt.addingTimeInterval(-max(0, $0)) }
-        let starts = [estimatedStart(of: playback, trackID: trackID)] + (byPosition.map { [$0] } ?? [])
+        let arrival = trackArrival.flatMap { $0.trackID == trackID ? $0 : nil }
+        // In the look that first shows a track, Music can still give the position of the one before.
+        // That says nothing of this track, and would put its start minutes back.
+        let positionIsOfTrackBefore = arrival.map { $0.sampleAt == sample.at && $0.timing.positionIsOfTrackBefore } ?? false
+        let position = positionIsOfTrackBefore ? nil : playback.position
+        let byPosition = position.map { observedAt.addingTimeInterval(-max(0, $0)) }
+        let shownSince = estimatedStart(of: playback, trackID: trackID)
+        let starts = [shownSince] + (byPosition.map { [$0] } ?? [])
         if let reported = starts.lazy.compactMap({
             self.decoderTracker.evidence(trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt, now: Date())
         }).first { return reported }
         // A track that follows the one before without a command begins with no report: Music reported
         // its item ahead, on its other player. That item is taken only once Music's own position says
         // the track is under way, so that a track started by hand has had time to report its own, and
-        // by the start that position gives: the first sight of a track can come before its audio.
-        guard let position = playback.position, position >= DecoderLifecycleTracker.preparedItemSettleTime,
-              let byPosition else { return nil }
+        // by the start that position gives: the first sight of a track can come before its audio. A
+        // track seen to follow the end of the one before was not started by hand, and is not waited for.
+        let followedEnd = arrival?.timing.followedTheEnd ?? false
+        guard let start = DecoderLifecycleTracker.preparedItemStart(
+            position: position, observedAt: observedAt, shownSince: shownSince, followedEnd: followedEnd
+        ) else { return nil }
         return decoderTracker.evidence(
-            trackID: trackID, estimatedStart: byPosition, resumedAt: resumedAt, now: Date(),
-            prepared: .init(previousStart: trackStarts.previousStart)
+            trackID: trackID, estimatedStart: start, resumedAt: resumedAt, now: Date(),
+            prepared: .init(previousStart: trackStarts.previousStart, followedEnd: followedEnd)
         )
     }
 

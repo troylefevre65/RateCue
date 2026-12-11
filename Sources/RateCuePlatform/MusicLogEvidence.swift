@@ -128,14 +128,58 @@ public struct ItemStartWatch: Sendable {
 /// its end, how far into the new track Music was when it first showed it, and how long RateCue had
 /// gone without looking.
 public struct TrackChangeTiming: Equatable, Sendable {
+    /// How near its end the track before must have stood, by its own position carried to the first
+    /// sight of the next one, to have played to its end. A look takes about a tenth of a second,
+    /// and Music's position can be that much out.
+    public static let endTolerance: TimeInterval = 0.25
+    /// The longest time since the look before for which that look still says where the track before
+    /// stood. RateCue looks about every 0.4 seconds while music plays, and a look Music refuses as
+    /// the track changes doubles that.
+    public static let longestGap: TimeInterval = 1
+    /// How near the position given with a new track must be to the position the track before had
+    /// reached, for it to be that track's position and not the new one's.
+    public static let carriedPositionTolerance: TimeInterval = 0.5
+
     public let remainingBefore: TimeInterval?
     public let positionNow: Double?
     public let sinceLastSample: TimeInterval
+    /// Where the track before stood when this one was first seen: its last position and the time
+    /// since. Nil when Music gave no position for it.
+    public let positionBefore: Double?
 
-    public init(remainingBefore: TimeInterval?, positionNow: Double?, sinceLastSample: TimeInterval) {
+    public init(
+        remainingBefore: TimeInterval?, positionNow: Double?, sinceLastSample: TimeInterval,
+        positionBefore: Double? = nil
+    ) {
         self.remainingBefore = remainingBefore
         self.positionNow = positionNow
         self.sinceLastSample = sinceLastSample
+        self.positionBefore = positionBefore
+    }
+
+    /// A track's position `sampleAge` after Music gave `position`, while it plays. Nil when Music
+    /// gave none.
+    public static func carried(position: Double?, sampleAge: TimeInterval) -> Double? {
+        guard let position, position.isFinite, sampleAge.isFinite else { return nil }
+        return position + max(0, sampleAge)
+    }
+
+    /// True when the track before had played to its end when this one was first seen: by its own
+    /// position it was within `endTolerance` of its end or past it, and RateCue had seen it playing
+    /// within `longestGap`. Such a track was not cut short by a track started by hand, unless that
+    /// was done in its last moments: the one that followed it is the one Music had queued behind it.
+    public var followedTheEnd: Bool {
+        guard let remainingBefore, sinceLastSample.isFinite, sinceLastSample <= Self.longestGap else { return false }
+        return remainingBefore <= Self.endTolerance
+    }
+
+    /// True when the position Music gave with this track is the one the track before had reached.
+    /// Music can show a new track before it resets the position, and for that one look the position
+    /// says nothing about the new track. Taken as the new track's, it would put that track's start
+    /// before the last look at the one before, by about the whole length of that one.
+    public var positionIsOfTrackBefore: Bool {
+        guard let positionNow, let positionBefore, positionNow > sinceLastSample else { return false }
+        return abs(positionNow - positionBefore) <= Self.carriedPositionTolerance
     }
 
     /// What was left of a track, in seconds, `sampleAge` after Music gave `position`: the distance to

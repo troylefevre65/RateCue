@@ -206,6 +206,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var appliedDecoderEvidence: AppliedDecoderEvidence?
     private var lastPlayingTrackID: String?
     var resumedAt: Date?
+    /// The first sight of the track now showing, when it followed another while music played: the
+    /// look that showed it and how the two tracks stood. Nil once playback has changed in any other way.
+    var trackArrival: (trackID: String, sampleAt: TimeInterval, timing: TrackChangeTiming)?
     var trackChangeHoldSince: TimeInterval?
     var predictiveSwitch: PredictiveSwitch?
     /// The item whose format was written ahead and whose decoder report has since arrived.
@@ -520,15 +523,22 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             observedTrackChange = if let old = previous?.playback?.trackID, let new = sample.playback?.trackID {
                 old != new
             } else { false }
+            trackArrival = nil
             if observedTrackChange, let before = previous, before.playback?.state == .playing,
                sample.playback?.state == .playing {
-                appendLog(TrackChangeTiming(
+                let timing = TrackChangeTiming(
                     remainingBefore: TrackChangeTiming.remaining(
                         position: before.playback?.position, finish: before.playback?.finish,
                         sampleAge: sample.at - before.at
                     ),
-                    positionNow: sample.playback?.position, sinceLastSample: sample.at - before.at
-                ).logLine)
+                    positionNow: sample.playback?.position, sinceLastSample: sample.at - before.at,
+                    positionBefore: TrackChangeTiming.carried(
+                        position: before.playback?.position, sampleAge: sample.at - before.at
+                    )
+                )
+                appendLog(timing.logLine)
+                // How the track came to be showing decides how soon the item Music prepared for it is taken.
+                if let trackID = sample.playback?.trackID { trackArrival = (trackID, sample.at, timing) }
             }
             playbackBoundary = sample.at
             epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))

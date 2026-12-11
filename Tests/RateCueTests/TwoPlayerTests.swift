@@ -1240,6 +1240,185 @@ struct TwoPlayerTests {
         #expect(item(tracker(answerAfter: 290)) == "<0x2|I/MVV.01>")
     }
 
+    // As logged from 21:47 to 21:56 on the same day, with RateCue 0.8.1 running. A Dolby Atmos track
+    // played to its end with nothing mixed into it. Music showed the next track at 21:56:25.47, with
+    // the one before 0.15 seconds past its end, and for that one look gave the old track's position
+    // for it: 198.61 seconds. It selected the item it prepares next 0.48 seconds later and reported
+    // it 5.5 seconds after that: the stream was slow to arrive, and a second later Music changed the
+    // item playing to a lossy stream. RateCue 0.8.1 showed an amber estimate for 6.2 seconds.
+    private static let endedAtmos = "<0x7c3b949c00|I/CIT.01>"
+    private static let followedItem = "<0x7c3b541c00|I/RTB.01>"
+    private static let preparedLate = "<0x7c3b94aa00|I/VBO.01>"
+    /// The last moment the track before was seen playing: the look before the one that showed the next.
+    private static let followedShownSince = t("21:56:25.135")
+
+    /// The two items that held Music's players when the Dolby Atmos track ended, as RateCue held them.
+    private static func trackerAtTheEndOfATrack() -> DecoderLifecycleTracker {
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            MusicDecoderEvent(kind: .queuedLossy, lifecycle: endedAtmos, at: t("21:47:27.255"), atmos: true),
+            reported(endedAtmos, "21:47:28.352", 48_000, nil, on: "P/DN", atmos: true),
+            queued(followedItem, "21:53:13.650", 44_100, 16),
+            reported(followedItem, "21:53:14.716", 44_100, 16, on: "P/DN.2")
+        ])
+        tracker.attribute(endedAtmos, to: "atmos", heardSince: t("21:53:06.879"))
+        return tracker
+    }
+
+    private static func followed(
+        _ tracker: DecoderLifecycleTracker, start: Date = followedShownSince, followedEnd: Bool
+    ) -> DecoderLifecycleTracker.Evidence? {
+        tracker.evidence(
+            trackID: "next", estimatedStart: start,
+            prepared: .init(previousStart: t("21:53:09.940"), followedEnd: followedEnd)
+        )
+    }
+
+    @Test func aTrackThatFollowsTheEndOfTheOneBeforeIsGivenItsItemWithoutWaiting() throws {
+        var tracker = Self.trackerAtTheEndOfATrack()
+        // The first look. The old track's position, taken as this track's, puts its start 198.61
+        // seconds back, at the start of the track before: nothing had been prepared for that.
+        #expect(Self.followed(tracker, start: Self.t("21:56:25.465").addingTimeInterval(-198.61), followedEnd: true) == nil)
+        // By the last moment the track before was seen playing, the item Music had prepared is the track's.
+        let found = try #require(Self.followed(tracker, followedEnd: true))
+        #expect(found.lifecycle == Self.followedItem)
+        #expect(found.report.rate == 44_100)
+        #expect(found.report.depth == 16)
+        #expect(found.attributable)
+        #expect(found.corroborated)
+        #expect(found.preparedAhead)
+        #expect(found.since == Self.followedShownSince)
+
+        // Music then makes the item it prepares next. A track that may have been started by hand waits
+        // for it: it may be the track's own. This one was not, and the item was made after it began.
+        let unedited = tracker
+        tracker.ingest(Self.queued(Self.preparedLate, "21:56:25.945", 44_100, 16))
+        let byPosition = Self.t("21:56:24.800")
+        #expect(Self.followed(tracker, start: byPosition, followedEnd: false) == nil)
+        #expect(Self.followed(tracker, start: byPosition, followedEnd: true)?.lifecycle == Self.followedItem)
+        #expect(Self.followed(tracker, followedEnd: true)?.lifecycle == Self.followedItem)
+
+        // An item made before the track began is waited for all the same: the queue was changed, or
+        // a track started, in the moments before the end.
+        var edited = unedited
+        edited.ingest(Self.queued("<0x7c3b94aa00|I/NEW.01>", "21:56:24.900", 44_100, 24))
+        #expect(Self.followed(edited, followedEnd: true) == nil)
+        // And a track a command led to has its own item, whatever was seen of the one before.
+        var skipped = unedited
+        skipped.ingest(MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("21:56:25.200")))
+        #expect(Self.followed(skipped, followedEnd: true) == nil)
+
+        // The item Music prepared next reported 5.5 seconds on, on the player of the item that had
+        // played. From then the rule for any track gives the same item: 0.8.1 showed it at this point.
+        tracker.ingest(Self.reported(Self.preparedLate, "21:56:31.463", 44_100, 16, on: "P/DN"))
+        #expect(Self.followed(tracker, start: byPosition, followedEnd: false)?.lifecycle == Self.followedItem)
+        // The item prepared next is not taken for the track, before the track's item is recorded or after.
+        #expect(tracker.evidence(trackID: "next", estimatedStart: byPosition) == nil)
+        tracker.attribute(Self.followedItem, to: "next", heardSince: Self.followedShownSince)
+        #expect(tracker.evidence(trackID: "next", estimatedStart: byPosition)?.lifecycle == Self.followedItem)
+    }
+
+    @Test func aTrackStartedByHandAsTheOneBeforeEndedGetsItsOwnItemOnceThatReports() throws {
+        // What the rule above risks. A track started by hand in the last moments of the one before
+        // looks, for one look, like a track that followed its end, and is given the item Music had
+        // prepared for another track. Music's track rate must agree for that to be shown. The track's
+        // own item then reports as its audio starts, and replaces it: at once on the prepared item's
+        // player, and on the other player once the item prepared behind it has reported too.
+        let own = "<0x7c3b94aa00|I/OWN.01>", behind = "<0x7c3b541c00|I/BHD.01>"
+        let start = Self.t("21:56:25.300")
+        func shown(_ tracker: DecoderLifecycleTracker) -> String? {
+            tracker.evidence(trackID: "next", estimatedStart: start)?.lifecycle
+        }
+        var taken = Self.trackerAtTheEndOfATrack()
+        taken.attribute(Self.followedItem, to: "next", heardSince: Self.followedShownSince)
+        #expect(shown(taken) == Self.followedItem)
+
+        var onItsPlayer = taken
+        onItsPlayer.ingest([
+            Self.queued(own, "21:56:25.400", 44_100, 24),
+            Self.reported(own, "21:56:25.900", 44_100, 24, on: "P/DN.2")
+        ])
+        #expect(shown(onItsPlayer) == own)
+
+        var onTheOther = taken
+        onTheOther.ingest([
+            Self.queued(own, "21:56:25.400", 44_100, 24),
+            Self.reported(own, "21:56:25.900", 44_100, 24, on: "P/DN")
+        ])
+        // The prepared item still holds its player, and is taken for the one playing until Music
+        // replaces it there.
+        #expect(shown(onTheOther) == Self.followedItem)
+        onTheOther.ingest([
+            Self.queued(behind, "21:56:26.400", 44_100, 16),
+            Self.reported(behind, "21:56:27.900", 44_100, 16, on: "P/DN.2")
+        ])
+        #expect(shown(onTheOther) == own)
+    }
+
+    @Test func howATrackCameToBeShowingSaysWhenItsPreparedItemIsTaken() {
+        // As logged at 21:56:25: the track before 0.15 seconds past its end, and Music still giving
+        // its position with the new track.
+        let logged = TrackChangeTiming(
+            remainingBefore: -0.15, positionNow: 198.61, sinceLastSample: 0.43, positionBefore: 198.61
+        )
+        #expect(logged.followedTheEnd)
+        #expect(logged.positionIsOfTrackBefore)
+        // A track mixed into the one before is shown seconds in, with that one still short of its end.
+        let mixed = TrackChangeTiming(
+            remainingBefore: 4.90, positionNow: 5.08, sinceLastSample: 0.42, positionBefore: 251.3
+        )
+        #expect(!mixed.followedTheEnd)
+        #expect(!mixed.positionIsOfTrackBefore)
+        // The nearest to its end that the track before a mixed one came that evening.
+        #expect(!TrackChangeTiming(remainingBefore: 0.56, positionNow: 1.39, sinceLastSample: 0.42).followedTheEnd)
+        #expect(TrackChangeTiming.endTolerance == 0.25)
+        #expect(TrackChangeTiming(remainingBefore: 0.25, positionNow: 0.1, sinceLastSample: 0.42).followedTheEnd)
+        #expect(!TrackChangeTiming(remainingBefore: 0.26, positionNow: 0.1, sinceLastSample: 0.42).followedTheEnd)
+        // A track cut short by one started by hand had time left.
+        #expect(!TrackChangeTiming(remainingBefore: 93.2, positionNow: 0.2, sinceLastSample: 0.42).followedTheEnd)
+        // Music gave no position or no end for the track before: nothing is known of how it ended.
+        #expect(!TrackChangeTiming(remainingBefore: nil, positionNow: 0.2, sinceLastSample: 0.42).followedTheEnd)
+        // Nor is it when RateCue had not looked for a while. One look Music refused is allowed for.
+        #expect(!TrackChangeTiming(remainingBefore: -7, positionNow: 0.2, sinceLastSample: 10).followedTheEnd)
+        #expect(TrackChangeTiming(remainingBefore: -0.6, positionNow: 0.2, sinceLastSample: 0.83).followedTheEnd)
+
+        // A position of the track's own, in the same place.
+        #expect(!TrackChangeTiming(
+            remainingBefore: -0.15, positionNow: 0.12, sinceLastSample: 0.43, positionBefore: 198.61
+        ).positionIsOfTrackBefore)
+        // Two tracks started one after the other stand at about the same place. The second position
+        // is the new track's: less time has gone by on it than since the last look.
+        #expect(!TrackChangeTiming(
+            remainingBefore: 200, positionNow: 0.3, sinceLastSample: 0.42, positionBefore: 0.6
+        ).positionIsOfTrackBefore)
+        #expect(!TrackChangeTiming(remainingBefore: nil, positionNow: 198.61, sinceLastSample: 0.43).positionIsOfTrackBefore)
+        #expect(TrackChangeTiming.carried(position: 198.25, sampleAge: 0.5) == 198.75)
+        #expect(TrackChangeTiming.carried(position: 10, sampleAge: -1) == 10)
+        #expect(TrackChangeTiming.carried(position: nil, sampleAge: 0.5) == nil)
+
+        // Where the look for the prepared item starts from, and when it may be made.
+        let seen = Self.t("21:56:25.465")
+        func start(_ position: Double?, followedEnd: Bool) -> Date? {
+            DecoderLifecycleTracker.preparedItemStart(
+                position: position, observedAt: seen, shownSince: Self.followedShownSince, followedEnd: followedEnd
+            )
+        }
+        // A track that may have been started by hand is waited for, until its own position says it
+        // is under way.
+        #expect(start(0.5, followedEnd: false) == nil)
+        #expect(start(nil, followedEnd: false) == nil)
+        #expect(start(0.75, followedEnd: false) == seen.addingTimeInterval(-0.75))
+        #expect(start(5.08, followedEnd: false) == seen.addingTimeInterval(-5.08))
+        // One that followed the end of the track before is not.
+        #expect(start(0, followedEnd: true) == seen)
+        #expect(start(0.5, followedEnd: true) == seen.addingTimeInterval(-0.5))
+        #expect(start(6.2, followedEnd: true) == seen.addingTimeInterval(-6.2))
+        // With no position of its own, it began when the track before was last seen playing.
+        #expect(start(nil, followedEnd: true) == Self.followedShownSince)
+        #expect(start(.nan, followedEnd: true) == Self.followedShownSince)
+        #expect(start(-1, followedEnd: false) == nil)
+    }
+
     @Test func theItemPreparedBehindATrackIsNotAStartToLookFor() throws {
         var tracker = try Self.loggedTracker()
         // Before a track has the item playing, either of the two may be a start.

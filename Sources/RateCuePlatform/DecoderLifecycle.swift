@@ -748,8 +748,35 @@ public struct DecoderLifecycleTracker: Sendable {
     public struct PreparedItemContext: Equatable, Sendable {
         /// When the track before this one began, if RateCue saw it begin.
         public let previousStart: Date?
+        /// True when RateCue saw the track before play to its end as this one appeared: see
+        /// `TrackChangeTiming.followedTheEnd`. The track then followed it in the queue, and an item
+        /// Music has made since it began is the one Music prepares next, not the track's own.
+        public let followedEnd: Bool
 
-        public init(previousStart: Date?) { self.previousStart = previousStart }
+        public init(previousStart: Date?, followedEnd: Bool = false) {
+            self.previousStart = previousStart
+            self.followedEnd = followedEnd
+        }
+    }
+
+    /// The start to look from for the item Music prepared ahead of the track now showing, or nil
+    /// while it is too early to look.
+    ///
+    /// A track started by hand has its own item, which reports as its audio starts, so the prepared
+    /// item is taken only once Music's own position says the track is `preparedItemSettleTime` under
+    /// way. The start is then the one that position gives: Music shows a track that is mixed into the
+    /// one before only when that one has ended, seconds after it began to sound.
+    ///
+    /// A track RateCue saw follow the end of the one before was not started by hand, and is not
+    /// waited for. Its start is the one its position gives. When Music gave no position of its own
+    /// for it, `position` is nil and the start is `shownSince`: the last moment the track before
+    /// was seen playing.
+    public static func preparedItemStart(
+        position: Double?, observedAt: Date, shownSince: Date, followedEnd: Bool
+    ) -> Date? {
+        guard let position, position.isFinite, position >= 0 else { return followedEnd ? shownSince : nil }
+        guard followedEnd || position >= preparedItemSettleTime else { return nil }
+        return observedAt.addingTimeInterval(-position)
     }
 
     /// The decoder evidence for the track Music shows as current.
@@ -888,7 +915,8 @@ public struct DecoderLifecycleTracker: Sendable {
         }
         if selected == nil, fresh.isEmpty, let prepared,
            let item = preparedItem(
-               for: trackID, estimatedStart: estimatedStart, tolerance: tolerance, previousStart: prepared.previousStart
+               for: trackID, estimatedStart: estimatedStart, tolerance: tolerance,
+               previousStart: prepared.previousStart, followedEnd: prepared.followedEnd
            ) {
             selected = (item, true)
             heardSince = estimatedStart
@@ -1038,14 +1066,22 @@ public struct DecoderLifecycleTracker: Sendable {
     ///
     /// Nothing is given for a track started by hand, whose own item reports as it starts: when Music
     /// logged a skip or a step back around the start, or has made an item since that has not reported.
+    ///
+    /// A track that `followedEnd` says followed the end of the one before was not started by hand.
+    /// Music makes the item it prepares next within about a second of the old item ending, and took
+    /// one to three seconds to report it, and 5.5 seconds when the stream was slow to arrive. That
+    /// item is made after the track began, and is not waited for. An item made before the track began is
+    /// still waited for: the queue was changed, or a track was started, in the moments before.
     func preparedItem(
-        for trackID: String, estimatedStart: Date, tolerance: TimeInterval, previousStart: Date?
+        for trackID: String, estimatedStart: Date, tolerance: TimeInterval, previousStart: Date?,
+        followedEnd: Bool = false
     ) -> Lifecycle? {
         let limit = estimatedStart.addingTimeInterval(-tolerance)
         if let lastCommandAt, abs(lastCommandAt.timeIntervalSince(estimatedStart)) <= tolerance { return nil }
         guard !lifecycles.contains(where: { lifecycle in
-            lifecycle.reports.isEmpty && lifecycle.earlierStart == nil
-                && (lifecycle.firstSelectionAt.map { $0 >= limit } ?? false)
+            guard lifecycle.reports.isEmpty, lifecycle.earlierStart == nil,
+                  let selected = lifecycle.firstSelectionAt, selected >= limit else { return false }
+            return !(followedEnd && selected > estimatedStart)
         }) else { return nil }
         guard let (first, second) = playerHolders(before: limit),
               let firstBegan = first.firstReport?.at, let secondBegan = second.firstReport?.at else { return nil }
