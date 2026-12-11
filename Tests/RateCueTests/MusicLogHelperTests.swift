@@ -415,6 +415,46 @@ struct MusicLogHelperTests {
         #expect(between.bounds().end == (try at("13:36:01")))
     }
 
+    @Test func recordsAreReadFromTheEndOfTheFileAndComeBackInTheOrderTheyWereWritten() throws {
+        let place = try Self.workspace()
+        defer { try? FileManager.default.removeItem(at: place.folder) }
+        let paths = place.paths
+        try FileManager.default.createDirectory(
+            at: paths.directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755]
+        )
+        // Hours of records, with the stretch asked for at the end, as it nearly always is. The file
+        // moved aside ends where the feed begins, and the daemon is in the middle of writing a line.
+        try Self.write([
+            try Self.line(Self.startMessage, "09:00:00.000000"),
+            try Self.line(Self.startMessage, "13:34:59.900000")
+        ].joined(separator: "\n") + "\n", to: paths.previous)
+        let unfinished = String(try Self.line(Self.reportMessage, "13:35:20.000000").dropLast(12))
+        try Self.write([
+            "Filtering the log data using \"process == \"Music\"\"",
+            try Self.line(Self.startMessage, "13:35:04.215039"),
+            try Self.line(Self.reportMessage, "13:35:15.667462"),
+            unfinished
+        ].joined(separator: "\n"), to: paths.feed)
+
+        let format = ISO8601DateFormatter()
+        func at(_ time: String) throws -> Date { try #require(format.date(from: "2026-11-29T\(time)-07:00")) }
+        func kinds(_ from: String, _ to: String) throws -> [MusicDecoderEvent.Kind] {
+            try MusicDecoderEventParser.events(
+                jsonArray: MusicLogHelper.records(paths: paths, from: try at(from), to: try at(to))
+            ).map(\.kind)
+        }
+        // The line still being written is left out, and the array still reads.
+        #expect(try kinds("13:35:00", "13:36:00") == [.prebuffered, .reported])
+        // A stretch that reaches into the file moved aside takes its records from both, oldest first.
+        let across = try MusicLogHelper.records(paths: paths, from: try at("13:34:59"), to: try at("13:36:00"))
+        let times = try MusicDecoderEventParser.events(jsonArray: across).map(\.at)
+        #expect(times.count == 3)
+        #expect(times == times.sorted())
+        // An old stretch is still found, past everything written since.
+        #expect(try kinds("08:59:00", "09:01:00") == [.prebuffered])
+        #expect(try kinds("10:00:00", "11:00:00").isEmpty)
+    }
+
     private final class Collector: @unchecked Sendable {
         private let lock = NSLock()
         private var events: [MusicDecoderEvent] = []

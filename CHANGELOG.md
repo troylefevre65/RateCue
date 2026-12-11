@@ -2,6 +2,20 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Changed
+
+- **The bit depth of a track you start shows sooner.** Music logs the start of a track in several records within a few hundredths of a second, and then the same for the track it prepares behind it. RateCue asks Music what is playing when a record arrives, and until now every one of those records made it throw away the answer it was waiting for and ask again, two or three times over. Now only the first record of a start does. The rest leave the answer alone, and the records of the track Music holds ready, which starts nothing, are not acted on at all.
+- **A track reached by a skip no longer waits to be answered.** 0.8.0 holds back an item that first reports more than 0.75 seconds into a track until the other of Music's players reports, so that the item Music prepares next is not taken for the track. Music counts a track's position from the skip and can take most of a second to start the item, so the track's own item was sometimes held back the same way. The first item Music makes after the command that began a track is now taken as that track's when it reports.
+- **The track playing when RateCue starts.** When that track had played on from one that had itself played on, RateCue had nothing to tell it which of Music's two items was playing, and showed an amber estimate until the next track. The item Music prepares a few seconds into a track now settles it: the track gets its format at launch, or within those few seconds.
+- **Less work for each reading.** RateCue worked out the decoder evidence for the track showing several times in every pass, for the display, the status line, the switcher and the status file. It now does so once. A report of the track Music holds ready no longer brings two seconds of 0.04-second passes. With Music playing on a MacBook Air, RateCue used 2.5% to 3.0% of one core over a minute where 0.8.0 used 3.5% to 4.4%, which is back at the 3% the specification allows.
+- **The log helper's file is read from its end.** A read looked at every record in the file, which holds up to a day, to find the last minute. Reading back from the end and stopping at the first record that is too old took 11 ms where it took 176 ms, for a 4.6 MB file.
+
+Timed on a MacBook Air with macOS 27.2.1 on Dec 10, 2026. With 0.8.0, five tracks reached by a skip showed their bit depth 116, 381, 385, 498 and 820 ms after RateCue first saw them. A sixth, with the first of these changes and not the second, took 1051 ms, which is how the second was found. With both, two skips showed it 115 and 117 ms after: with the track, and with no amber reading first. A track that played on showed its depth 95 to 118 ms after RateCue first saw it, before and after.
+
+- The session log has a line for each change of track that says how RateCue came to see it: `Track change seen: the track before had 2.08 s left; this one was 2.47 s in; 0.43 s since the last look.` That one is of a track that played on. Music showed it 2.5 seconds after it began to sound, while the one before was still ending, and another 6.8 seconds after. RateCue cannot show such a track sooner than Music does.
+
 ## [0.8.0] - 2026-12-10
 
 ### Added

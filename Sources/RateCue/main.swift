@@ -125,6 +125,15 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// True once this tracker's first read of Music's log has been sent. That read reaches further
     /// back than the others: see `scheduleLogEvidenceRead`.
     var decoderHistoryRead = false
+    /// The decoder evidence for the sample in hand, worked out once for each state of the tracker.
+    /// A pass asks for it several times over: for the display, the status line, the switcher and
+    /// the status file.
+    var decoderEvidenceMemo: DecoderEvidenceMemo?
+    /// Which of Music's records is the first of an item starting. See `ItemStartWatch`.
+    var itemStarts = ItemStartWatch()
+    /// True while Music is being asked what is playing. The answer is good for every record of a
+    /// start whose first record came before the asking began.
+    var samplingMusic = false
     var logEvidenceStatus = "Not attempted"
     /// Music's description of the file of a track that has no decoder report, read once for the track.
     var trackKindCue: TrackKindCue?
@@ -407,10 +416,12 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let folder = approvedFolder
         let generation = preferenceGeneration
         let audioVersion = audioRefresh.version
+        samplingMusic = true
         let (observedSample, alertsDevice) = await Task.detached {
             (PlaybackSample.collect(pid: pid, automation: enabled, folder: folder, includeRateEstimate: true),
              AudioHardware.alertsOutput())
         }.value
+        samplingMusic = false
         let sampleAvailableAt = ProcessInfo.processInfo.systemUptime
         if observedSample.playback?.state == .playing { sampleCost = sampleAvailableAt - observedSample.at }
         guard !Task.isCancelled, reloadSettings(), generation == preferenceGeneration, audioVersion == audioRefresh.version else {
@@ -509,6 +520,16 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             observedTrackChange = if let old = previous?.playback?.trackID, let new = sample.playback?.trackID {
                 old != new
             } else { false }
+            if observedTrackChange, let before = previous, before.playback?.state == .playing,
+               sample.playback?.state == .playing {
+                appendLog(TrackChangeTiming(
+                    remainingBefore: TrackChangeTiming.remaining(
+                        position: before.playback?.position, finish: before.playback?.finish,
+                        sampleAge: sample.at - before.at
+                    ),
+                    positionNow: sample.playback?.position, sinceLastSample: sample.at - before.at
+                ).logLine)
+            }
             playbackBoundary = sample.at
             epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))
             trace(.epoch, epoch: epoch)

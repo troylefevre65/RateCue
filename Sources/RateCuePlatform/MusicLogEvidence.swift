@@ -99,6 +99,65 @@ public struct MusicPlaybackLogAnchor: Sendable {
     }
 }
 
+/// Tells the first record of an item starting from the records that follow it.
+///
+/// Music logs the start of an item in several records within a few hundredths of a second: the start
+/// of buffering, the order to render, the decoder's report. The first calls for a new look at Music,
+/// and a look already under way that began before it is no longer good. The rest say nothing new: a
+/// look that began after the first is as good after them as before. Treating each as a new start
+/// threw away the answer Music was giving, two or three times over, each time a track was started.
+public struct ItemStartWatch: Sendable {
+    /// How long after the first record of an item's start its other records can follow.
+    public static let window: TimeInterval = 1
+
+    private var last: (lifecycle: String, at: Date)?
+
+    public init() {}
+
+    /// True when the record is the first sign that the item is starting: no record of the same item
+    /// was noted within `window` before it. A record of another item, or a later one of this item,
+    /// is a start of its own.
+    public mutating func isFirstRecord(of lifecycle: String, at: Date) -> Bool {
+        defer { last = (lifecycle, at) }
+        guard let last, last.lifecycle == lifecycle else { return true }
+        return abs(at.timeIntervalSince(last.at)) > Self.window
+    }
+}
+
+/// What RateCue saw of one change of track, for the session log: how the track before stood against
+/// its end, how far into the new track Music was when it first showed it, and how long RateCue had
+/// gone without looking.
+public struct TrackChangeTiming: Equatable, Sendable {
+    public let remainingBefore: TimeInterval?
+    public let positionNow: Double?
+    public let sinceLastSample: TimeInterval
+
+    public init(remainingBefore: TimeInterval?, positionNow: Double?, sinceLastSample: TimeInterval) {
+        self.remainingBefore = remainingBefore
+        self.positionNow = positionNow
+        self.sinceLastSample = sinceLastSample
+    }
+
+    /// What was left of a track, in seconds, `sampleAge` after Music gave `position`: the distance to
+    /// `finish`, the position at which Music stops playing it. Negative past the end. Nil when Music
+    /// gave no position or no end.
+    public static func remaining(position: Double?, finish: Double?, sampleAge: TimeInterval) -> TimeInterval? {
+        guard let position, let finish, position.isFinite, finish.isFinite, finish > 0, sampleAge.isFinite else {
+            return nil
+        }
+        return finish - (position + max(0, sampleAge))
+    }
+
+    public var logLine: String {
+        func seconds(_ value: TimeInterval) -> String { String(format: "%.2f s", value) }
+        let before = remainingBefore.map {
+            $0 >= 0 ? "the track before had \(seconds($0)) left" : "the track before was \(seconds(-$0)) past its end"
+        } ?? "the track before gave no position"
+        let now = positionNow.map { "this one was \(seconds($0)) in" } ?? "this one gave no position"
+        return "Track change seen: \(before); \(now); \(seconds(sinceLastSample)) since the last look."
+    }
+}
+
 /// When the track before the one now playing began, as RateCue saw it. An item Music prepared ahead
 /// began to report while that track was playing, which is what ties it to the track that followed.
 public struct TrackStartHistory: Equatable, Sendable {
