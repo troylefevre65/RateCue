@@ -143,4 +143,47 @@ struct AudioChangeMonitorTests {
         #expect(duration < limit)
         gate.stop()
     }
+
+    @Test func aRecordFromMusicEndsTheWaitAndLeavesTheLookUnderWayStanding() async {
+        // As traced on Dec 11, 2026: a skip at 8:39:37.058 AM. The look that began 3 ms later was in
+        // hand at 182 ms and the next at 437 ms, and both were thrown away, because Music logged the
+        // command twice and then the start of the new item while each was under way. The third was
+        // used at 551 ms. A record from Music's log asks for another look. It does not spoil the one
+        // under way, which has what Music showed when it was asked.
+        let timeoutMilliseconds = 30_000
+        let limit = Duration.seconds(10)
+        let gate = AudioRefreshGate()
+        // A look notes both counts as it begins.
+        let version = gate.version
+        let spoilCount = gate.spoilCount
+
+        gate.nudge()
+        #expect(gate.spoilCount == spoilCount)
+        #expect(gate.version != version)
+        // The wait that follows the look ends at once: the next look is not put off.
+        var start = ContinuousClock.now
+        await gate.wait(since: version, milliseconds: timeoutMilliseconds)
+        #expect(start.duration(to: .now) < limit)
+
+        // A nudge ends a wait that is already under way, as a signal does.
+        let waiter = Task { @MainActor in
+            let start = ContinuousClock.now
+            await gate.wait(since: gate.version, milliseconds: timeoutMilliseconds)
+            return start.duration(to: .now)
+        }
+        await Task.yield()
+        gate.nudge()
+        #expect(await waiter.value < limit)
+        #expect(gate.spoilCount == spoilCount)
+
+        // A change of what the look reads, such as the audio device, spoils it and ends the wait too.
+        let before = gate.version
+        gate.signal()
+        #expect(gate.spoilCount != spoilCount)
+        #expect(gate.version != before)
+        start = ContinuousClock.now
+        await gate.wait(since: before, milliseconds: timeoutMilliseconds)
+        #expect(start.duration(to: .now) < limit)
+        gate.stop()
+    }
 }

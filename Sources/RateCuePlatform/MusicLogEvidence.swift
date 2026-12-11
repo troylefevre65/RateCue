@@ -102,15 +102,18 @@ public struct MusicPlaybackLogAnchor: Sendable {
 /// Tells the first record of an item starting from the records that follow it.
 ///
 /// Music logs the start of an item in several records within a few hundredths of a second: the start
-/// of buffering, the order to render, the decoder's report. The first calls for a new look at Music,
-/// and a look already under way that began before it is no longer good. The rest say nothing new: a
-/// look that began after the first is as good after them as before. Treating each as a new start
-/// threw away the answer Music was giving, two or three times over, each time a track was started.
+/// of buffering, the order to render, the decoder's report. The first calls for a new look at Music.
+/// A look already under way that began before it may be showing the track before: it can show the
+/// item's report and does not record the item as that track's (`Evidence.mayBeRecorded`). The rest
+/// say nothing new: a look that began after the first is as good after them as before. Treating
+/// each as a new start threw away the answer Music was giving, two or three times over, each time
+/// a track was started.
 public struct ItemStartWatch: Sendable {
     /// How long after the first record of an item's start its other records can follow.
     public static let window: TimeInterval = 1
 
     private var last: (lifecycle: String, at: Date)?
+    private var began: (lifecycle: String, at: Date)?
 
     public init() {}
 
@@ -119,8 +122,14 @@ public struct ItemStartWatch: Sendable {
     /// is a start of its own.
     public mutating func isFirstRecord(of lifecycle: String, at: Date) -> Bool {
         defer { last = (lifecycle, at) }
-        guard let last, last.lifecycle == lifecycle else { return true }
-        return abs(at.timeIntervalSince(last.at)) > Self.window
+        if let last, last.lifecycle == lifecycle, abs(at.timeIntervalSince(last.at)) <= Self.window { return false }
+        began = (lifecycle, at)
+        return true
+    }
+
+    /// When Music logged the first record of the item's start, if that start is the last one noted.
+    public func startLogged(of lifecycle: String) -> Date? {
+        began?.lifecycle == lifecycle ? began?.at : nil
     }
 }
 
