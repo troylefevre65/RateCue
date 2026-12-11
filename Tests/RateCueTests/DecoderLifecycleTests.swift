@@ -845,4 +845,31 @@ struct DecoderLifecycleTests {
         #expect(Self.wait { restarting.snapshot.1.filter(\.isRunning).count >= 2 })
         second.stopAndWait()
     }
+
+    @Test func feedSaysWhyTheLogToolRefused() {
+        // `log stream` from a standard account: one line on standard error, then exit 77.
+        let collector = Collector()
+        let feed = MusicDecoderFeed(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "echo \"log: Must be admin to run 'stream' command\" >&2; exit 77"],
+            onEvents: { collector.add($0) }, onState: { collector.add($0) }
+        )
+        feed.start()
+        #expect(Self.wait { collector.snapshot.1.contains(.retrying(MusicLogAccess.administratorNeeded)) })
+        feed.stopAndWait()
+
+        // The reason is read the first time, every time: none is lost between the two pipes' readers.
+        for _ in 0..<40 {
+            let each = Collector()
+            let again = MusicDecoderFeed(
+                executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "echo \"log: Must be admin to run 'stream' command\" >&2; exit 77"],
+                onEvents: { each.add($0) }, onState: { each.add($0) }
+            )
+            again.start()
+            #expect(Self.wait { each.snapshot.1.contains { if case .retrying = $0 { true } else { false } } })
+            again.stopAndWait()
+            #expect(each.snapshot.1.first { !$0.isRunning } == .retrying(MusicLogAccess.administratorNeeded))
+        }
+    }
 }

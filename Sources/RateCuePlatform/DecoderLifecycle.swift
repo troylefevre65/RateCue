@@ -865,6 +865,7 @@ public final class MusicDecoderFeed: @unchecked Sendable {
     private var startedAt: Date?
     private var buffer = Data()
     private let parser = MusicDecoderEventParser.LineParser()
+    private var errorOutput = ErrorOutput()
 
     public init(
         executable: URL = URL(fileURLWithPath: "/usr/bin/log"),
@@ -919,6 +920,35 @@ public final class MusicDecoderFeed: @unchecked Sendable {
         buffer.removeAll()
     }
 
+    /// The start of what a child wrote to standard error, which is where `log` says why it will not run.
+    /// The pipe is read as the child writes, so a child that writes a great deal is never held up.
+    private final class ErrorOutput: @unchecked Sendable {
+        private static let limit = 4096
+        private let lock = NSLock()
+        private var data = Data()
+
+        /// Reads and keeps under one lock: what one reader has taken from the pipe is kept before
+        /// another reader looks. False at the end of the pipe.
+        @discardableResult
+        func take(_ read: () -> Data) -> Bool {
+            lock.withLock {
+                let more = read()
+                data.append(more.prefix(max(0, Self.limit - data.count)))
+                return !more.isEmpty
+            }
+        }
+
+        var text: String { lock.withLock { String(decoding: data, as: UTF8.self) } }
+    }
+
+    /// Everything the ended child said, including what the handler had not yet been given.
+    private func finishErrorOutput(of child: Process?) -> String {
+        guard let handle = (child?.standardError as? Pipe)?.fileHandleForReading else { return "" }
+        handle.readabilityHandler = nil
+        errorOutput.take { handle.readDataToEndOfFile() }
+        return errorOutput.text
+    }
+
     private func launch() {
         guard wanted, process == nil else { return }
         generation += 1
@@ -929,7 +959,14 @@ public final class MusicDecoderFeed: @unchecked Sendable {
         child.arguments = arguments
         child.standardInput = FileHandle.nullDevice
         child.standardOutput = output
-        child.standardError = FileHandle.nullDevice
+        let errors = Pipe()
+        let said = ErrorOutput()
+        errorOutput = said
+        child.standardError = errors
+        errors.fileHandleForReading.readabilityHandler = { handle in
+            // End of file would call this again and again: stop listening.
+            if !said.take({ handle.availableData }) { handle.readabilityHandler = nil }
+        }
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard let self else { return }
@@ -939,6 +976,7 @@ public final class MusicDecoderFeed: @unchecked Sendable {
             try child.run()
         } catch {
             output.fileHandleForReading.readabilityHandler = nil
+            errors.fileHandleForReading.readabilityHandler = nil
             retry("The log stream could not start: \(error.localizedDescription)", generation: current)
             return
         }
@@ -952,8 +990,12 @@ public final class MusicDecoderFeed: @unchecked Sendable {
         guard !data.isEmpty else {
             // End of file can be delivered more than once; only the first ends this run.
             guard process != nil else { return }
+            let ended = process
             terminate()
-            retry("The log stream ended.", generation: current)
+            retry(
+                MusicLogAccess.reason(errorOutput: finishErrorOutput(of: ended)) ?? "The log stream ended.",
+                generation: current
+            )
             return
         }
         buffer.append(data)

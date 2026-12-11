@@ -35,6 +35,9 @@ extension RateCueApp {
         if let title = MusicVolume.menuTitle(for: musicVolume, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showMusicVolumeWarning)).toolTip = MusicVolume.toolTip
         }
+        if logAccessRefused {
+            append(MusicLogAccess.menuTitle).toolTip = MusicLogAccess.toolTip
+        }
         append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
         let active = sample?.activeOutputs ?? []
         append("Active Output: " + (active.isEmpty ? "Unconfirmed" : active.map(\.name).joined(separator: ", ")))
