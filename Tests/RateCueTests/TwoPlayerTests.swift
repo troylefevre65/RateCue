@@ -1067,7 +1067,7 @@ struct TwoPlayerTests {
         late.ingest([
             Self.reported("<0x1|I/JBF.01>", "18:37:15.305", 48_000, 24, on: "P/DN.2"),
             Self.reported("<0x2|I/MVV.01>", "18:40:48.063", 44_100, 16, on: "P/DN"),
-            Self.reported("<0x3|I/HIA.01>", "18:45:26.000", 44_100, 16, on: "P/DN.2")
+            Self.reported("<0x3|I/HIA.01>", "18:45:41.000", 44_100, 16, on: "P/DN.2")
         ])
         #expect(item(late) == nil)
         var two = tracker
@@ -1085,9 +1085,9 @@ struct TwoPlayerTests {
         // As logged from 20:35 to 20:44. Three tracks followed one another without a command. Music
         // showed the third at 20:44:01.95 with the one before still 4.78 seconds from its end and the
         // third already 5.21 seconds in by its own position, which puts its start at 20:43:56.74. It
-        // reported the item it prepared next 13.69 seconds after that start. RateCue was started 80
-        // seconds earlier, in the second track, and held no track for any item: started during the
-        // third, it would have had no more.
+        // reported the item it prepared next 13.69 seconds after that start. RateCue had been started
+        // 68 seconds before that start, during the second track, and held no track for any item:
+        // started during the third, it would have had no more.
         var tracker = DecoderLifecycleTracker()
         tracker.ingest([
             Self.queued("<0x7c3b540000|I/RAX.01>", "20:35:41.058", 44_100, 16),
@@ -1107,12 +1107,49 @@ struct TwoPlayerTests {
         ])
         // It came on the player of the first of the two, 13.69 seconds in: the second is what plays.
         #expect(item(tracker) == "<0x7c3bb92a00|I/HPN.01>")
-        #expect(DecoderLifecycleTracker.preparedNextDelay == 30)
-        // By a start more than 30 seconds before that report, the item proves nothing.
-        #expect(item(tracker, start: Self.t("20:43:40.000")) == nil)
+        #expect(DecoderLifecycleTracker.preparedNextDelay == 45)
+        // By a start more than 45 seconds before that report, the item proves nothing.
+        #expect(item(tracker, start: Self.t("20:43:25.000")) == nil)
+        #expect(item(tracker, start: Self.t("20:43:26.000")) == "<0x7c3bb92a00|I/HPN.01>")
         // And it is not itself taken for the track, by the same start or by Music's first sight of it.
         #expect(tracker.evidence(trackID: "third", estimatedStart: start) == nil)
         #expect(tracker.evidence(trackID: "third", estimatedStart: Self.t("20:44:01.950")) == nil)
+    }
+
+    @Test func theItemMusicPreparesNextCameTwentySecondsIntoATrackShownThirteenSecondsIn() throws {
+        // As logged from 20:47 to 20:54. Music showed a track at 20:54:38.54 that was already 13.03
+        // seconds in by its own position, with the one before 4.51 seconds from its end: its start is
+        // 20:54:25.51. The item prepared next reported 20.38 seconds after that start. Both that item
+        // and the one playing were of a lossy stream by then: Music had changed the stream of the item
+        // playing a few seconds before.
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.queued("<0x7c3bb92a00|I/GAE.01>", "20:47:42.813", 44_100, 16),
+            Self.reported("<0x7c3bb92a00|I/GAE.01>", "20:47:44.002", 44_100, 16, on: "P/DN.2"),
+            Self.queued("<0x7c3b540000|I/CFD.01>", "20:51:15.354", 48_000, 24),
+            Self.reported("<0x7c3b540000|I/CFD.01>", "20:51:19.287", 48_000, 24, on: "P/DN")
+        ])
+        let start = Self.t("20:54:25.510")
+        func evidence(_ tracker: DecoderLifecycleTracker) -> DecoderLifecycleTracker.Evidence? {
+            tracker.evidence(trackID: "now", estimatedStart: start, prepared: Self.context(nil))
+        }
+        #expect(evidence(tracker) == nil)
+        tracker.ingest([
+            MusicDecoderEvent(kind: .queuedLossy, lifecycle: "<0x7c3b540000|I/CFD.01>", at: Self.t("20:54:35.845")),
+            MusicDecoderEvent(
+                kind: .prebufferedLossy, lifecycle: "<0x7c3b540000|I/CFD.01>", at: Self.t("20:54:37.582"), player: "P/DN"
+            ),
+            MusicDecoderEvent(kind: .queuedLossy, lifecycle: "<0x7c3bb92a00|I/FHV.01>", at: Self.t("20:54:43.861")),
+            Self.reported("<0x7c3b540000|I/CFD.01>", "20:54:44.597", 48_000, nil, on: "P/DN")
+        ])
+        // The item playing has reported again, by itself, and nothing has been prepared yet.
+        #expect(evidence(tracker) == nil)
+        tracker.ingest(Self.reported("<0x7c3bb92a00|I/FHV.01>", "20:54:45.889", 44_100, nil, on: "P/DN.2"))
+        let found = try #require(evidence(tracker))
+        #expect(found.lifecycle == "<0x7c3b540000|I/CFD.01>")
+        #expect(found.report.rate == 48_000)
+        #expect(found.report.depth == nil)
+        #expect(found.corroborated)
     }
 
     @Test func theItemPreparedBehindATrackIsNotAStartToLookFor() throws {
