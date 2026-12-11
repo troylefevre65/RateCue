@@ -99,6 +99,30 @@ public struct MusicPlaybackLogAnchor: Sendable {
     }
 }
 
+/// When the track before the one now playing began, as RateCue saw it. An item Music prepared ahead
+/// began to report while that track was playing, which is what ties it to the track that followed.
+public struct TrackStartHistory: Equatable, Sendable {
+    private var trackID: String?
+    private var startedAt: Date?
+    /// When the track before the current one began. Nil until a second track has been seen.
+    public private(set) var previousStart: Date?
+
+    public init() {}
+
+    /// Notes the track Music shows as playing and when it began.
+    public mutating func note(trackID: String, startedAt: Date) {
+        if self.trackID == trackID {
+            // Starting a track over moves its start. When it first began is what places the item
+            // Music prepared behind it.
+            self.startedAt = min(self.startedAt ?? startedAt, startedAt)
+        } else {
+            previousStart = self.startedAt
+            self.trackID = trackID
+            self.startedAt = startedAt
+        }
+    }
+}
+
 public enum MusicLogEvidenceReader {
     private final class ProcessDeadline: @unchecked Sendable {
         private let process: Process
@@ -167,34 +191,52 @@ public enum MusicLogEvidenceReader {
         }
     }
 
+    /// A stretch of the log: the last so many seconds, or between two moments.
+    enum Window: Equatable {
+        case last(Int)
+        case between(Date, Date)
+
+        /// How `log show` is asked for it.
+        var arguments: [String] {
+            switch self {
+            case let .last(seconds): ["--last", "\(seconds)s"]
+            case let .between(start, end): MusicLogEvidenceReader.window(from: start, to: end)
+            }
+        }
+
+        /// The same stretch as two moments, with the second of slack `log show` is given at each end.
+        func bounds(now: Date = Date()) -> (start: Date, end: Date) {
+            switch self {
+            case let .last(seconds): (now.addingTimeInterval(-Double(seconds) - 1), now.addingTimeInterval(1))
+            case let .between(start, end): (start.addingTimeInterval(-1), end.addingTimeInterval(1))
+            }
+        }
+    }
+
     public static func collect(last seconds: Int = 6) throws -> [MusicLogEvidence] {
-        try collect(arguments: ["--last", "\(max(1, min(900, seconds)))s"])
+        try parse(records(
+            .last(max(1, min(900, seconds))),
+            predicate: #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "AudioGroup audio-alac-stereo")"#
+        ))
     }
 
     /// Recognized decoder records around a moment, for a tracker that was not following the live stream then.
     public static func collectEvents(around date: Date, radius: TimeInterval = 30) throws -> [MusicDecoderEvent] {
-        try MusicDecoderEventParser.events(jsonArray: show(
-            arguments: window(around: date, radius: radius), predicate: MusicDecoderEventParser.predicate
-        ))
+        try collectEvents(from: date.addingTimeInterval(-max(1, radius)), to: date.addingTimeInterval(max(1, radius)))
     }
 
     /// Recognized decoder records between two moments, for a stretch in which nothing was following
     /// the live stream: the time RateCue was not running.
     public static func collectEvents(from start: Date, to end: Date) throws -> [MusicDecoderEvent] {
-        try MusicDecoderEventParser.events(jsonArray: show(
-            arguments: window(from: min(start, end), to: max(start, end)),
-            predicate: MusicDecoderEventParser.predicate
+        try MusicDecoderEventParser.events(jsonArray: records(
+            .between(min(start, end), max(start, end)), predicate: MusicDecoderEventParser.predicate
         ))
     }
 
     public static func collectEvents(last seconds: Int) throws -> [MusicDecoderEvent] {
-        try MusicDecoderEventParser.events(jsonArray: show(
-            arguments: ["--last", "\(max(1, min(3_600, seconds)))s"], predicate: MusicDecoderEventParser.predicate
+        try MusicDecoderEventParser.events(jsonArray: records(
+            .last(max(1, min(3_600, seconds))), predicate: MusicDecoderEventParser.predicate
         ))
-    }
-
-    private static func window(around date: Date, radius: TimeInterval) -> [String] {
-        window(from: date.addingTimeInterval(-max(1, radius)), to: date.addingTimeInterval(max(1, radius)))
     }
 
     static func window(from start: Date, to end: Date) -> [String] {
@@ -209,11 +251,17 @@ public enum MusicLogEvidenceReader {
         ]
     }
 
-    private static func collect(arguments: [String]) throws -> [MusicLogEvidence] {
-        try parse(show(
-            arguments: arguments,
-            predicate: #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "AudioGroup audio-alac-stereo")"#
-        ))
+    /// The records of a stretch of time as one JSON array: asked of the log, or, for an account that
+    /// reads through the log helper, taken from the file it keeps. That file holds only records the
+    /// decoder predicate matches, which are all that either parser reads.
+    private static func records(_ window: Window, predicate: String) throws -> Data {
+        switch MusicLogAccess.source() {
+        case .systemLog:
+            return try show(arguments: window.arguments, predicate: predicate)
+        case let .helper(paths):
+            let bounds = window.bounds()
+            return try MusicLogHelper.records(paths: paths, from: bounds.start, to: bounds.end)
+        }
     }
 
     private static func show(arguments: [String], predicate: String) throws -> Data {

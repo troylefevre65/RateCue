@@ -24,10 +24,14 @@ extension RateCueApp {
                 + "; depth "
                 + (depthDetectionMilliseconds.map { "\($0) ms" } ?? "—")
         )
-        if automation, sample?.playback?.state == .playing, let upcoming = decoderTracker.upcoming(now: Date()) {
-            append("Up Next: \(upcomingText(upcoming))")
+        if automation, sample?.playback?.state == .playing, let upNext = upNextText() {
+            append("Up Next: \(upNext)")
         }
         append("Status: \(status(sample: sample))")
+        // Not a warning: the format shown is right. It says why a track with a lossless stream has no bit depth.
+        if display.dolbyAtmos {
+            append(DolbyAtmosNote.menuTitle, action: #selector(showDolbyAtmosNote)).toolTip = DolbyAtmosNote.toolTip
+        }
         // Both lines are warnings for a listener who has RateCue set the device, and show only then.
         if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showOtherSwitcherWarning))
@@ -35,8 +39,12 @@ extension RateCueApp {
         if let title = MusicVolume.menuTitle(for: musicVolume, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showMusicVolumeWarning)).toolTip = MusicVolume.toolTip
         }
+        if logHelperNotRunning {
+            append(MusicLogHelper.notRunningMenuTitle, action: #selector(showLogHelper)).toolTip =
+                MusicLogHelper.notRunningToolTip
+        }
         if logAccessRefused {
-            append(MusicLogAccess.menuTitle).toolTip = MusicLogAccess.toolTip
+            append(MusicLogAccess.menuTitle, action: #selector(showLogAccessOptions)).toolTip = MusicLogAccess.toolTip
         }
         append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
         let active = sample?.activeOutputs ?? []
@@ -118,6 +126,7 @@ extension RateCueApp {
         )
         musicEvidence.addItem(.separator())
         append("Accessibility Access…", action: #selector(showAccessibilityAccess), to: musicEvidence)
+        append("Log Helper…", action: #selector(showLogHelper), to: musicEvidence).toolTip = MusicLogHelper.menuToolTip
         append("Music Evidence").submenu = musicEvidence
 
         let verification = NSMenu(title: "Verification")
@@ -198,8 +207,8 @@ extension RateCueApp {
             )
         }
         append("Decoder feed: \(decoderFeedDescription)", to: diagnostics)
-        if let upcoming = decoderTracker.upcoming(now: Date()) {
-            append("Up Next: \(upcomingText(upcoming))", to: diagnostics)
+        if let upNext = upNextText() {
+            append("Up Next: \(upNext)", to: diagnostics)
         }
         if let sample, sample.message != status(sample: sample) {
             append("Music: \(sample.message)", to: diagnostics)
@@ -304,6 +313,16 @@ extension RateCueApp {
             enabled: settings.keepAlertsOffOutput, decision: alertsDecision,
             alerts: alertsDeviceName, chosen: previousDevice?.name
         )
+    }
+
+    /// What plays next, by Music's decoder records: a lossless variant with its rate and depth, or a
+    /// Dolby Atmos stream. Nil when the records do not say.
+    func upNextText(now: Date = Date()) -> String? {
+        decoderTracker.upcoming(now: now).map(upcomingText) ?? decoderTracker.upcomingDolbyAtmos(now: now)?.text
+    }
+
+    @objc func showDolbyAtmosNote() {
+        alert(DolbyAtmosNote.title, detail: DolbyAtmosNote.detail)
     }
 
     func upcomingText(_ upcoming: DecoderLifecycleTracker.Upcoming) -> String {

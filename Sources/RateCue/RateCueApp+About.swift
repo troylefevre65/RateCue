@@ -31,7 +31,7 @@ extension RateCueApp {
             Open Music, turn on Monitor Apple Music, and pick your output under Select Output Device. Allow Music Automation when macOS asks; if you declined, enable it in System Settings > Privacy & Security > Automation.
 
             Reading the display
-            Green, such as 96 kHz / 24-bit, means the format is confirmed: by Music's own decoder for a streamed track, or by the file header for an authorized local file. Amber with ≈ is an estimate, and — means unknown. A lossy stream shows its rate and the word lossy. Green describes what Music is decoding. It does not prove what reaches your DAC.
+            Green, such as 96 kHz / 24-bit, means the format is confirmed: by Music's own decoder for a streamed track, or by the file header for an authorized local file. Amber with ≈ is an estimate, and — means unknown. A lossy stream shows its rate and the word lossy, or Dolby Atmos when Music is playing that mix of the track. Green describes what Music is decoding. It does not prove what reaches your DAC.
 
             Up Next
             Music buffers the next track early. Up Next shows the format it has chosen (buffered) or the best one on offer (queued) before the track starts.

@@ -13,6 +13,7 @@ struct InterfaceParityTests {
         // Status
         "showOtherSwitcherWarning": "menu-status",
         "showMusicVolumeWarning": "menu-status",
+        "showDolbyAtmosNote": "menu-status",
         // Settings
         "selectDevice": "--device <uid|exact-name|none>",
         "toggleAutomation": "--monitor-music <on|off>",
@@ -32,6 +33,8 @@ struct InterfaceParityTests {
         "readMusicFormatPanel": "probe-format [--panel|--fresh-panel]",
         "readFreshMusicFormatPanel": "probe-format [--panel|--fresh-panel]",
         "showAccessibilityAccess": "app diagnostics",
+        "showLogAccessOptions": "log-helper [status|install|remove]",
+        "showLogHelper": "log-helper [status|install|remove]",
         // Verification
         "toggleCamera": "--camera-verification <on|off>",
         "toggleRelay": "--relay-verification <on|off>",

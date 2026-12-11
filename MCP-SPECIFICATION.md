@@ -298,6 +298,7 @@ not an access control.
 | Fresh Music and device observation | `status`, `devices` | CLI only: device identifiers |
 | Music's decoder lifecycles | `decoder-status` | CLI only: it probes the log |
 | Stream labels kept between runs: whether the confirmation on display rests on one, how many items do, and whether they also say what is next | `labelFromEarlierRun` and `keptStreamLabels` in `menu-status`; the **Kept stream labels** line in `app diagnostics` | `ratecue_get_format` reports `labelFromEarlierRun` and `keptStreamLabels`. Nothing sets or clears them: the file is written and read back by the app. |
+| The log helper's service, for an account that reads Music's records through the helper: whether it is running | `logHelper` in `menu-status`; `log-helper status`; the **Log helper** line in `app diagnostics` | `ratecue_get_format` reports `logHelper`. No tool installs, removes, starts or stops the helper: that takes an administrator, at the Mac. |
 | Qualification snapshot | `app qualification-snapshot` | `ratecue_get_qualification_snapshot` (typed subset) |
 | Preferences: read | `config show` | `ratecue_get_settings` (every on/off option and the Switch Ahead lead) |
 | Monitor Music, Auto Switch, Show Rate, Show Depth | `config set` | `ratecue_set_preference` (opt-in) |
@@ -462,8 +463,10 @@ The tool returns that, from the snapshot's typed fields and nothing else:
 | Output | Source and constraints |
 | --- | --- |
 | `sourceRateHz`, `sourceBitDepth`, `lossy` | `displayRateHz` (1 to 768,000), `displayBitDepth` (1 to 32), `displayLossy`. A lossy rendition has a rate and no depth. |
+| `dolbyAtmos` | `displayDolbyAtmos`. True when the lossy rendition on display is a Dolby Atmos stream by Music's decoder records, and the menu bar reads `Dolby Atmos` where it would read `lossy`. `lossy` is true with it. False for every other display, and from a build that does not write the field. True without `lossy`, or with a certainty other than `decoderConfirmed` or `decoderReported`, is refused. |
 | `certainty`, `confirmed`, `estimate` | `certaintyLevel`, one of `verified`, `decoderConfirmed`, `decoderReported`, `panelSnapshot`, `correlated`, `trackKind`, `filePlayer`, `estimated`, `unknown`. `confirmed` is the green display, `estimate` the amber one, and `unknown` is neither and has no format. |
 | `upcoming` | The next track's format as Music buffered or queued it: stage `prebuffered` or `queued`, rate, depth. Null when there is none. |
+| `upcomingDolbyAtmos` | `prebuffered` or `queued` when what Music buffered or queued next is a Dolby Atmos stream. Its label gives no rate and it has no bit depth, so `upcoming` is null with it. Null otherwise. Any other word, or a value beside an `upcoming`, is refused. |
 | `deviceRateHz`, `deviceBitDepth`, `decoderFeed` | The preferred device's format, and `off`, `live` or `retrying` for the feed of decoder records. |
 | `displayKeptAwake`, `otherRateSwitchers` | Presentation Mode holding the display awake, and which known rate switchers are running. A name outside the known list is refused. |
 | `alertsOnOutputDevice` | True when macOS plays alerts and sound effects through the preferred device, false when it plays them through another. Null when no preferred device is connected or macOS did not say. No device is named. |
@@ -471,6 +474,7 @@ The tool returns that, from the snapshot's typed fields and nothing else:
 | `switchesDevice` | True while RateCue is set to change the device's format itself: **MIDI Setup Switcher** is on, or **Auto Switch Sample Rate** in a build that offers it. The warnings about another rate switcher and about Music's volume are shown only then, so the warning for a reduced volume is on display when this is true and `musicVolume` is below 100, and the one for another switcher when this is true and `otherRateSwitchers` is not empty. Null from a build that did not write it. |
 | `labelFromEarlierRun` | True when `certainty` is `decoderConfirmed` and the stream's label behind it was kept from an earlier run of RateCue. The decoder report is always one the running app read. True with any other certainty, or with no kept label held, is refused. |
 | `keptStreamLabels` | Null when this run rests on no kept label. Otherwise `items`, how many queue items hold a label this run has not read for itself (1 to 48), and `use`: `awaitingLog` while Music's log for the time RateCue was not following it is still to be read, `reportAndNext` once it has been, so that a kept label can also give `upcoming`, and `reportOnly` when that time was too long or the log could not be read. No tag, format or time from the file is returned. |
+| `logHelper` | `running` or `notRunning`: the log helper's system service, while RateCue reads Music's records through the helper. `notRunning` means no records arrive and the format stays an estimate. Null for an account that reads the system log itself, and from a build that does not write the field. Any other word is refused. |
 | `fileKindSaysLossy` | What Music's description of the file was taken to mean, when RateCue read it. The description itself is Music's free text and is not returned. |
 | `processorPercent`, `memoryBytes` | RateCue's own use, app and helpers together. |
 | `snapshotAt`, `playbackState` | As in `ratecue_get_diagnostics`. |

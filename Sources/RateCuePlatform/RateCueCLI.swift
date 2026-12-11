@@ -78,6 +78,12 @@ public enum RateCueCLI {
       log-format                                   Read current Music format events from unified logs.
       decoder-status [--last <seconds>]            Read Music's decoder lifecycles from unified logs: what is
                                                     rendering and what is buffered or queued next.
+      log-helper [status|install|remove]           For an account that is not an administrator, which macOS
+                                                    does not let read the system log: a system service that
+                                                    keeps Music's decoder records in a file RateCue reads.
+                                                    install and remove ask macOS for an administrator's name
+                                                    and password, or run as they are under sudo.
+      log-helper script <install|remove>           Print exactly what install or remove runs as root.
       probe-format [--panel|--fresh-panel]         Read unqualified Music format evidence without switching.
       playback <play|pause|next>                   Send one playback command to the running Music app.
       check --rate <Hz> --depth <bits> [options]    Check the current source format and Music output.
@@ -155,6 +161,9 @@ public enum RateCueCLI {
             let lifecycle: String
             let rateHz: Int
             let bitDepth: Int?
+            /// True when the item's label and its report both say Dolby Atmos, or the report does and
+            /// the label was not seen. Such a report has no bit depth.
+            let dolbyAtmos: Bool
             let at: Date
             let since: Date?
         }
@@ -164,6 +173,13 @@ public enum RateCueCLI {
             let lifecycle: String
             let rateHz: Int
             let bitDepth: Int
+            let since: Date
+            let changesCurrentItem: Bool
+        }
+
+        struct NextDolbyAtmos: Encodable {
+            let stage: String
+            let lifecycle: String
             let since: Date
             let changesCurrentItem: Bool
         }
@@ -185,6 +201,9 @@ public enum RateCueCLI {
         /// The item whose decoder report is the most recent. Not attributed to a track by this command.
         let latestReport: Format?
         let upcoming: Next?
+        /// What plays next when it is a Dolby Atmos stream, whose label gives no rate. `upcoming` is
+        /// then absent.
+        let upcomingDolbyAtmos: NextDolbyAtmos?
         /// The most recent item Music's file player reported. Absent when the window has none. Not
         /// attributed to a track by this command.
         let latestFilePlayerReport: FileReport?
@@ -442,6 +461,24 @@ public enum RateCueCLI {
             case "log-format":
                 try requireArgumentCount(args, 1)
                 try printJSON(MusicLogEvidenceReader.collect(last: 900), dateEncodingStrategy: .iso8601)
+            case "log-helper":
+                let usage = "Use log-helper [status|install|remove] or log-helper script <install|remove>."
+                switch (args.dropFirst().first ?? "status", args.count) {
+                case ("status", ...2):
+                    try printJSON(MusicLogHelper.status(), dateEncodingStrategy: .iso8601)
+                case ("install", 2):
+                    try MusicLogHelper.install()
+                    print(MusicLogHelper.status().summary)
+                case ("remove", 2):
+                    try MusicLogHelper.remove()
+                    print(MusicLogHelper.status().summary)
+                case ("script", 3) where args[2] == "install":
+                    print(try MusicLogHelper.installScript(), terminator: "")
+                case ("script", 3) where args[2] == "remove":
+                    print(MusicLogHelper.removeScript(), terminator: "")
+                default:
+                    throw CommandError(usage)
+                }
             case "decoder-status":
                 let options = try parseOptions(Array(args.dropFirst()), allowed: ["--last"])
                 let seconds = try options["--last"].map { _ in try positiveInteger(options, "--last") } ?? 900
@@ -458,13 +495,18 @@ public enum RateCueCLI {
                         windowSeconds: seconds, recordCount: events.count, lifecycleCount: tracker.lifecycles.count,
                         latestReport: latest.flatMap { lifecycle in
                             lifecycle.lastReport.map {
-                                .init(lifecycle: lifecycle.tag, rateHz: $0.rate, bitDepth: $0.depth, at: $0.at,
+                                .init(lifecycle: lifecycle.tag, rateHz: $0.rate, bitDepth: $0.depth,
+                                      dolbyAtmos: lifecycle.reportsDolbyAtmos, at: $0.at,
                                       since: lifecycle.formatSince)
                             }
                         },
                         upcoming: tracker.upcoming(now: Date()).map {
                             .init(stage: $0.stage.rawValue, lifecycle: $0.lifecycle, rateHz: $0.rate,
                                   bitDepth: $0.depth, since: $0.since, changesCurrentItem: $0.changesCurrentItem)
+                        },
+                        upcomingDolbyAtmos: tracker.upcomingDolbyAtmos(now: Date()).map {
+                            .init(stage: $0.stage.rawValue, lifecycle: $0.lifecycle, since: $0.since,
+                                  changesCurrentItem: $0.changesCurrentItem)
                         },
                         latestFilePlayerReport: filePlayer.latest.map {
                             .init(lifecycle: $0.lifecycle, codec: $0.codec, rateHz: $0.rate,

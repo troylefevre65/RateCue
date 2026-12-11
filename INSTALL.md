@@ -37,9 +37,37 @@ Turn on **Presentation Mode** in the RateCue menu. While Music is playing, the d
 | Accessibility | Only if you turn on **Music Evidence → Automatically Read Music Panel (Beta)** | Reading the format shown in Music's own Lossless panel |
 | Camera and Microphone | Only for the hardware verification features, which are off and need a calibrated profile that this preview does not include | Watching a DAC's indicator lights and listening for its relay |
 
-RateCue also needs an account that is an administrator of the Mac to confirm a format. It reads Music's decoder reports from the system log, and macOS lets only an administrator account read that log. macOS does not ask about this, and there is nothing to grant. From a standard account RateCue runs, and every reading stays an amber estimate: see [If something goes wrong](#if-something-goes-wrong).
+To confirm a format RateCue reads Music's decoder reports from the system log, and macOS lets only an administrator account read that log. macOS does not ask about this, and there is nothing to grant. From an administrator account it works as it is. From a standard account every reading stays an amber estimate until you install the log helper, described next.
 
 RateCue uses the network only when you ask it to. **Check for Updates…** asks GitHub for the list of RateCue's releases, when you choose it, or once a day if you turn on **Check for Updates Automatically**. The request shows GitHub your network address, as any visit to a website does, and the version of RateCue you have. It carries nothing about you or what you play. **Developer Mode**, which is off by default, talks to a model server only if you set one up.
+
+## The log helper, for an account that is not an administrator
+
+If you run your Mac from a standard account, RateCue cannot read the system log, and its menu has the line **⚠ Formats Stay Estimates: This Account Is Not an Administrator…**. Choose it. There are two ways on.
+
+**Install the log helper.** Choose **Install Log Helper…**, read what it says, and choose **Install**. macOS asks for an administrator's name and password in its own dialog. RateCue is not given the password. Your account stays a standard one. The next track Music queues can then be confirmed; a track that was already queued stays an estimate until it ends.
+
+**Or use an administrator account.** An administrator turns on **Allow this user to administer this computer** for your account in **System Settings → Users & Groups**, and you log out and in. Nothing is installed.
+
+What the helper adds to the Mac:
+
+| What | Where | Notes |
+|---|---|---|
+| A system service, `org.ratecue.logfeed` | `/Library/LaunchDaemons/org.ratecue.logfeed.plist` | Starts with the Mac and runs as root. It runs Apple's `log stream` with the same filter RateCue uses for Music, and nothing else. Its whole program is in that one file. |
+| The records it keeps | `/Library/Application Support/RateCue/decoder-feed.ndjson` and `decoder-feed.previous.ndjson` | Owned by root. Any account on the Mac can read them and only root can change them. A record is kept for 12 to 24 hours, and neither file grows past about 8 MB. |
+
+Things worth knowing before you install it:
+
+- **It takes no input.** Nothing RateCue or any account does changes what the service runs, and RateCue runs nothing as root once it is installed.
+- **What the records hold.** When Music started, buffered and skipped a track, and in what format. No title, artist or album. Other accounts on the Mac can read them, so they can see when you played music and in what format, for the last day.
+- **It runs whether or not RateCue does.** It is idle while Music is not playing.
+- **You can read it first.** `/Applications/RateCue.app/Contents/MacOS/RateCue log-helper script install` prints exactly what the installation runs as root. If you would sooner not type an administrator's password into a dialog, save that output to a file and run it with `sudo sh` from an administrator account.
+- **RateCue checks the file.** It reads the records only when root owns the file and its folder and nobody else can write them.
+- **An administrator account does not use it.** It reads the system log itself, helper or no helper.
+
+If the service ever stops, RateCue says so: the menu has the line **⚠ The Log Helper Is Not Running…**, and formats stay estimates until it runs. Choose that line and **Install Log Helper Again…**, with an administrator's name and password, to start it. macOS starts it again by itself if it merely fails, so the line means it was stopped or turned off, for instance under **System Settings → General → Login Items & Extensions**.
+
+To see whether it is installed, or to remove it, choose **Music Evidence → Log Helper…**. On the command line that is `RateCue log-helper status`, `install` and `remove`.
 
 ## With or without a log-privacy profile
 
@@ -96,6 +124,8 @@ To find out whether there is a newer version, choose **Check for Updates…** in
 1. In the RateCue menu, turn off **Launch at Login**, then choose **Quit RateCue**.
 2. Move **RateCue** from Applications to the Trash.
 
+If you installed the log helper, remove it before the app goes: choose **Music Evidence → Log Helper…** and **Remove Log Helper…**, with an administrator's name and password. It is a system service and is not removed with the app. With the app already gone, an administrator can run `sudo launchctl bootout system/org.ratecue.logfeed`, then `sudo rm /Library/LaunchDaemons/org.ratecue.logfeed.plist` and `sudo rm -r "/Library/Application Support/RateCue"`.
+
 That removes the app. To also remove its settings, its status file, the stream labels it keeps and its permission grants, run these in Terminal:
 
 ```sh
@@ -117,7 +147,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 
 - **There is no "Open Anyway" button.** Try to open RateCue once more so that macOS records the block, then look again in **Privacy & Security**. Or remove the download flag in Terminal: `xattr -dr com.apple.quarantine /Applications/RateCue.app`
 - **RateCue will not open from an account that is not an administrator.** When macOS asks for credentials, enter an administrator's name and password. If RateCue still does not open, sign in to an administrator account on the same Mac, open RateCue from Applications there and approve it as in step 3, then go back to your own account and open it. The second way is the one that has been seen to work, on Dec 5, 2026 with 0.4.1 on a MacBook Air. From a standard account macOS asked for credentials, they were entered, and RateCue did not open. Once it had been opened from an administrator account, it opened from the standard account too. It is not known whether the credentials were entered correctly, and they were not tried a second time, so entering them correctly may be all that is needed. This has been seen on that one Mac.
-- **Every track stays an amber estimate, and the menu says `⚠ Formats Stay Estimates: This Account Is Not an Administrator`.** RateCue confirms a format from the records Music writes to the system log, and macOS lets only an administrator account read that log. From a standard account RateCue shows Music's own rate and an estimate of the bit depth, and never turns green. To change that, an administrator opens **System Settings → Users & Groups**, clicks the ⓘ beside your account and turns on **Allow this user to administer this computer**. Then log out, log in and open RateCue again. Or run Music and RateCue from an administrator account. Seen on Dec 10, 2026 with 0.7.0 on a MacBook Air running macOS 27.2.1.
+- **Every track stays an amber estimate, and the menu says `⚠ Formats Stay Estimates: This Account Is Not an Administrator…`.** Your account is a standard one, and macOS lets only an administrator account read the system log. Choose that line and install the log helper, or use an administrator account: see [The log helper](#the-log-helper-for-an-account-that-is-not-an-administrator). Seen on Dec 10, 2026 with 0.7.0 on a MacBook Air running macOS 27.2.1.
 - **No format appears.** Check that **Monitor Apple Music** is on and that Music is playing. Then check **System Settings → Privacy & Security → Automation** and make sure Music is enabled under RateCue.
 - **The DAC changes twice, or ends on the wrong rate.** Another app may be switching it as well. If the RateCue menu shows **⚠ LosslessSwitcher Is Running…**, quit LosslessSwitcher, or turn off **MIDI Setup Switcher** and let RateCue only show the format.
 - **The DAC does not change.** Check that your DAC is the one selected under **Select Output Device**, and that Music is playing through it. RateCue does not reroute audio.

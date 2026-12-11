@@ -34,6 +34,8 @@ extension RateCueApp {
 
     func resetDecoderTracking() {
         decoderTracker = DecoderLifecycleTracker()
+        trackStarts = TrackStartHistory()
+        decoderHistoryRead = false
         resetKeptLabels()
         filePlayerTracker = FilePlayerTracker()
         filePlayerLogged = nil
@@ -106,10 +108,29 @@ extension RateCueApp {
         decoderFeedState == .retrying(MusicLogAccess.administratorNeeded)
     }
 
+    /// The feed follows the file the log helper keeps, not the system log itself.
+    var decoderFeedUsesHelper: Bool {
+        if case .helper = decoderFeed?.source { return true }
+        return false
+    }
+
+    /// Starts the feed again where this account can now read Music's records: after the log helper
+    /// is installed or removed.
+    func restartDecoderFeed() {
+        guard let feed = decoderFeed else { return }
+        feed.stop()
+        feed.start()
+    }
+
     var decoderFeedDescription: String {
         switch decoderFeedState {
         case .stopped: "off"
-        case let .running(since): "live since \(since.formatted(date: .omitted, time: .standard))"
+        case let .running(since):
+            logHelperNotRunning
+                ? "following the log helper's file since \(since.formatted(date: .omitted, time: .standard)), "
+                    + "but the helper's service is not running (\(logHelperWatch.daemon?.text ?? "unknown"))"
+                : "live since \(since.formatted(date: .omitted, time: .standard))"
+                    + (decoderFeedUsesHelper ? ", through the log helper" : "")
         case let .retrying(reason): "unavailable (\(reason))"
         }
     }
@@ -128,9 +149,15 @@ extension RateCueApp {
         let observedAt = Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - sample.at))
         let starts = [estimatedStart(of: playback, trackID: trackID)]
             + (playback.position.map { [observedAt.addingTimeInterval(-max(0, $0))] } ?? [])
+        // A track that follows the one before without a command begins with no report: Music reported
+        // its item ahead, on its other player. That item is taken only once Music's own position says
+        // the track is under way, so that a track started by hand has had time to report its own.
+        let underWay = playback.position.map { $0 >= DecoderLifecycleTracker.preparedItemSettleTime } ?? false
+        let prepared = underWay
+            ? DecoderLifecycleTracker.PreparedItemContext(previousStart: trackStarts.previousStart) : nil
         guard let evidence = starts.lazy.compactMap({
             self.decoderTracker.evidence(
-                trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt, now: Date()
+                trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt, now: Date(), prepared: prepared
             )
         }).first else { return nil }
         return (trackID, reportedRate, evidence)
@@ -144,7 +171,7 @@ extension RateCueApp {
               evidence.corroborated, evidence.agrees(withTrackRate: reportedRate) else { return nil }
         return DecoderConfirmation(
             trackID: trackID, rate: evidence.report.rate, depth: evidence.report.depth,
-            followsConfirmedItem: evidence.report.rate != reportedRate
+            followsConfirmedItem: evidence.report.rate != reportedRate, dolbyAtmos: evidence.dolbyAtmos
         )
     }
 
@@ -174,7 +201,11 @@ extension RateCueApp {
     func applyDecoderEvidence() {
         guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
               let context = depthContext(for: previous) else { return }
-        if evidence.attributable { decoderTracker.attribute(evidence.lifecycle, to: trackID) }
+        if evidence.attributable {
+            decoderTracker.attribute(
+                evidence.lifecycle, to: trackID, heardSince: evidence.preparedAhead ? evidence.since : nil
+            )
+        }
         let applied = AppliedDecoderEvidence(context: context, lifecycle: evidence.lifecycle, report: evidence.report)
         guard applied != appliedDecoderEvidence else { return }
         guard evidence.agrees(withTrackRate: reportedRate) else {
@@ -241,9 +272,19 @@ extension RateCueApp {
         logEvidenceAttempts += 1
         let attempt = logEvidenceAttempts
         trace(.probeStarted, epoch: selectedEpoch, attempt: attempt)
+        // Music running two players reported the item now playing during the track before, and the
+        // item that played then during the one before that. The first read for a tracker goes back
+        // far enough to find both, so that the next track can be given the item prepared for it. It
+        // is sent once, whatever comes of it.
+        let reach = decoderHistoryRead ? 30 : DecoderLabelStore.maximumGap
+        decoderHistoryRead = true
         logEvidenceTask = Task { [weak self] in
             let outcome = await Task.detached {
-                Result { try MusicLogEvidenceReader.collectEvents(around: estimatedStart, radius: 30) }
+                Result {
+                    try MusicLogEvidenceReader.collectEvents(
+                        from: estimatedStart.addingTimeInterval(-reach), to: estimatedStart.addingTimeInterval(30)
+                    )
+                }
             }.value
             guard let self else { return }
             self.logEvidenceTask = nil
