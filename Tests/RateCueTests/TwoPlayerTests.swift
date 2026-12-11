@@ -1152,6 +1152,94 @@ struct TwoPlayerTests {
         #expect(found.corroborated)
     }
 
+    @Test func theItemPlayingMayReportAgainAfterMusicPreparedTheNextOne() throws {
+        // As logged from 20:51 to 21:04. Music showed a track at 20:59:05.64 that was 5.19 seconds in:
+        // its start is 20:59:00.45. Music had prepared it as a lossy stream, and reported the item it
+        // prepared next 13.3 seconds in. Nearly five minutes later it changed the stream of the item
+        // playing to lossless, and that item reported again. RateCue started after that has the
+        // records below and no track for any item.
+        let before = "<0x7c3b540000|I/CFD.01>", playing = "<0x7c3bb92a00|I/FHV.01>", next = "<0x7c3b540000|I/QPJ.01>"
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.queued(before, "20:51:15.354", 48_000, 24),
+            Self.reported(before, "20:51:19.287", 48_000, 24, on: "P/DN"),
+            MusicDecoderEvent(kind: .queuedLossy, lifecycle: before, at: Self.t("20:54:35.845")),
+            MusicDecoderEvent(kind: .prebufferedLossy, lifecycle: before, at: Self.t("20:54:37.582"), player: "P/DN"),
+            MusicDecoderEvent(kind: .queuedLossy, lifecycle: playing, at: Self.t("20:54:43.861")),
+            Self.reported(before, "20:54:44.597", 48_000, nil, on: "P/DN"),
+            Self.reported(playing, "20:54:45.889", 44_100, nil, on: "P/DN.2"),
+            Self.queued(next, "20:59:10.823", 44_100, 16),
+            Self.reported(next, "20:59:13.772", 44_100, 16, on: "P/DN")
+        ])
+        let start = Self.t("20:59:00.450")
+        func evidence(_ tracker: DecoderLifecycleTracker) -> DecoderLifecycleTracker.Evidence? {
+            tracker.evidence(trackID: "now", estimatedStart: start, prepared: Self.context(nil))
+        }
+        // Started before the stream changed: the item playing, as the lossy stream Music prepared.
+        let lossy = try #require(evidence(tracker))
+        #expect(lossy.lifecycle == playing)
+        #expect(lossy.report.depth == nil)
+        #expect(lossy.preparedAhead)
+
+        tracker.ingest([
+            Self.queued(playing, "21:03:50.407", 44_100, 24),
+            MusicDecoderEvent(
+                kind: .prebuffered, lifecycle: playing, at: Self.t("21:03:53.563"), rate: 44_100, depth: 24, player: "P/DN.2"
+            ),
+            Self.reported(playing, "21:04:00.567", 44_100, 24, on: "P/DN.2")
+        ])
+        // Started after it: the same item, with the report of the stream it plays now.
+        let lossless = try #require(evidence(tracker))
+        #expect(lossless.lifecycle == playing)
+        #expect(lossless.report.rate == 44_100)
+        #expect(lossless.report.depth == 24)
+        #expect(lossless.report.at == Self.t("21:04:00.567"))
+        #expect(lossless.corroborated)
+        #expect(!lossless.preparedAhead)
+
+        // The same when the track was paused and resumed: both items report again, the one playing
+        // first and the one prepared a moment later.
+        var resumed = tracker
+        resumed.ingest([
+            Self.reported(playing, "21:05:10.000", 44_100, 24, on: "P/DN.2"),
+            Self.reported(next, "21:05:10.040", 44_100, 16, on: "P/DN")
+        ])
+        #expect(evidence(resumed)?.lifecycle == playing)
+        #expect(evidence(resumed)?.report.at == Self.t("21:05:10.000"))
+    }
+
+    @Test func anItemAnsweredWithinSecondsIsNotTheItemMusicPreparedNext() throws {
+        // One item began to report into the track, on the player of the item that had been playing,
+        // and the other player's item reported 40 ms after it: the two reports of a track started by
+        // hand. It shows nothing about a track that changed without a command.
+        func tracker(answerAfter seconds: TimeInterval?) -> DecoderLifecycleTracker {
+            var tracker = DecoderLifecycleTracker()
+            tracker.ingest([
+                Self.reported("<0x1|I/JBF.01>", "18:37:15.305", 48_000, 24, on: "P/DN.2"),
+                Self.reported("<0x2|I/MVV.01>", "18:40:48.063", 44_100, 16, on: "P/DN"),
+                Self.reported("<0x3|I/HIA.01>", "18:45:02.207", 44_100, 16, on: "P/DN.2")
+            ])
+            if let seconds {
+                tracker.ingest(MusicDecoderEvent(
+                    kind: .reported, lifecycle: "<0x2|I/MVV.01>", at: Self.t("18:45:02.207").addingTimeInterval(seconds),
+                    rate: 44_100, depth: 16, player: "P/DN"
+                ))
+            }
+            return tracker
+        }
+        func item(_ tracker: DecoderLifecycleTracker) -> String? {
+            tracker.evidence(
+                trackID: "third", estimatedStart: Self.t("18:44:55.300"), prepared: Self.context(nil)
+            )?.lifecycle
+        }
+        #expect(item(tracker(answerAfter: nil)) == "<0x2|I/MVV.01>")
+        #expect(item(tracker(answerAfter: 0.04)) == nil)
+        #expect(item(tracker(answerAfter: DecoderLifecycleTracker.preparedFollowTime)) == nil)
+        // A report that comes later than an answer does is the item playing reporting again.
+        #expect(item(tracker(answerAfter: DecoderLifecycleTracker.preparedFollowTime + 1)) == "<0x2|I/MVV.01>")
+        #expect(item(tracker(answerAfter: 290)) == "<0x2|I/MVV.01>")
+    }
+
     @Test func theItemPreparedBehindATrackIsNotAStartToLookFor() throws {
         var tracker = try Self.loggedTracker()
         // Before a track has the item playing, either of the two may be a start.

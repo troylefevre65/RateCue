@@ -985,12 +985,15 @@ public struct DecoderLifecycleTracker: Sendable {
         }
     }
 
-    /// True when an item on another player has reported since this one did at `at`.
-    private func isAnswered(_ lifecycle: Lifecycle, after at: Date) -> Bool {
+    /// True when an item on another player has reported since this one did at `at`: within `limit`
+    /// of it, when one is given.
+    private func isAnswered(_ lifecycle: Lifecycle, after at: Date, within limit: TimeInterval? = nil) -> Bool {
         guard let player = lifecycle.player else { return false }
         return lifecycles.contains { other in
             guard other.tag != lifecycle.tag, let otherPlayer = other.player, otherPlayer != player else { return false }
-            return other.reports.contains { $0.at > at }
+            return other.reports.contains { report in
+                report.at > at && (limit.map { report.at.timeIntervalSince(at) <= $0 } ?? true)
+            }
         }
     }
 
@@ -1074,12 +1077,17 @@ public struct DecoderLifecycleTracker: Sendable {
         // track was under way, on the other of the two players, and nothing answered it. Music does
         // that a few seconds into a track that followed the one before without a command. The item it
         // took the place of was the one that played before, and this one is what plays now.
+        //
+        // An answer comes within seconds: it is the item prepared behind a track started by hand, or
+        // the same item reporting again a moment after the one playing. The item playing can report
+        // again minutes later, when the track is resumed or Music changes its stream, and that says
+        // nothing about how the track began.
         let since = lifecycles.filter { $0.player != nil && ($0.firstReport.map { $0.at >= limit } ?? false) }
         guard since.count == 1, let next = since.first, next.trackID == nil, next.player == playing.player,
               let nextBegan = next.firstReport?.at,
               nextBegan > estimatedStart.addingTimeInterval(Self.preparedItemSettleTime),
               nextBegan <= estimatedStart.addingTimeInterval(Self.preparedNextDelay),
-              !isAnswered(next, after: nextBegan) else { return nil }
+              !isAnswered(next, after: nextBegan, within: Self.preparedFollowTime) else { return nil }
         return item
     }
 
