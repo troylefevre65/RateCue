@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.8.1 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.8.2 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 

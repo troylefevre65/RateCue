@@ -2,7 +2,7 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.8.2] - 2026-12-11
 
 ### Changed
 
@@ -11,7 +11,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - In the look that first shows a track, Music can still give the position of the one before. The session log had `this one was 198.61 s in` for a track that had just begun. RateCue took that for the track's position and looked for its start more than three minutes back. It now sets that position aside for that one look.
 - With **MIDI Setup Switcher** on, the switcher can act on such a track at its start. It writes only within 2 seconds of a format beginning. A format given at the first sight of the track is inside that, and the one logged, given 6.2 seconds on, was not. This has not been tried with a DAC connected.
 
-Found on Dec 10, 2026, with 0.8.1 running from 9:13 PM to 11:38 PM on a MacBook Air with macOS 27.2.1. Thirty-two tracks followed one another without a command. Thirty-one showed their format 79 to 134 ms after RateCue first saw them, 109 in the middle case. The one at 9:56:25 PM showed an amber `≈44.1 kHz / —` for 6.2 seconds: the Dolby Atmos track before it had played out with nothing mixed into it, and Music, slow to get the stream, took 5.5 seconds to report the item it prepared next. Music's records and RateCue's readings for the evening were then replayed through the same code, with a look every 0.42 seconds as the app makes them, five times over for what the session log did not keep: how far into that track Music was, and how soon a record reaches RateCue. The rules of 0.8.1 give that track its format only after Music's report in four of the five, 6.0 to 6.4 seconds on, and the other 31 at the first look. With this change all 32 have it at the first look in all five. It has been run in that replay and in the tests, and not yet in the app: such a change of track came once in 32.
+Found on Dec 10, 2026, with 0.8.1 running from 9:13 PM to 11:38 PM on a MacBook Air with macOS 27.2.1. Thirty-two tracks followed one another without a command. Thirty-one showed their format 79 to 134 ms after RateCue first saw them, 109 in the middle case. The one at 9:56:25 PM showed an amber `≈44.1 kHz / —` for 6.2 seconds: the Dolby Atmos track before it had played out with nothing mixed into it, and Music, slow to get the stream, took 5.5 seconds to report the item it prepared next. Music's records and RateCue's readings for the evening were then replayed through the same code, with a look every 0.42 seconds as the app makes them, five times over for what the session log did not keep: how far into that track Music was, and how soon a record reaches RateCue. The rules of 0.8.1 give that track its format only after Music's report in four of the five, 6.0 to 6.4 seconds on, and the other 31 at the first look. With this change all 32 have it at the first look in all five. It has been run in that replay and in the tests. In the app it has not met its case: such a change of track came once in 32. One track since has followed the very end of another, at 10:14:42 AM on Dec 11, and was read at once, but Music showed that one 1.12 seconds in, which the rules of 0.8.1 read at once too.
 
 What it risks: a track started by hand in the last half second or so of another looks, for one look, like a track that followed its end. It is then shown with the format of the track Music had prepared, when Music gives both the same sample rate, until its own item reports, which after a skip has taken up to a second. If that report comes on the other of Music's two players, the wrong format stays until Music has prepared the item behind it too, which has taken up to 6.7 seconds. With **MIDI Setup Switcher** on, the device would be written from that format too, and the switcher refuses the right one as too late when it comes more than 2 seconds after the track's own item reported.
 
@@ -20,6 +20,8 @@ What it risks: a track started by hand in the last half second or so of another 
 Timed on Dec 11, 2026, on the same MacBook Air and before this change: 22 skips made by hand in Music's window, one of them to a track RateCue had no format for. Of the other 21, 14 showed the new format 207 to 360 ms after the skip, ahead of Music's own report of the new item, and 7 took 475 to 677 ms. None showed an amber reading first. RateCue's own trace of its looks at Music, kept for ten of them, has the slow ones: a look begun within 3 ms of the skip, thrown away as Music answered it, and the next one thrown away too, 0.15 to 0.27 seconds each. With the change, a run had five skips made one at a time. Three went to tracks RateCue had a format for and showed it 245, 257 and 259 ms after the skip. Five are few: 14 of the 21 before were as quick. Seven runs of 6 to 50 quick skips or steps back each ended with a confirmed reading.
 
 One of those seven readings was wrong, for a reason that is in 0.8.1 too: see Fixed, below.
+
+For scripts, `decoder-status` now gives `parserVersion` 10: the parser reads one more field of Music's record of an item starting, for the fix below.
 
 ### Fixed
 
@@ -260,6 +262,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.8.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.2
 [0.8.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.1
 [0.8.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.0
 [0.7.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.7.0
