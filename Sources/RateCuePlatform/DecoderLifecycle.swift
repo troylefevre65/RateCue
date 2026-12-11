@@ -873,9 +873,9 @@ public struct DecoderLifecycleTracker: Sendable {
             selected = (own, true)
         }
         var heardSince: Date?
-        // The item a command led to has not reported yet, and Music has already reported another item
-        // of the same queue entry: the one it had prepared for this track. That report is of this
-        // track's stream, and it is not waited for twice. The earlier item is not recorded as the
+        // The item a command led to has not reported yet, and Music holds another item of the same
+        // queue entry on one of its two players: the one it had prepared for this track. That report
+        // is of this track's stream, and it is not waited for twice. The earlier item is not recorded as the
         // track's. It stands in until the new item reports, which is then the track's alone: an item
         // Music prepared can go on holding its player for some seconds, and reports again behind the
         // one playing when the track is resumed.
@@ -947,17 +947,23 @@ public struct DecoderLifecycleTracker: Sendable {
     /// it belongs to has a label that backs it, no track has claimed that item, and the stream Music
     /// last named for the new item is the one the report gives. Nil once `goneTo` has reported.
     ///
+    /// This is a rule for Music running two players, and for the item that still holds one of them:
+    /// the item Music has prepared. With one player Music reports an item only as it plays, and the
+    /// first item it makes after going back is for the track it left, not for the one it went to, so
+    /// nothing there says which track an earlier report of that entry belongs to.
+    ///
     /// An item a track has claimed is not looked at here. The track it belongs to already has it, by
     /// the rule for an item recorded as the track's.
     private func earlierItemOfSameEntry(as goneTo: Lifecycle) -> Lifecycle? {
         guard goneTo.reports.isEmpty, let entry = Self.queueEntry(of: goneTo.tag),
               let chosen = goneTo.bufferings.last ?? goneTo.queueings.last,
-              let made = goneTo.madeAt else { return nil }
+              let made = goneTo.madeAt, playerHolders() != nil else { return nil }
         let earlier = lifecycles.filter { other in
             other.tag != goneTo.tag && Self.queueEntry(of: other.tag)?.code == entry.code
                 && other.trackID == nil
                 && (other.lastReport.map { $0.at < made } ?? false)
                 && other.variantAgreesWithReport == true
+                && holdsItsPlayer(other)
         }.max { $0.lastReport!.at < $1.lastReport!.at }
         guard let earlier, let report = earlier.lastReport, chosen.names(report) else { return nil }
         return earlier

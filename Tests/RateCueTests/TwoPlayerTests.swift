@@ -681,6 +681,7 @@ struct TwoPlayerTests {
         // stands only while the latest record of the new item names its stream.
         var tracker = DecoderLifecycleTracker()
         tracker.ingest([
+            Self.reported("<0x0|I/ZXT.02>", "19:58:04.705", 48_000, nil, on: "P/DN.2", atmos: true),
             Self.queued("<0x1|I/JBI.01>", "19:58:05.085", 44_100, 24),
             Self.reported("<0x1|I/JBI.01>", "19:58:06.285", 44_100, 24, on: "P/DN"),
             MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("19:58:09.508")),
@@ -746,6 +747,7 @@ struct TwoPlayerTests {
         // A lossy selection for the new item where the entry was reported as Dolby Atmos is another stream.
         var lossy = DecoderLifecycleTracker()
         lossy.ingest([
+            Self.reported("<0x0|I/WRV.01>", "17:35:39.887", 44_100, 16, on: "P/DN"),
             MusicDecoderEvent(kind: .queuedLossy, lifecycle: "<0x1|I/FOX.02>", at: Self.t("17:35:39.907"), atmos: true),
             Self.reported("<0x1|I/FOX.02>", "17:35:40.261", 48_000, nil, on: "P/DN.2", atmos: true),
             MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("17:35:47.382")),
@@ -763,6 +765,7 @@ struct TwoPlayerTests {
                 tracker.ingest(MusicDecoderEvent(kind: .queuedLossy, lifecycle: "<0x1|I/VNX.01>", at: Self.t("16:50:56.900")))
             }
             tracker.ingest([
+                Self.reported("<0x0|I/DJS.01>", "16:50:57.086", 44_100, 16, on: "P/DN"),
                 Self.reported("<0x1|I/VNX.01>", "16:50:57.129", 44_100, nil, on: "P/DN.2"),
                 MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("16:51:06.557")),
                 MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("16:51:06.557"), fromPlayer: true),
@@ -778,6 +781,20 @@ struct TwoPlayerTests {
             #expect(reported.lifecycle == "<0x2|I/VNX.02>")
             #expect(reported.report.depth == 16)
         }
+        // Had Music selected the lossy stream again for the new item, the labelled report would stand.
+        var lossyAgain = DecoderLifecycleTracker()
+        lossyAgain.ingest([
+            MusicDecoderEvent(kind: .queuedLossy, lifecycle: "<0x1|I/VNX.01>", at: Self.t("16:50:56.900")),
+            Self.reported("<0x0|I/DJS.01>", "16:50:57.086", 44_100, 16, on: "P/DN"),
+            Self.reported("<0x1|I/VNX.01>", "16:50:57.129", 44_100, nil, on: "P/DN.2"),
+            MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("16:51:06.557")),
+            MusicDecoderEvent(kind: .queuedLossy, lifecycle: "<0x2|I/VNX.02>", at: Self.t("16:51:06.686"))
+        ])
+        let lossyEarly = try #require(lossyAgain.evidence(trackID: "next", estimatedStart: Self.t("16:51:06.600")))
+        #expect(lossyEarly.lifecycle == "<0x1|I/VNX.01>")
+        #expect(lossyEarly.report.depth == nil)
+        #expect(!lossyEarly.dolbyAtmos)
+        #expect(lossyEarly.corroborated)
 
         // The entry and the item's number, as Music writes them.
         #expect(DecoderLifecycleTracker.queueEntry(of: "<0x7c3c97dc00|I/FOX.03>")?.code == "FOX")
@@ -785,6 +802,50 @@ struct TwoPlayerTests {
         #expect(DecoderLifecycleTracker.queueEntry(of: "<0x7c3c97dc00|I/FOX>") == nil)
         #expect(DecoderLifecycleTracker.queueEntry(of: "<0x7c3c97dc00|I/.03>") == nil)
         #expect(DecoderLifecycleTracker.queueEntry(of: "FOX.03") == nil)
+    }
+
+    @Test func anEarlierReportStandsOnlyForTheItemMusicHoldsPrepared() throws {
+        // The rule is for two players and for the item that still holds one of them.
+        func tracker(_ events: [MusicDecoderEvent]) -> DecoderLifecycleTracker {
+            var tracker = DecoderLifecycleTracker()
+            tracker.ingest(events)
+            return tracker
+        }
+        let start = Self.t("19:58:09.550")
+        let skip = MusicDecoderEvent(kind: .skipRequested, lifecycle: "", at: Self.t("19:58:09.508"))
+        let playing = Self.reported("<0x0|I/ZXT.02>", "19:58:04.705", 48_000, 24, on: "P/DN.2")
+        let prepared = [
+            Self.queued("<0x1|I/JBI.01>", "19:58:05.085", 44_100, 24),
+            Self.reported("<0x1|I/JBI.01>", "19:58:06.285", 44_100, 24, on: "P/DN")
+        ]
+        let new = Self.queued("<0x2|I/JBI.02>", "19:58:09.722", 44_100, 24)
+        #expect(tracker([playing] + prepared + [skip, new]).evidence(trackID: "next", estimatedStart: start)?.lifecycle
+            == "<0x1|I/JBI.01>")
+
+        // One player. Music reports an item only as it plays there, and the first item it makes after
+        // going back is for the track it left: an earlier report of that entry is of another track.
+        let onePlayer = [
+            Self.queued("<0x1|I/JBI.01>", "19:58:05.085", 44_100, 24),
+            Self.reported("<0x1|I/JBI.01>", "19:58:06.285", 44_100, 24, on: "P/ZA"),
+            MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: Self.t("19:58:09.508"), fromPlayer: true),
+            new
+        ]
+        #expect(tracker(onePlayer).evidence(trackID: "before", estimatedStart: start) == nil)
+        // Records that name no player say nothing about who holds one.
+        let noPlayer = [
+            Self.reported("<0x0|I/ZXT.02>", "19:58:04.705", 48_000, 24, on: nil),
+            Self.queued("<0x1|I/JBI.01>", "19:58:05.085", 44_100, 24),
+            Self.reported("<0x1|I/JBI.01>", "19:58:06.285", 44_100, 24, on: nil), skip, new
+        ]
+        #expect(tracker(noPlayer).evidence(trackID: "next", estimatedStart: start) == nil)
+
+        // Another item has reported on the earlier item's player since: Music replaced it, and what
+        // it prepared then is not known to be this track.
+        let replaced = [playing] + prepared + [
+            Self.queued("<0x3|I/UQE.01>", "19:58:07.000", 44_100, 16),
+            Self.reported("<0x3|I/UQE.01>", "19:58:07.900", 44_100, 16, on: "P/DN"), skip, new
+        ]
+        #expect(tracker(replaced).evidence(trackID: "next", estimatedStart: start) == nil)
     }
 
     @Test func aTrackStartedOverReportsBothItemsAndKeepsItsOwn() throws {
