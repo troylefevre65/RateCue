@@ -739,8 +739,10 @@ public struct DecoderLifecycleTracker: Sendable {
     /// the track's and the other is the item prepared behind it. A report that the other player's item
     /// follows within `pairedRecordWindow` is the first of such a pair, and qualifies its lifecycle at
     /// the estimated start whether or not it is the lifecycle's first: a track started over reports
-    /// that way. And a track that begins with no report at all is given the item prepared ahead of it,
-    /// when `prepared` allows: see `preparedItem`.
+    /// that way. An item that first reports more than `preparedItemSettleTime` into the track, with
+    /// no report from the other player after it, is the item prepared next and is set aside. And a
+    /// track for which nothing is left is given the item prepared ahead of it, when `prepared` allows:
+    /// see `preparedItem`.
     public func evidence(
         trackID: String, estimatedStart: Date, resumedAt: Date? = nil,
         tolerance: TimeInterval = startTolerance, now: Date? = nil, prepared: PreparedItemContext? = nil
@@ -759,22 +761,33 @@ public struct DecoderLifecycleTracker: Sendable {
             }
             return nearest.distance <= tolerance ? nearest : nil
         }
+        // A skip or a step back ends what was playing when Music logged it: Music then makes a new item,
+        // or reports the same one again as it starts it over. Music's scripting interface can show the
+        // track gone to before that item reports, and the item of the step before, which reported a
+        // moment earlier, is not that track's.
         let qualified = lifecycles.compactMap { lifecycle in qualifying(lifecycle).map { (lifecycle, $0) } }
+            .filter { candidate in lastCommandAt.map { candidate.1.at > $0 } ?? true }
         let own = lifecycles.filter { $0.trackID == trackID && $0.lastReport != nil }
             .max { $0.lastReport!.at < $1.lastReport!.at }
         // With two players, an item another has since reported over on its own player is gone: Music
         // replaced it, as it replaces both items at each of several skips made one after another. Only
         // the item that holds a player can be the one playing or the one prepared behind it.
-        let holding = playerHolders() == nil
-            ? qualified : qualified.filter { $0.0.player == nil || holdsItsPlayer($0.0) }
+        let twoPlayers = playerHolders() != nil
+        let holding = twoPlayers ? qualified.filter { $0.0.player == nil || holdsItsPlayer($0.0) } : qualified
         // The track's own item still holds its player: what reports on the other one is prepared behind it.
         let ownPlayer = own.flatMap { own in holdsItsPlayer(own) ? own.player : nil }
+        // The item playing is answered: within seconds of its report the other player's item reports
+        // too, a newly prepared one or the same one again. An item that reported once the track was
+        // under way and has had no answer is the one Music prepared next, a few seconds into a track
+        // that followed the one before without a command.
+        let underWay = estimatedStart.addingTimeInterval(Self.preparedItemSettleTime)
         let fresh = holding.filter { candidate in
             guard let player = candidate.0.player else { return true }
             if let ownPlayer, ownPlayer != player { return false }
-            return !holding.contains { other in
+            if holding.contains(where: { other in
                 other.0.player.map { $0 != player } ?? false && other.1.at < candidate.1.at
-            }
+            }) { return false }
+            return !twoPlayers || candidate.1.at <= underWay || isAnswered(candidate.0, after: candidate.1.at)
         }.map { ($0.0, $0.1.distance) }.sorted { $0.1 < $1.1 }
         var selected: (lifecycle: Lifecycle, attributable: Bool)?
         var selectedDistance = TimeInterval.infinity
@@ -795,11 +808,15 @@ public struct DecoderLifecycleTracker: Sendable {
                 selectedDistance = fresh.first { $0.0.tag == latest.tag }?.1 ?? nearest.1
             }
         }
-        if let own, abs(own.lastReport!.at.timeIntervalSince(estimatedStart)) <= selectedDistance {
+        // An item recorded as the track's that Music has since replaced on its player gives way to the
+        // item that reported at the start, however the two lie to the estimate of it.
+        let ownReplaced = twoPlayers && (own.map { $0.player != nil && !holdsItsPlayer($0) } ?? false)
+        if let own, !(ownReplaced && selected != nil),
+           abs(own.lastReport!.at.timeIntervalSince(estimatedStart)) <= selectedDistance {
             selected = (own, true)
         }
         var heardSince: Date?
-        if selected == nil, qualified.isEmpty, let prepared,
+        if selected == nil, fresh.isEmpty, let prepared,
            let item = preparedItem(
                for: trackID, estimatedStart: estimatedStart, tolerance: tolerance, previousStart: prepared.previousStart
            ) {
@@ -834,6 +851,15 @@ public struct DecoderLifecycleTracker: Sendable {
                 let after = $0.at.timeIntervalSince(at)
                 return after > 0 && after <= Self.pairedRecordWindow
             }
+        }
+    }
+
+    /// True when an item on another player has reported since this one did at `at`.
+    private func isAnswered(_ lifecycle: Lifecycle, after at: Date) -> Bool {
+        guard let player = lifecycle.player else { return false }
+        return lifecycles.contains { other in
+            guard other.tag != lifecycle.tag, let otherPlayer = other.player, otherPlayer != player else { return false }
+            return other.reports.contains { $0.at > at }
         }
     }
 
