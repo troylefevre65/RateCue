@@ -127,7 +127,7 @@ Asking Music what is playing takes about a tenth of a second, in a detached task
 
 An item that has started and has no track yet still brings the 40 ms passes of the table above, so a look that came back a moment too early is followed at once.
 
-**What it was costing.** On Dec 10, 2026, with 0.8.0 on a MacBook Air, five tracks reached by a skip showed their bit depth 116, 381, 385, 498 and 820 ms after RateCue first saw them, and the session log gave 0.49 to 0.76 seconds between one look that was kept and the next. For a skip at 6:49:09 PM Music logged the start of buffering at 9.615 and the report at 9.641. No skip has been timed since both this change and the one for [an item a skip led to](#two-players-the-next-item-reports-early) went in.
+**What it was costing.** On Dec 10, 2026, with 0.8.0 on a MacBook Air, five tracks reached by a skip showed their bit depth 116, 381, 385, 498 and 820 ms after RateCue first saw them, and the session log gave 0.49 to 0.76 seconds between one look that was kept and the next. For a skip at 6:49:09 PM Music logged the start of buffering at 9.615 and the report at 9.641. With this change and the one for [an item a skip led to](#two-players-the-next-item-reports-early), two skips at 7:04 PM showed it 115 and 117 ms after: the first look that showed the new track already had its report, so no amber reading came first. Two is few, and more skips should be timed.
 
 **How a change of track was seen.** Each one puts a line in the session log (`TrackChangeTiming`): what was left of the track before by Music's position, how far into the new track Music was when it first showed it, and how long RateCue had gone without looking.
 
