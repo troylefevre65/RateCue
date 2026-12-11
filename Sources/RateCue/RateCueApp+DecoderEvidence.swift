@@ -93,7 +93,12 @@ extension RateCueApp {
             )
             if let backAt { considerBackSwitch(queued: event, requestedAt: backAt, origin: stepBackOrigin) }
             switch event.kind {
-            case .queued, .queuedLossy, .skipRequested, .backRequested: break
+            case .queued, .queuedLossy:
+                // The stream Music selects for the item a skip or a step back led to. When Music has
+                // already reported that queue entry, the format can be shown now and not when the new
+                // item reports, up to a second on.
+                if decoderTracker.isItemGoneTo(event.lifecycle) { follow = true }
+            case .skipRequested, .backRequested: break
             // The file player's records, which `filePlayerTracker` took above.
             case .fileReported, .filePipelineCreated, .audioQueueBuilt: break
             // Video items order rendering every few seconds; the tracker sets those records aside.

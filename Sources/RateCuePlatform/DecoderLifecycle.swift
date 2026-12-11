@@ -338,6 +338,14 @@ public struct DecoderLifecycleTracker: Sendable {
             format.map { !$0.sameFormat(as: report) } ?? (report.depth != nil)
         }
 
+        /// Whether `report` is of the stream this selection names: the same rate and depth for a
+        /// lossless variant, and for a stream that is not lossless, a report with no depth that
+        /// agrees on whether it is Dolby Atmos.
+        func names(_ report: Stamp) -> Bool {
+            if let format { return format.rate == report.rate && format.depth == report.depth }
+            return report.depth == nil && report.atmos == atmos
+        }
+
         /// What a report is held against, as the evidence gives it.
         var selection: Evidence.Selection {
             format.map { .variant(rate: $0.rate, depth: $0.depth) } ?? (atmos ? .dolbyAtmos : .lossy)
@@ -827,13 +835,8 @@ public struct DecoderLifecycleTracker: Sendable {
         // command, and can take most of a second to start the item and report it: the first item it
         // makes after the command that began this track is the track's, however late it reports.
         let underWay = estimatedStart.addingTimeInterval(Self.preparedItemSettleTime)
-        func isTheItemGoneTo(_ lifecycle: Lifecycle) -> Bool {
-            guard let command = lastItemChangeAt, abs(command.timeIntervalSince(estimatedStart)) <= tolerance,
-                  let made = lifecycle.madeAt, made > command else { return false }
-            return !lifecycles.contains { other in
-                other.tag != lifecycle.tag && (other.madeAt.map { $0 > command && $0 < made } ?? false)
-            }
-        }
+        let goneTo = itemGoneTo(at: estimatedStart, tolerance: tolerance)
+        func isTheItemGoneTo(_ lifecycle: Lifecycle) -> Bool { goneTo?.tag == lifecycle.tag }
         let fresh = holding.filter { candidate in
             guard let player = candidate.0.player else { return true }
             if let ownPlayer, ownPlayer != player { return false }
@@ -870,6 +873,14 @@ public struct DecoderLifecycleTracker: Sendable {
             selected = (own, true)
         }
         var heardSince: Date?
+        // The item a command led to has not reported yet, and Music has already reported another item
+        // of the same queue entry: the one it had prepared for this track, most often. That report is
+        // of this track's stream, and it is not waited for twice.
+        if selected == nil, let goneTo,
+           let earlier = earlierItemOfSameEntry(as: goneTo, trackID: trackID) {
+            selected = (earlier, true)
+            heardSince = estimatedStart
+        }
         if selected == nil, fresh.isEmpty, let prepared,
            let item = preparedItem(
                for: trackID, estimatedStart: estimatedStart, tolerance: tolerance, previousStart: prepared.previousStart
@@ -893,6 +904,58 @@ public struct DecoderLifecycleTracker: Sendable {
             rateAgreed: selected.lifecycle.rateAgreed && selected.lifecycle.trackID == trackID,
             preparedAhead: heardSince.map { report.at < $0 } ?? false
         )
+    }
+
+    /// Music's name for the queue entry an item belongs to, and the item's number within it. The tag
+    /// `<0x7c3c97dc00|I/FOX.03>` is the third item Music made for the entry `FOX`. Music makes a new
+    /// item for an entry when a skip or a step back leads to it, and the entry is one track for as
+    /// long as it lasts. Nil for a tag that is not written that way.
+    static func queueEntry(of tag: String) -> (code: String, item: Int)? {
+        guard tag.hasSuffix(">"), let start = tag.range(of: "|I/") else { return nil }
+        let name = tag[start.upperBound...].dropLast()
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex,
+              let item = Int(name[name.index(after: dot)...]) else { return nil }
+        return (String(name[..<dot]), item)
+    }
+
+    /// The item a skip or a step back led to: the first one Music made after the command that began
+    /// the track at `estimatedStart`. Nil when no such command is within `tolerance` of that start.
+    private func itemGoneTo(at estimatedStart: Date, tolerance: TimeInterval) -> Lifecycle? {
+        guard let command = lastItemChangeAt, abs(command.timeIntervalSince(estimatedStart)) <= tolerance else {
+            return nil
+        }
+        return lifecycles.filter { $0.madeAt.map { $0 > command } ?? false }.min { $0.madeAt! < $1.madeAt! }
+    }
+
+    /// True when the item is the first Music made after its latest skip or step back to another
+    /// item, within `startTolerance` of that command.
+    public func isItemGoneTo(_ lifecycle: String) -> Bool {
+        guard let command = lastItemChangeAt,
+              let item = lifecycles.filter({ $0.madeAt.map { $0 > command } ?? false }).min(by: { $0.madeAt! < $1.madeAt! }),
+              let made = item.madeAt else { return false }
+        return item.tag == lifecycle && made.timeIntervalSince(command) <= Self.startTolerance
+    }
+
+    /// Another item of the queue entry `goneTo` belongs to, whose report can stand for `goneTo` until
+    /// that one reports.
+    ///
+    /// Music running two players reports the next track's item when it prepares it. A skip to that
+    /// track makes a new item for the same entry, and Music shows the track at once and reports the new
+    /// item up to a second later. The earlier report is of the same track: it is given when the item
+    /// it belongs to has a label that backs it, no other track has claimed that item, and the stream
+    /// Music selected for the new item is the one the report gives. Nil once `goneTo` has reported.
+    private func earlierItemOfSameEntry(as goneTo: Lifecycle, trackID: String) -> Lifecycle? {
+        guard goneTo.reports.isEmpty, let entry = Self.queueEntry(of: goneTo.tag),
+              let chosen = goneTo.bufferings.last ?? goneTo.queueings.last,
+              let made = goneTo.madeAt else { return nil }
+        let earlier = lifecycles.filter { other in
+            other.tag != goneTo.tag && Self.queueEntry(of: other.tag)?.code == entry.code
+                && (other.trackID == nil || other.trackID == trackID)
+                && (other.lastReport.map { $0.at < made } ?? false)
+                && other.variantAgreesWithReport == true
+        }.max { $0.lastReport!.at < $1.lastReport!.at }
+        guard let earlier, let report = earlier.lastReport, chosen.names(report) else { return nil }
+        return earlier
     }
 
     /// True when the item on another player reported within a moment after this one did at `at`: the
