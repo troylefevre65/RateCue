@@ -586,9 +586,12 @@ public struct DecoderLifecycleTracker: Sendable {
     /// How long after the item of a track started by hand Music has been seen to report the item it
     /// prepares behind it: 0.2 to 6.7 seconds. Two items that began no further apart began together.
     public static let preparedFollowTime: TimeInterval = 8
-    /// How far into a track that followed the one before without a command Music has been seen to
-    /// report the item it prepares next: 2 to 7 seconds. One that comes later than this proves nothing.
-    public static let preparedNextDelay: TimeInterval = 12
+    /// How far into a track that followed the one before without a command Music may report the item
+    /// it prepares next and still show by it that the track changed. It reports that item 2 to 9
+    /// seconds after it shows the track, and it shows a track that is mixed into the one before only
+    /// once that one has ended, with the new one already 1 to 13 seconds in by its own position. The
+    /// two together came to 20.4 seconds for one track, and about twice that is allowed for.
+    public static let preparedNextDelay: TimeInterval = 45
 
     public private(set) var lifecycles: [Lifecycle] = []
     /// Counts every change made to the tracker. What was worked out from it stands until this moves.
