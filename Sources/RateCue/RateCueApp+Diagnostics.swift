@@ -147,8 +147,12 @@ extension RateCueApp {
             musicVolume: musicVolume,
             switchesDevice: rateCueSwitches,
             labelFromEarlierRun: display.certainty == .decoderConfirmed && confirmationRestsOnKeptLabel,
-            keptStreamLabels: keptLabelsReport
+            keptStreamLabels: keptLabelsReport,
+            logHelper: decoderFeedUsesHelper ? logHelperWatch.daemon.map { $0.isRunning ? "running" : "notRunning" } : nil,
+            displayDolbyAtmos: display.dolbyAtmos,
+            upcomingDolbyAtmos: decoderTracker.upcomingDolbyAtmos(now: Date())?.stage.rawValue
         )
+        let dolbyAtmosSignature = "\(snapshot.displayDolbyAtmos ?? false)|\(snapshot.upcomingDolbyAtmos ?? "")|"
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
             + "\(alertsOnOutputDevice.map(String.init) ?? "")|\(musicVolume ?? -1)|"
@@ -162,7 +166,8 @@ extension RateCueApp {
             + "\(snapshot.midiSetupStatus ?? "")|\(snapshot.trackKind ?? "")|\(snapshot.availableUpdateVersion ?? "")|"
             + "\(snapshot.filePlayerCodec ?? "")|"
             + "\(rateCueSwitches)|\(snapshot.labelFromEarlierRun ?? false)|"
-            + "\(snapshot.keptStreamLabels.map { "\($0.items):\($0.use)" } ?? "")|"
+            + "\(snapshot.keptStreamLabels.map { "\($0.items):\($0.use)" } ?? "")|\(snapshot.logHelper ?? "")|"
+            + dolbyAtmosSignature
             + "\(snapshot.predictedSwitch.map { "\($0.decidedAt.timeIntervalSince1970):\($0.timingText)" } ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }
@@ -257,7 +262,8 @@ extension RateCueApp {
             Last predicted switch: \(predictedSwitchRecord?.timing.timingText ?? "none")
             Preferred device format: \(deviceFormatText(previousDevice))
             Decoder feed: \(decoderFeedDescription)
-            Up next: \(decoderTracker.upcoming(now: Date()).map(upcomingText) ?? "unknown")
+            Log helper: \(MusicLogHelper.briefStatus())\(logHelperWatch.daemon.map { "; service \($0.text)" } ?? "")
+            Up next: \(upNextText() ?? "unknown")
             Decoder evidence: \(logEvidenceStatus)
             Kept stream labels: \(keptLabelsDescription)
             Track kind: \(currentTrackKind?.statusText ?? "not read; it is read when a track has no decoder report")

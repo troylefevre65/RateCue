@@ -229,6 +229,15 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let labelFromEarlierRun: Bool?
     /// The kept stream labels this run still rests on. Absent when there is none.
     public let keptStreamLabels: KeptStreamLabels?
+    /// `running` or `notRunning`: the log helper's service, while RateCue reads Music's records through
+    /// the helper. Absent while it reads the system log itself, as an administrator account does.
+    public let logHelper: String?
+    /// True when the lossy rendition on display is a Dolby Atmos stream, by Music's decoder records:
+    /// the display reads `Dolby Atmos` where it would read `lossy`. `displayLossy` is true with it.
+    public let displayDolbyAtmos: Bool?
+    /// `prebuffered` or `queued` when what Music is expected to render next is a Dolby Atmos stream.
+    /// `upcoming` is then absent: such a stream's label gives no rate, and it has no bit depth.
+    public let upcomingDolbyAtmos: String?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -246,7 +255,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil, resourceUse: ResourceReport? = nil,
         trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil,
         filePlayerCodec: String? = nil, musicVolume: Int? = nil, switchesDevice: Bool? = nil,
-        labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil
+        labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil, logHelper: String? = nil,
+        displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -294,6 +304,9 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.switchesDevice = switchesDevice
         self.labelFromEarlierRun = labelFromEarlierRun
         self.keptStreamLabels = keptStreamLabels
+        self.logHelper = logHelper
+        self.displayDolbyAtmos = displayDolbyAtmos
+        self.upcomingDolbyAtmos = upcomingDolbyAtmos
     }
 }
 

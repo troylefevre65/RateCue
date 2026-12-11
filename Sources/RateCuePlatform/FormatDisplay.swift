@@ -12,12 +12,17 @@ public struct DecoderConfirmation: Equatable, Sendable {
     /// True for a change of format inside an item that was already confirmed for the track. Music's track
     /// rate agreed then; it does not always follow the change, so it is not asked again.
     public let followsConfirmedItem: Bool
+    /// True when the stream's label and the report both say Dolby Atmos. Such a rendition has no depth.
+    public let dolbyAtmos: Bool
 
-    public init(trackID: String, rate: Int, depth: Int?, followsConfirmedItem: Bool = false) {
+    public init(
+        trackID: String, rate: Int, depth: Int?, followsConfirmedItem: Bool = false, dolbyAtmos: Bool = false
+    ) {
         self.trackID = trackID
         self.rate = rate
         self.depth = depth
         self.followsConfirmedItem = followsConfirmedItem
+        self.dolbyAtmos = dolbyAtmos && depth == nil
     }
 }
 
@@ -29,11 +34,15 @@ public struct UnconfirmedDecoderReport: Equatable, Sendable {
     public let rate: Int
     /// Nil when Music reported a rendition that is not lossless.
     public let depth: Int?
+    /// True when the report's codec is the one Music reports for a Dolby Atmos stream. The stream's
+    /// label did not say so, or the report would be confirmed.
+    public let dolbyAtmos: Bool
 
-    public init(trackID: String, rate: Int, depth: Int?) {
+    public init(trackID: String, rate: Int, depth: Int?, dolbyAtmos: Bool = false) {
         self.trackID = trackID
         self.rate = rate
         self.depth = depth
+        self.dolbyAtmos = dolbyAtmos && depth == nil
     }
 
     /// The report to show as an estimate, if there is one. A 16- or 24-bit report is left to the bit-depth
@@ -42,7 +51,10 @@ public struct UnconfirmedDecoderReport: Equatable, Sendable {
     public init?(trackID: String, trackRate: Int, evidence: DecoderLifecycleTracker.Evidence) {
         guard !evidence.corroborated, evidence.report.rate == trackRate else { return nil }
         if let depth = evidence.report.depth, DepthCandidate(rawValue: depth) != nil { return nil }
-        self.init(trackID: trackID, rate: evidence.report.rate, depth: evidence.report.depth)
+        self.init(
+            trackID: trackID, rate: evidence.report.rate, depth: evidence.report.depth,
+            dolbyAtmos: evidence.dolbyAtmos
+        )
     }
 }
 
@@ -53,18 +65,63 @@ extension DecoderLifecycleTracker.Evidence {
         case let .variant(rate, depth):
             "the stream's label says \(FormatText.rate(rate))" + (depth.map { " / \(FormatText.depth($0))" } ?? "")
         case .lossy: "the stream's label is not lossless"
+        case .dolbyAtmos: "the stream's label says Dolby Atmos"
         case .unseen: "the stream's label was not seen"
         }
     }
 
+    /// Why a rendition that one of Music's records calls Dolby Atmos is shown as `lossy` with no name:
+    /// the other record does not say so. Nil when the two agree, and for a lossless report.
+    public var dolbyAtmosDisagreement: String? {
+        guard corroborated, report.depth == nil, !dolbyAtmos else { return nil }
+        if report.atmos { return "the codec is Dolby Atmos's and the stream's label does not say Dolby Atmos" }
+        return selection == .dolbyAtmos
+            ? "the stream's label says Dolby Atmos and the report's codec is not the one RateCue knows for it"
+            : nil
+    }
+
     /// The diagnostics line for this report. `time` is when Music logged it.
     public func statusText(time: String) -> String {
-        let format = report.depth.map { "decoder \(report.rate) Hz / \($0)-bit at \(time)" }
-            ?? "decoder \(report.rate) Hz, not lossless, at \(time)"
+        let kind = dolbyAtmos ? "Dolby Atmos" : "not lossless"
+        // Music reported a prepared item while the track before was playing: the time is not this track's start.
+        let format = (report.depth.map { "decoder \(report.rate) Hz / \($0)-bit at \(time)" }
+            ?? "decoder \(report.rate) Hz, \(kind), at \(time)")
+            + (preparedAhead ? ", when Music prepared the item ahead of this track" : "")
         guard corroborated else { return "\(format); shown as an estimate: \(selectionText)" }
+        if let dolbyAtmosDisagreement { return "\(format); shown as lossy: \(dolbyAtmosDisagreement)" }
         // The report is this run's own. Where the label it agrees with came from is said when it was kept.
         return labelFromEarlierRun ? "\(format); the stream's label was kept from an earlier run of RateCue" : format
     }
+}
+
+extension DecoderLifecycleTracker.UpcomingDolbyAtmos {
+    /// The words after "Up Next:". What Music queued is its first choice for the item, not necessarily
+    /// the stream it will play.
+    public var text: String {
+        switch (stage, changesCurrentItem) {
+        case (.prebuffered, true): "\(FormatText.dolbyAtmos) (this track, buffering)"
+        case (.prebuffered, false): "\(FormatText.dolbyAtmos) (buffered)"
+        case (.queued, _): "≈\(FormatText.dolbyAtmos) (queued)"
+        }
+    }
+}
+
+/// What RateCue says about a track Music plays as a Dolby Atmos stream.
+public enum DolbyAtmosNote {
+    /// The line in the menu while such a track is on display.
+    public static let menuTitle = "Music Is Playing the Dolby Atmos Mix, Not Lossless…"
+    /// What the menu line shows when the pointer rests on it.
+    public static let toolTip = "Dolby Atmos is a separate, lossy stream of the track. Music plays it in "
+        + "place of the lossless stereo stream when its Dolby Atmos setting allows."
+    public static let title = "Music is playing the Dolby Atmos mix"
+    /// What the menu line explains.
+    public static let detail = """
+        This track has a Dolby Atmos mix, and Music is playing that mix in place of the track's lossless stereo stream. Dolby Atmos is a lossy stream, Dolby Digital Plus, so it has a sample rate and no source bit depth. That is why RateCue shows Dolby Atmos where a bit depth would be.
+
+        Music decides between the two with its Dolby Atmos setting, in Music > Settings > Playback. Left on Automatic, Music plays the Dolby Atmos mix on an output it takes to support one, such as a MacBook's built-in speakers or AirPods. Set to Off, Music plays the stereo stream, which is lossless when Lossless Audio is on in the same settings.
+
+        With MIDI Setup Switcher on, RateCue sets the device's sample rate for a Dolby Atmos track and leaves its bit depth alone. RateCue does not change Music's settings.
+        """
 }
 
 public struct FormatDisplay {
@@ -109,6 +166,9 @@ public struct FormatDisplay {
     /// Music reported a lossy rendition, or describes the track's file as one: there is a rate and no
     /// source bit depth.
     public let lossy: Bool
+    /// The lossy rendition is a Dolby Atmos stream, by Music's decoder records. It is named in place of
+    /// the word `lossy`.
+    public let dolbyAtmos: Bool
     /// A track is playing. Only then is there a format to show, known or not.
     public let playing: Bool
 
@@ -119,6 +179,7 @@ public struct FormatDisplay {
         filePlayer: FilePlayerCue? = nil
     ) {
         var lossy = false
+        var dolbyAtmos = false
         playing = playback?.state == .playing
         if !playing {
             format = Format()
@@ -131,6 +192,7 @@ public struct FormatDisplay {
             format = Format(rate: decoder.rate, depth: decoder.depth)
             certainty = .decoderConfirmed
             lossy = decoder.depth == nil
+            dolbyAtmos = decoder.dolbyAtmos
         } else if let decoderReport, decoderReport.rate > 0, decoderReport.trackID == playback?.trackID,
                   decoderReport.rate == playback?.reportedRate {
             // Not confirmed, and still what Music's decoder says it is rendering: better information than
@@ -138,6 +200,7 @@ public struct FormatDisplay {
             format = Format(rate: decoderReport.rate, depth: decoderReport.depth)
             certainty = .decoderReported
             lossy = decoderReport.depth == nil
+            dolbyAtmos = decoderReport.dolbyAtmos
         } else if let epoch, let format = panel?.matchingFormat(playback: playback, epoch: epoch) {
             self.format = format
             certainty = .panelSnapshot
@@ -168,11 +231,12 @@ public struct FormatDisplay {
             certainty = .unknown
         }
         self.lossy = lossy
+        self.dolbyAtmos = dolbyAtmos
     }
 
     /// The format text without color, with `≈` in front of an estimate.
     public func text(showRate: Bool = true, showDepth: Bool = true) -> String {
-        let label = format.label(showRate: showRate, showDepth: showDepth, lossy: lossy)
+        let label = format.label(showRate: showRate, showDepth: showDepth, lossy: lossy, dolbyAtmos: dolbyAtmos)
         return (certainty.isEstimate && showsKnownField(showRate: showRate, showDepth: showDepth) ? "≈" : "") + label
     }
 

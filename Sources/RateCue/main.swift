@@ -122,6 +122,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var logEvidenceBackfilledEpoch: Epoch?
     var logEvidenceFailures = 0
     var logEvidenceAttempts = 0
+    /// True once this tracker's first read of Music's log has been sent. That read reaches further
+    /// back than the others: see `scheduleLogEvidenceRead`.
+    var decoderHistoryRead = false
     var logEvidenceStatus = "Not attempted"
     /// Music's description of the file of a track that has no decoder report, read once for the track.
     var trackKindCue: TrackKindCue?
@@ -136,6 +139,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The epoch in which the log was read once for a file player report the stream did not deliver.
     var filePlayerReadEpoch: Epoch?
     var logPlaybackAnchor = MusicPlaybackLogAnchor()
+    var trackStarts = TrackStartHistory()
     var rateDetectionMilliseconds: Int?
     var depthDetectionMilliseconds: Int?
     private var observationHold = TransientPlaybackObservationHold()
@@ -186,6 +190,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var decoderFeed: MusicDecoderFeed?
     var decoderFeedState: MusicDecoderFeed.State = .stopped
     var decoderFeedNote: String?
+    var logHelperTask: Task<Void, Never>?
+    var logHelperWatch = MusicLogHelper.Watch()
+    var logHelperAskedAt: TimeInterval?
+    var logHelperWatchTask: Task<Void, Never>?
     var appliedDecoderEvidence: AppliedDecoderEvidence?
     private var lastPlayingTrackID: String?
     var resumedAt: Date?
@@ -279,6 +287,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.updatePresentationMode()
                 self.refreshOtherSwitchers()
                 self.refreshMusicVolume()
+                self.refreshLogHelperWatch()
                 self.sampleResources()
                 let pendingLogEvidence = self.automation
                     && self.previous?.playback?.state == .playing
@@ -469,6 +478,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 sample.playback, at: Date(),
                 restarted: repeatOrSeek || previousMusicPID != pid
             )
+            if sample.playback?.state == .playing, let trackID = sample.playback?.trackID,
+               let startedAt = logPlaybackAnchor.startedAt(for: trackID) {
+                trackStarts.note(trackID: trackID, startedAt: startedAt)
+            }
         }
         if previous?.playback?.reportedRate != sample.playback?.reportedRate {
             automaticPanelTask?.cancel()

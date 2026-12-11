@@ -152,6 +152,8 @@ public enum FormatOutput {
               s.displayRateHz.map(rates.contains) ?? true, s.displayBitDepth.map(depths.contains) ?? true,
               s.deviceRateHz.map(rates.contains) ?? true, s.deviceBitDepth.map(depths.contains) ?? true,
               s.decoderFeed.map(feeds.contains) ?? true,
+              s.logHelper.map(["running", "notRunning"].contains) ?? true,
+              s.upcomingDolbyAtmos.map(stages.contains) ?? true,
               s.upcoming.map({
                   stages.contains($0.stage) && rates.contains($0.rateHz) && depths.contains($0.bitDepth)
               }) ?? true,
@@ -169,6 +171,12 @@ public enum FormatOutput {
         guard !lossy || (s.displayRateHz != nil && s.displayBitDepth == nil),
               certainty != .unknown || (s.displayRateHz == nil && s.displayBitDepth == nil && !lossy)
         else { throw SnapshotError.invalid }
+        // Dolby Atmos names a lossy rendition that Music's decoder reported. What plays next is one
+        // thing: a lossless variant or a Dolby Atmos stream.
+        let dolbyAtmos = s.displayDolbyAtmos ?? false
+        guard !dolbyAtmos || (lossy && (certainty == .decoderConfirmed || certainty == .decoderReported)),
+              s.upcomingDolbyAtmos == nil || s.upcoming == nil
+        else { throw SnapshotError.invalid }
         // Only a format Music's decoder confirmed can rest on a kept label, and only while one is held.
         guard s.labelFromEarlierRun != true || (certainty == .decoderConfirmed && s.keptStreamLabels != nil)
         else { throw SnapshotError.invalid }
@@ -183,8 +191,10 @@ public enum FormatOutput {
             "sourceRateHz": s.displayRateHz as Any? ?? null,
             "sourceBitDepth": s.displayBitDepth as Any? ?? null,
             "lossy": lossy,
+            "dolbyAtmos": dolbyAtmos,
             "certainty": level, "confirmed": certainty.isConfirmed, "estimate": certainty.isEstimate,
             "upcoming": upcoming,
+            "upcomingDolbyAtmos": s.upcomingDolbyAtmos as Any? ?? null,
             "deviceRateHz": s.deviceRateHz as Any? ?? null,
             "deviceBitDepth": s.deviceBitDepth as Any? ?? null,
             "decoderFeed": s.decoderFeed as Any? ?? null,
@@ -197,6 +207,7 @@ public enum FormatOutput {
             "keptStreamLabels": s.keptStreamLabels.map {
                 ["items": $0.items, "use": $0.use] as [String: Any]
             } ?? null,
+            "logHelper": s.logHelper as Any? ?? null,
             // Music's own text for the file is free-form, so only what it was taken to mean is returned.
             "fileKindSaysLossy": s.trackKind.flatMap(TrackKind.isLossy) as Any? ?? null,
             "processorPercent": s.resourceUse?.processorPercent as Any? ?? null,
@@ -226,7 +237,8 @@ public enum FormatOutput {
         let properties: [String: Any] = [
             "snapshotAt": ["type": "string", "format": "date-time"],
             "playbackState": ["enum": states + [null] as [Any]],
-            "sourceRateHz": rate, "sourceBitDepth": depth, "lossy": boolean,
+            "sourceRateHz": rate, "sourceBitDepth": depth, "lossy": boolean, "dolbyAtmos": boolean,
+            "upcomingDolbyAtmos": ["enum": stages + [null] as [Any]],
             "certainty": ["enum": FormatDisplay.Certainty.allCases.map(\.level)],
             "confirmed": boolean, "estimate": boolean, "upcoming": upcoming,
             "deviceRateHz": rate, "deviceBitDepth": depth,
@@ -240,6 +252,7 @@ public enum FormatOutput {
             "switchesDevice": ["type": ["boolean", "null"]],
             "labelFromEarlierRun": ["type": ["boolean", "null"]],
             "keptStreamLabels": keptStreamLabels,
+            "logHelper": ["enum": ["running", "notRunning", NSNull()] as [Any]],
             "fileKindSaysLossy": ["type": ["boolean", "null"]],
             "processorPercent": ["type": ["number", "null"], "minimum": 0],
             "memoryBytes": ["type": ["integer", "null"], "minimum": 0]

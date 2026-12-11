@@ -45,11 +45,13 @@ struct DecoderLifecycleTests {
     @Test func parsesTheThreeRecognizedRecords() {
         let start = MusicDecoderEventParser.event(message: Self.startRecord, at: Self.base)
         #expect(start == MusicDecoderEvent(
-            kind: .prebuffered, lifecycle: "<0x7bb728aa00|I/BPP.01>", at: Self.base, rate: 44_100, depth: 16
+            kind: .prebuffered, lifecycle: "<0x7bb728aa00|I/BPP.01>", at: Self.base, rate: 44_100, depth: 16,
+            player: "P/ZA"
         ))
         let report = MusicDecoderEventParser.event(message: Self.reportRecord, at: Self.base)
         #expect(report == MusicDecoderEvent(
-            kind: .reported, lifecycle: "<0x7bb728aa00|I/BPP.01>", at: Self.base, rate: 44_100, depth: 16
+            kind: .reported, lifecycle: "<0x7bb728aa00|I/BPP.01>", at: Self.base, rate: 44_100, depth: 16,
+            player: "P/ZA"
         ))
         let queued = MusicDecoderEventParser.event(message: Self.queuedRecord, at: Self.base)
         #expect(queued == MusicDecoderEvent(

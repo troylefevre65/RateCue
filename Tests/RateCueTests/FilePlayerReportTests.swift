@@ -130,7 +130,8 @@ struct FilePlayerReportTests {
         #expect(predicate.contains(#"eventMessage CONTAINS "Creating AudioQueue with format""#))
         // One record for each queue, not two.
         #expect(!predicate.contains("Created new AudioQueue"))
-        #expect(MusicDecoderEventParser.version == 7)
+        // Version 7 brought these records. `TwoPlayerTests` holds the version now.
+        #expect(MusicDecoderEventParser.version >= 7)
     }
 
     @Test func lifecycleTrackerSetsTheFilePlayersRecordsAside() {

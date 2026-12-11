@@ -16,6 +16,7 @@ In scope:
 - The experimental MCP helper, including any way to reach control tools without `RATECUE_MCP_ALLOW_CONTROL=1` or to bypass the output allowlist.
 - Diagnostics or traces that leak track titles, paths, device identifiers, or other private data despite their documented redaction.
 - Any path by which an estimate triggers a device write.
+- The log helper: any way for an account that is not an administrator to change what its launch daemon runs or where it writes, to have RateCue read a helper file that root did not write, or to read through it anything other than the Music records its predicate matches.
 - The update check: any way for an answer from the network to make RateCue open an address outside the project's release pages, or download or run anything.
 
 Out of scope:

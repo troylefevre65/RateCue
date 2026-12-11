@@ -170,7 +170,9 @@ extension RateCueApp {
               let trackID = playback.trackID, let position = playback.position, let finish = playback.finish,
               let pid = previousMusicPID, let preferred = sample.preferredOutput(uid: preferredUID),
               let upcoming = decoderTracker.upcoming(now: Date()),
-              upcoming.stage == .prebuffered, !upcoming.changesCurrentItem,
+              // An item Music has already reported on its other player is not switched ahead for: the
+              // write is settled by the item's first report, and that one came long before.
+              upcoming.stage == .prebuffered, !upcoming.changesCurrentItem, !upcoming.reported,
               predictiveAttemptLifecycle != upcoming.lifecycle else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let timing = PredictiveSwitchTiming.evaluate(
@@ -203,7 +205,8 @@ extension RateCueApp {
         let now = ProcessInfo.processInfo.systemUptime
         let commandAge = Date().timeIntervalSince(requestedAt)
         guard let context = commandWriteContext(recordAge: commandAge, now: now),
-              let upcoming = decoderTracker.upcoming(now: Date()), !upcoming.changesCurrentItem else { return }
+              let upcoming = decoderTracker.upcoming(now: Date()), !upcoming.changesCurrentItem,
+              !upcoming.reported else { return }
         let skipAt = now - max(0, commandAge)
         startPredictedWrite(
             of: upcoming, endingTrackID: context.trackID, sample: context.sample, preferred: context.preferred,

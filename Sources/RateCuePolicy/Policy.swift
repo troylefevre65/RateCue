@@ -21,9 +21,12 @@ public struct Format: Equatable, Sendable {
     }
 
     /// The format as shown to the listener, such as `44.1 kHz / 24-bit`. An unknown field is a dash.
-    public func label(showRate: Bool, showDepth: Bool, lossy: Bool = false) -> String {
+    /// A stream that is not lossless has no source bit depth: the word `lossy` stands in its place, or
+    /// `Dolby Atmos` when the stream is known to be one.
+    public func label(showRate: Bool, showDepth: Bool, lossy: Bool = false, dolbyAtmos: Bool = false) -> String {
         let rateText = rate.map(FormatText.rate) ?? FormatText.unknown
-        let depthText = lossy ? FormatText.lossy : depth.map(FormatText.depth) ?? FormatText.unknown
+        let depthText = dolbyAtmos ? FormatText.dolbyAtmos
+            : lossy ? FormatText.lossy : depth.map(FormatText.depth) ?? FormatText.unknown
         return [(showRate, rateText), (showDepth, depthText)].compactMap { $0 ? $1 : nil }.joined(separator: " / ")
     }
 }
@@ -32,6 +35,7 @@ public struct Format: Equatable, Sendable {
 public enum FormatText {
     public static let unknown = "—"
     public static let lossy = "lossy"
+    public static let dolbyAtmos = "Dolby Atmos"
 
     /// `44100` reads `44.1 kHz`; `96000` reads `96 kHz`.
     public static func rate(_ hertz: Int) -> String { "\(Decimal(hertz) / 1000) kHz" }
