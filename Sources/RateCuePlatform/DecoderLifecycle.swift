@@ -734,7 +734,8 @@ public struct DecoderLifecycleTracker: Sendable {
     /// Music can run two players. The item it plays reports on one, and the item it has prepared to
     /// play next reports on the other: a moment after the current one when a track is started, resumed
     /// or started over, and by itself a few seconds into a track that followed the one before without a
-    /// command. So of two lifecycles that qualify on different players, the one that reported first is
+    /// command. An item is gone once another has reported on its player, so only the two that hold the
+    /// players are weighed. Of two that qualify on different players, the one that reported first is
     /// the track's and the other is the item prepared behind it. A report that the other player's item
     /// follows within `pairedRecordWindow` is the first of such a pair, and qualifies its lifecycle at
     /// the estimated start whether or not it is the lifecycle's first: a track started over reports
@@ -761,12 +762,17 @@ public struct DecoderLifecycleTracker: Sendable {
         let qualified = lifecycles.compactMap { lifecycle in qualifying(lifecycle).map { (lifecycle, $0) } }
         let own = lifecycles.filter { $0.trackID == trackID && $0.lastReport != nil }
             .max { $0.lastReport!.at < $1.lastReport!.at }
+        // With two players, an item another has since reported over on its own player is gone: Music
+        // replaced it, as it replaces both items at each of several skips made one after another. Only
+        // the item that holds a player can be the one playing or the one prepared behind it.
+        let holding = playerHolders() == nil
+            ? qualified : qualified.filter { $0.0.player == nil || holdsItsPlayer($0.0) }
         // The track's own item still holds its player: what reports on the other one is prepared behind it.
         let ownPlayer = own.flatMap { own in holdsItsPlayer(own) ? own.player : nil }
-        let fresh = qualified.filter { candidate in
+        let fresh = holding.filter { candidate in
             guard let player = candidate.0.player else { return true }
             if let ownPlayer, ownPlayer != player { return false }
-            return !qualified.contains { other in
+            return !holding.contains { other in
                 other.0.player.map { $0 != player } ?? false && other.1.at < candidate.1.at
             }
         }.map { ($0.0, $0.1.distance) }.sorted { $0.1 < $1.1 }

@@ -319,6 +319,73 @@ struct TwoPlayerTests {
         #expect(tracker.evidence(trackID: "t", estimatedStart: Self.t("17:40:00.100"))?.lifecycle == "C2")
     }
 
+    // A Dolby Atmos track reached by four steps back in three seconds, at 18:08:54 to 18:08:57, as
+    // logged. Each step made an item for the track gone back to and one for the track after it.
+    private static let steppedToSelection = "<<<< FigStreamPlayer >>>> fpfs_ReportCriticalThroughFigLog: "
+        + "fpfs_ReportVariantSwitchStart: [0x7c44444000]: <0x7c395dce00> I/GVS.01: (779): starting switch up from "
+        + "[<FigAlternate( 0):[0x0] [Pathway (null)] [Score 0.000]>] to [<FigAlternate( 3):[0x7c451eaf80] "
+        + "[Peak/Avg 771234/770146] [AudioOnly] [AudioGroup audio-atmos-2768] [ec-3] [StableID 7eb4016ba...ad0db21]>]"
+    private static let steppedToBuffering = "<<<< FigStreamPlayer >>>> fpfs_StartTrackPlaying: [QE Critical]"
+        + "[0x7c44444000|P/DN.2]: <0x7c395dce00|I/GVS.01>: (779): playback switches; startTime nan desiredRate is "
+        + "1.000000 rate 0.000000 at currentTime 0.000000 track 1 first image 0 Variant [<FigAlternate( 3):"
+        + "[0x7c451eaf80] [Peak/Avg 771234/770146] [AudioOnly] [AudioGroup audio-atmos-2768] [ec-3] "
+        + "[StableID 7eb4016ba...ad0db21]>]"
+    private static let steppedToReport = "<<<< FigStreamPlayer >>>> fpfs_ReportAudioPlaybackThroughFigLog: [QE Critical]"
+        + "[0x7c44444000|P/DN.2]: <0x7c395dce00|I/GVS.01>: [AudioFormat qc+3 is  decodable] [AudioChannels 16] "
+        + "[Spatialization Eligible yes] [Client permits multi: yes, stereo: no] [Spatialization yes] "
+        + "[StereoSpatialization no] [Rendition Multichannel] [SampleRate 48000] [BitDepth 0] [Immersive rendering no]"
+
+    @Test func anItemMusicReplacedInARunOfSkipsIsNotTakenForTheTrackItEndsOn() throws {
+        // The items that reported in those three seconds, with their players and formats as logged.
+        // Those on `P/DN.2` were each the track gone back to, and those on `P/DN` the one after it.
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest([
+            Self.reported("<0x1|I/ECN.01>", "18:08:54.334", 44_100, 16, on: "P/DN.2"),
+            Self.reported("<0x2|I/YUL.01>", "18:08:55.102", 44_100, 16, on: "P/DN.2"),
+            Self.reported("<0x3|I/MHQ.01>", "18:08:56.008", 44_100, 16, on: "P/DN.2"),
+            Self.reported("<0x4|I/YUL.02>", "18:08:56.275", 44_100, 16, on: "P/DN"),
+            try Self.parsed(Self.steppedToSelection, "18:08:56.634"),
+            try Self.parsed(Self.steppedToBuffering, "18:08:57.106"),
+            try Self.parsed(Self.steppedToReport, "18:08:57.161"),
+            Self.reported("<0x5|I/MHQ.02>", "18:08:57.343", 44_100, 16, on: "P/DN")
+        ])
+        for event in [
+            ("18:08:54.413", false), ("18:08:54.413", true), ("18:08:55.313", false), ("18:08:55.313", true),
+            ("18:08:56.263", false), ("18:08:56.263", true)
+        ] {
+            tracker.ingest(MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: Self.t(event.0), fromPlayer: event.1))
+        }
+        // All six reported within the tolerance of the track's start. Four were replaced on their own
+        // players before it. Of the two that hold the players, the first is the track's.
+        for start in ["18:08:57.100", "18:08:57.250", "18:08:57.900"] {
+            for prepared in [nil, Self.context("18:08:56.000")] as [DecoderLifecycleTracker.PreparedItemContext?] {
+                let evidence = try #require(
+                    tracker.evidence(trackID: "atmos", estimatedStart: Self.t(start), prepared: prepared)
+                )
+                #expect(evidence.lifecycle == "<0x7c395dce00|I/GVS.01>")
+                #expect(evidence.attributable)
+                #expect(evidence.corroborated)
+                #expect(evidence.dolbyAtmos)
+                #expect(evidence.report.rate == 48_000)
+                #expect(!evidence.preparedAhead)
+            }
+        }
+        // And what is next is the item prepared behind it, once the track has its own.
+        tracker.attribute("<0x7c395dce00|I/GVS.01>", to: "atmos")
+        #expect(tracker.upcoming(now: Self.t("18:08:58.000"))?.lifecycle == "<0x5|I/MHQ.02>")
+
+        // Read before the last two reports arrived, the item that then held the first player was the
+        // track gone back to at that moment, and the one behind it was not.
+        var earlier = DecoderLifecycleTracker()
+        earlier.ingest([
+            Self.reported("<0x1|I/ECN.01>", "18:08:54.334", 44_100, 16, on: "P/DN.2"),
+            Self.reported("<0x2|I/YUL.01>", "18:08:55.102", 44_100, 16, on: "P/DN.2"),
+            Self.reported("<0x3|I/MHQ.01>", "18:08:56.008", 44_100, 24, on: "P/DN.2"),
+            Self.reported("<0x4|I/YUL.02>", "18:08:56.275", 44_100, 16, on: "P/DN")
+        ])
+        #expect(earlier.evidence(trackID: "t", estimatedStart: Self.t("18:08:56.100"))?.lifecycle == "<0x3|I/MHQ.01>")
+    }
+
     @Test func aTrackStartedOverReportsBothItemsAndKeepsItsOwn() throws {
         // The restart as logged: the item playing, then the prepared one.
         let restart = [
