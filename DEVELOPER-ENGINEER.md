@@ -298,6 +298,26 @@ RateCue asks Music for a small set of properties with raw Apple Events sent to M
 
 Events are sent with `.neverInteract` and a 0.35-second timeout, so a background read never raises a permission prompt. Only the **Monitor Apple Music** toggle and `authorize-music` ask. Error −1743 is reported as Automation denied. A read that straddles a track change is thrown away: the persistent ID is read twice and the state again, and if either moved, the observation fails and the next pass tries again.
 
+#### A look Music answers in part
+
+The state and the persistent ID must be answered, or the look fails. The position, the sample rate and the finish are each asked for with `try?`: an event that times out, or an answer that is not a number above zero, leaves that one value empty and the look goes on. A look that fails outright is covered by `TransientPlaybackObservationHold`, which keeps the look before for up to two passes. A look that comes back with the track and no rate was not covered by anything.
+
+It happens where the failed looks do, about five seconds into a track, when Music prepares the item it plays next. On Dec 11, 2026, with 0.8.2 and the trace of the looks running, a Dolby Atmos track began at 2:24:39 PM:
+
+| Time | What |
+| --- | --- |
+| 2:24:44.002 | Music selects the stream of the next item, `I/IPZ.01`. |
+| 44.112 to 44.640 | A look, 528 ms where those around it took about 110: playing, the same track, no rate. One event at its 0.35-second timeout would account for most of the extra. |
+| 44.642 | A new epoch, because the rate differs from the look before. The display has no rate: `— / —`. |
+| 44.690 to 44.809 | The next look, with 48 kHz again. Another new epoch, and the confirmed reading is back at 44.815. |
+| 44.961 to 45.043 | Music builds the next item's audio queue and reports it. |
+
+Each of the two epochs resets what is tied to one: the panel read, the search of Music's log, `playbackBoundary` and the MIDI Setup Switcher's last attempt. The second gives the switcher a format that began a moment ago, which is inside its 2-second window. With the device already at that format `MIDISetupSwitcher.decide` has nothing to write. That has not been tried with a DAC.
+
+`Playback.keepingRate(of:)` in [`MusicObserver.swift`](Sources/RateCuePlatform/MusicObserver.swift) is the rule: a look that is playing, shows the track the look before showed playing, and has no rate, takes the rate of the look before. `PlaybackSample.collect` applies it before a local file is weighed, since `LocalRendition.inspect` fails a file for which Music gives no rate, and marks the sample `rateKept`. The app passes the look before only when it came from the same Music process, and writes one line to the session log for a run of such looks. The rule goes by what the look holds and not by why: the trace does not say whether the event timed out or was answered with nothing, and either way the rate is a property of the track that Music gave a moment before. A rate Music does give, the same or another, always stands. The trace records the sample after the rule, so such a look now shows there with its rate, and the session log line is what marks it.
+
+Not covered: the first look of a track. A skip to a track Music had not prepared showed it 0.00 and 0.07 seconds in at 2:00:58 PM and 2:01:05 PM that day, with `Unknown Format` in the session log before the confirmed reading in the same second. There is no look of that track to keep a rate from, and holding the track before on the screen would put off the moment RateCue sees the change, which the rules for a skip count from. The position and the finish are not kept either: a look without them places no start and predicts no end, and the next one does.
+
 Music's scripting interface gives a sample rate and no bit depth, and it shows a new track later than the decoder starts rendering it. Both gaps are why the log matters.
 
 ### Format: three records in the unified log

@@ -35,6 +35,37 @@ struct MusicLogEvidenceTests {
         #expect(afterRecovery)
     }
 
+    /// 2:24:44 PM on Dec 11, 2026: 5.4 seconds into a Dolby Atmos track, with Music preparing the item it
+    /// played next, one look took 528 ms and came back playing, the same track, with no sample rate.
+    @Test func aLookMusicLeftTheRateOutOfKeepsTheRateOfTheSameTrack() {
+        let before = Playback(state: .playing, trackID: "atmos", position: 4.9, file: nil, reportedRate: 48_000, finish: 228)
+        let unanswered = Playback(state: .playing, trackID: "atmos", position: 5.4, file: nil, reportedRate: nil, finish: 228)
+        let kept = unanswered.keepingRate(of: before)
+        #expect(kept.reportedRate == 48_000)
+        // Everything else is the look's own.
+        #expect(kept.state == .playing)
+        #expect(kept.trackID == "atmos")
+        #expect(kept.position == 5.4)
+        #expect(kept.finish == 228)
+    }
+
+    @Test func aRateIsKeptOnlyForTheSameTrackSeenPlayingWithOne() {
+        let before = Playback(state: .playing, trackID: "one", position: 200, file: nil, reportedRate: 48_000)
+        func look(_ trackID: String?, rate: Int?, state: Playback.State = .playing) -> Playback {
+            Playback(state: state, trackID: trackID, position: 0.1, file: nil, reportedRate: rate)
+        }
+        // Another track: a skip can show one before Music has a rate for it, and it is not the old one's.
+        #expect(look("two", rate: nil).keepingRate(of: before).reportedRate == nil)
+        // A rate Music gave in this look stands, the same or not.
+        #expect(look("one", rate: 44_100).keepingRate(of: before).reportedRate == 44_100)
+        // Nothing to keep: no look before, one that had no rate either, or one that was not playing.
+        #expect(look("one", rate: nil).keepingRate(of: nil).reportedRate == nil)
+        #expect(look("one", rate: nil).keepingRate(of: look("one", rate: nil)).reportedRate == nil)
+        #expect(look("one", rate: nil).keepingRate(of: look(nil, rate: nil, state: .paused)).reportedRate == nil)
+        // A look that is not playing has no track and takes no rate.
+        #expect(look(nil, rate: nil, state: .paused).keepingRate(of: before).reportedRate == nil)
+    }
+
     @Test func playbackLogAnchorSurvivesPauseAndResetsOnTrackOrRestart() {
         let startedAt = Date(timeIntervalSince1970: 1_700_000_000)
         var anchor = MusicPlaybackLogAnchor()
