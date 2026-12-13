@@ -2,6 +2,17 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Fixed
+
+- **A blank reading for a moment, a few seconds into a track.** About five seconds into a track Music prepares the item it plays next, and for that moment it is slow to answer RateCue. A look at Music is seven questions. Music can leave the one for the track's sample rate unanswered and answer the rest: playing, the same track, no rate. RateCue read that as a change in what was playing. The menu showed `— / —` until the next look, the session log had `Unknown Format`, and the confirmed reading came back with the look after. Each of the two looks began the track over as far as RateCue's own bookkeeping goes: the panel read, the search of Music's log and the time the format is counted from. A look that shows the same track as the one before, and has no rate, now keeps the rate Music gave for that track. The session log says so once: `Music left the track's sample rate unanswered in one look; kept the rate it gave before`.
+- With **MIDI Setup Switcher** on, the second of those looks gave the switcher a format that had just begun, inside the 2 seconds in which it writes. When the device was already at that format there was nothing to write. This has not been seen with a DAC connected, in either form.
+
+Found on Dec 11, 2026, with 0.8.2 on a MacBook Air with macOS 27.2.1. The session log had `Unknown Format` about five seconds after a track began at 12:39:57 PM and at 1:59:40 PM, each followed in the same second by the reading it had replaced. A third was caught with RateCue's own trace of its looks running. A Dolby Atmos track began at 2:24:39 PM. Music selected the stream of the item it played next at 2:24:44.002. The look begun at 44.112 took 528 ms, where the ones around it took about 110, and came back playing with no rate. The menu showed `— / —` from 44.645 to 44.815, when the next look had the rate again. That is three of the 30 tracks that followed one another without a command in the time the session log and the recorder cover, 12:23 PM to 1:59 PM and 2:08 PM to 2:32 PM. The fix has been run in the tests only: it has not met its case in the app.
+
+Not covered: a skip to a track Music has not prepared can show that track before Music has a rate for it, and there is no earlier look of the same track to keep one from. On two of nine skips at 2:00 PM that day the menu was blank for a moment before the confirmed reading. A look Music leaves the position or the finish out of is also read as it comes.
+
 ## [0.8.2] - 2026-12-11
 
 ### Changed

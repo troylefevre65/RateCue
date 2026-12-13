@@ -419,10 +419,14 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let folder = approvedFolder
         let generation = preferenceGeneration
         let spoilCount = audioRefresh.spoilCount
+        // Music can leave the track's sample rate unanswered in one look and answer the rest. Read as it
+        // came, that look would begin a new epoch for the same track, and the next one another.
+        let before = pid != nil && pid == previousMusicPID ? previous?.playback : nil
         samplingMusic = true
         let (observedSample, alertsDevice) = await Task.detached {
-            (PlaybackSample.collect(pid: pid, automation: enabled, folder: folder, includeRateEstimate: true),
-             AudioHardware.alertsOutput())
+            (PlaybackSample.collect(
+                pid: pid, automation: enabled, folder: folder, includeRateEstimate: true, keepingRateOf: before
+            ), AudioHardware.alertsOutput())
         }.value
         samplingMusic = false
         let sampleAvailableAt = ProcessInfo.processInfo.systemUptime
@@ -456,6 +460,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sample = previous
         } else {
             sample = observedSample
+        }
+        // Said once for a run of such looks, so that a Music that goes on not answering does not fill the log.
+        if observedSample.rateKept, previous?.rateKept != true {
+            appendLog("Music left the track's sample rate unanswered in one look; kept the rate it gave before")
         }
         if let pid, pid != decoderProcessID {
             // Lifecycle tags are local to one Music process. A lookup that merely failed is not a new process.

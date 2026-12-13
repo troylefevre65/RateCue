@@ -25,6 +25,20 @@ public struct Playback: Sendable {
         self.reportedRate = reportedRate
         self.finish = finish
     }
+
+    /// This playback with the sample rate Music gave for the same track in the look before, when this
+    /// look has none. A look asks Music seven questions and the rate is one of them. While Music prepares
+    /// the item it plays next, about five seconds into a track, it can leave that one unanswered and
+    /// answer the rest. The rate belongs to the track, so what Music said of it a moment ago still holds.
+    /// A look that shows another track, or a track that never had a rate, is left as it is.
+    public func keepingRate(of before: Playback?) -> Playback {
+        guard state == .playing, reportedRate == nil, let trackID,
+              let before, before.state == .playing, before.trackID == trackID,
+              let rate = before.reportedRate else { return self }
+        return Playback(
+            state: state, trackID: trackID, position: position, file: file, reportedRate: rate, finish: finish
+        )
+    }
 }
 
 public enum MusicObservationError: LocalizedError {

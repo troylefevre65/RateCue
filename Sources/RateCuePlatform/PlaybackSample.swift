@@ -11,6 +11,9 @@ public struct PlaybackSample: Sendable {
     public let route: [UInt32]?
     public let message: String
     public let at: TimeInterval
+    /// Music left the track's sample rate unanswered in this look, and `playback` has the rate it gave
+    /// for the same track in the look before.
+    public var rateKept = false
 
     public var activeOutputs: [OutputDevice] {
         outputs?.filter { route?.contains($0.objectID) == true } ?? []
@@ -22,7 +25,8 @@ public struct PlaybackSample: Sendable {
     }
 
     public static func collect(
-        pid: pid_t?, automation: Bool, folder: URL?, checkPermission: Bool = false, includeRateEstimate: Bool = false
+        pid: pid_t?, automation: Bool, folder: URL?, checkPermission: Bool = false, includeRateEstimate: Bool = false,
+        keepingRateOf before: Playback? = nil
     ) -> PlaybackSample {
         let at = ProcessInfo.processInfo.systemUptime
         func unavailable(_ message: String) -> PlaybackSample {
@@ -37,7 +41,9 @@ public struct PlaybackSample: Sendable {
             }
         }
         do {
-            let playback = try MusicObserver.observe(pid: pid, readLocation: folder != nil, includeRateEstimate: includeRateEstimate)
+            let observed = try MusicObserver.observe(pid: pid, readLocation: folder != nil, includeRateEstimate: includeRateEstimate)
+            // Before the file is weighed: a local file's format is checked against Music's rate.
+            let playback = observed.keepingRate(of: before)
             var format: Format?
             let message: String
             switch playback.state {
@@ -59,7 +65,10 @@ public struct PlaybackSample: Sendable {
             case .stopped: message = "Music stopped"
             }
             let route = playback.state == .playing ? AudioHardware.confirmedMusicOutputs(pid: pid) : nil
-            return PlaybackSample(outputs: AudioHardware.outputs(), playback: playback, format: format, route: route, message: message, at: at)
+            return PlaybackSample(
+                outputs: AudioHardware.outputs(), playback: playback, format: format, route: route, message: message, at: at,
+                rateKept: observed.reportedRate == nil && playback.reportedRate != nil
+            )
         } catch {
             let code = (error as NSError).code
             let message = code == -1743
