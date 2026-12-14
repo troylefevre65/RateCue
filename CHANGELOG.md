@@ -2,6 +2,18 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Changed
+
+- **On macOS 27.3, RateCue names the place where its Accessibility access is given.** macOS 27.3 moved this permission. **System Settings → Privacy & Security → Accessibility** now holds only apps with an Accessibility designation, such as screen readers. RateCue is given access under **Privacy & Security → System & App Protection Override**, for the apps it may control, and it needs Music only. The **Accessibility Access…** alert, the manual panel check and `probe-format` named **Device Control and Data Access** or **Accessibility**, and on macOS 27.3 RateCue is in neither. From macOS 27.3 they now name **System & App Protection Override** and give the steps. On earlier versions the text is as it was.
+- The alert said that **Request Access** lets macOS show its permission prompt. It now says that macOS may show nothing, and that the access is then given in System Settings. **Request Access** does what it did: RateCue does not open System Settings.
+- [INSTALL.md](INSTALL.md#accessibility-access-on-macos-273) has the steps, and says that the access is given again after each update of RateCue.
+
+Found on Dec 14, 2026, with 0.8.3 on a Mac mini updated that day from macOS 27.2.1 to 27.3. 0.8.3 had replaced 0.8.2, and macOS did not take the access given to 0.8.2 for it. **Request Access** was chosen twice and macOS showed nothing. The Accessibility list in System Settings was empty. RateCue was removed from **System & App Protection Override** and added again with **Choose Apps** and Music, and RateCue then reported the access as enabled.
+
+Not covered: a panel read has not been seen since, with Music at **Ask First**, and macOS may ask before one. **Request Access** has not been tried on macOS 27.3 on a Mac with no earlier entry for RateCue. The new text has been read in the tests and not yet in the app.
+
 ## [0.8.3] - 2026-12-14
 
 ### Fixed

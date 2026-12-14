@@ -803,10 +803,27 @@ struct RateCueTests {
         }
     }
 
-    @Test func panelPermissionErrorNamesTheCurrentAndEarlierSettingsLocations() {
-        let guidance = MusicObserver.FreshPanelError.accessibilityDenied.errorDescription
-        #expect(guidance?.contains("Device Control and Data Access") == true)
-        #expect(guidance?.contains("Accessibility") == true)
+    @Test func panelPermissionGuidanceNamesTheSettingsLocationOfTheMacOSItRunsOn() {
+        func guidance(_ major: Int, _ minor: Int, _ patch: Int = 0) -> String {
+            MusicFormatPanel.accessibilityGuidance(
+                for: OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: patch)
+            )
+        }
+        for earlier in [guidance(26, 4), guidance(27, 0), guidance(27, 2, 1)] {
+            #expect(earlier.contains("Device Control and Data Access"))
+            #expect(earlier.contains("Accessibility"))
+            #expect(!earlier.contains("System & App Protection Override"))
+        }
+        // macOS 27.3 lists RateCue elsewhere and gives it Music to control. A later major version counts as moved too.
+        for moved in [guidance(27, 3), guidance(27, 4, 1), guidance(28, 0)] {
+            #expect(moved.contains("System & App Protection Override"))
+            #expect(moved.contains("Choose Apps"))
+            #expect(moved.contains("add Music"))
+            #expect(!moved.contains("Device Control and Data Access"))
+        }
+        // The error a panel check gives carries the text for the Mac it runs on.
+        let error = MusicObserver.FreshPanelError.accessibilityDenied.errorDescription
+        #expect(error?.hasPrefix(MusicFormatPanel.accessibilityGuidance) == true)
     }
 
     @Test func freshPanelProbeRejectsATrackChangeDuringThePanelRead() {
