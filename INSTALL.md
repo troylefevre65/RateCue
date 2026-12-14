@@ -6,7 +6,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.8.3.zip` from the [0.8.3 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.8.3) and double-click it to unzip.
+1. Download `RateCue-0.8.4.zip` from the [0.8.4 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.8.4) and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
 3. macOS will say it could not verify RateCue. That is expected: this preview is not notarized by Apple. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once. If your account on the Mac is not an administrator, macOS asks for credentials along the way, and you may have to do this step from an administrator account: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
@@ -116,7 +116,7 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
-Accessibility access, if you gave it, belongs to the version you gave it to. After an update **Music Evidence → Accessibility Access…** says that access is not enabled, and you give it again. On macOS 27.3 follow [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273). Seen on Dec 14, 2026, when 0.8.3 replaced 0.8.2: macOS still had the entry for 0.8.2 and did not take it for 0.8.3.
+Accessibility access, if you gave it, belongs to the signature of the app you gave it to. The downloads 0.8.0 to 0.8.3 each have a signature of their own. The downloads up to 0.7.0 share one, and 0.8.4 carries it again. After an update that changes the signature, **Music Evidence → Accessibility Access…** says that access is not enabled, and you give it again. An update to 0.8.4 from 0.8.0 to 0.8.3 is one of those. On macOS 27.3 follow [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273). Seen on Dec 14, 2026, when 0.8.3 replaced 0.8.2: macOS still had the entry for 0.8.2 and did not take it for 0.8.3. Not yet seen on macOS 27.3: an update between two downloads that share a signature.
 
 ### Updating to 0.5.0 from an earlier version
 
@@ -179,7 +179,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.8.3.zip
+shasum -a 256 ~/Downloads/RateCue-0.8.4.zip
 ```
 
 Compare the result with the SHA-256 on the release page.
