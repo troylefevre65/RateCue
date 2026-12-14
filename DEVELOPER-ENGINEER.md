@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.8.3 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.8.4 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -54,7 +54,7 @@ The identifier is `org.ratecue.RateCue`. It is written in two places, [`Packagin
 - **The preferences domain.** The app, the CLI and the MCP helper all read and write `org.ratecue.RateCue` through `SettingsStore`.
 - **The request notification**, `org.ratecue.RateCue.appRequest`.
 - **The snapshot check.** A reader of `menu-status.json` trusts it only when the process that wrote it is a running application with this identifier.
-- **What macOS keeps for the app.** Automation and Accessibility grants, the Launch at Login registration and Keychain access are all tied to the identifier and the signature. Changing either makes macOS treat RateCue as a different app. A release is signed ad hoc, so its signature is its own code hashes and no two releases share one: the Accessibility grant given to 0.8.2 [was not taken for 0.8.3](#music-panel-estimates).
+- **What macOS keeps for the app.** Automation and Accessibility grants, the Launch at Login registration and Keychain access are all tied to the identifier and the signature. Changing either makes macOS treat RateCue as a different app. The downloads 0.8.0 to 0.8.3 were built on a Mac without the signing identity and are signed ad hoc. The signature of each is its own code hashes and no two share one: the Accessibility grant given to 0.8.2 [was not taken for 0.8.3](#music-panel-estimates). The downloads up to 0.7.0, and 0.8.4, carry the `RateCue Local Development` identity. Their designated requirement is the identifier and that certificate, the same from one to the next. An update between two of them has not been seen on macOS 27.3.
 
 Until 0.5.0 the identifier was `org.damon.BitStreamManager`. Changing it cost every listener their grants once, and it should not be done again.
 
@@ -2483,7 +2483,7 @@ bundle without replacing an existing app.
 
 **Entitlements.** [`Packaging/RateCue.entitlements`](Packaging/RateCue.entitlements) requests Apple Events automation, the camera and audio input. The last two are for the optional sensors. The build is not sandboxed.
 
-**Packaging a release.** `sh Packaging/package-release.sh` builds the bundle, then writes a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/`. That is how the release download is made. It is not notarized.
+**Packaging a release.** `sh Packaging/package-release.sh` builds the bundle, then writes a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/`. That is how the release download is made. Like `build-app.sh`, it signs with `RateCue Local Development` when the Mac holds that identity, and ad hoc when it does not. It is not notarized.
 
 **First launch of the download on a second Mac.** On Dec 5, 2026 the 0.4.1 archive was downloaded on a MacBook Air, in a standard account, one that is not an administrator. These documents record no earlier launch of the download on a Mac other than the development Mac. From that account macOS asked for credentials. They were entered, and RateCue did not open. Whether they were entered correctly is not known, and no second attempt was made: the next step was a switch to an administrator account on the same Mac. RateCue was opened there, and from then on it opened from the standard account too. The [installation guide](INSTALL.md#if-something-goes-wrong) tells a reader with a standard account to enter an administrator's name and password when asked, and to open RateCue from an administrator account if that does not work.
 
