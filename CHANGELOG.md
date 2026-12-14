@@ -2,7 +2,7 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [0.8.3] - 2026-12-13
+## [0.8.3] - 2026-12-14
 
 ### Fixed
 
