@@ -5,7 +5,19 @@ import AppKit
 import Foundation
 
 public enum MusicFormatPanel {
-    public static let accessibilityGuidance = "In RateCue, choose Accessibility Access to check or request permission. In System Settings > Privacy & Security, look for Device Control and Data Access or Accessibility, depending on macOS."
+    /// Where System Settings keeps the permission on the Mac RateCue is running on.
+    public static var accessibilityGuidance: String {
+        accessibilityGuidance(for: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    /// macOS 27.3 took apps like RateCue out of the Accessibility list and gives the permission one controlled app at a time.
+    public static func accessibilityGuidance(for macOS: OperatingSystemVersion) -> String {
+        if (macOS.majorVersion, macOS.minorVersion) >= (27, 3) {
+            return "In RateCue, choose Accessibility Access to check permission. In System Settings > Privacy & Security, open System & App Protection Override; the Accessibility list there does not hold RateCue. Remove RateCue if it is listed, add it, select Choose Apps, and add Music."
+        }
+        return "In RateCue, choose Accessibility Access to check or request permission. In System Settings > Privacy & Security, look for Device Control and Data Access or Accessibility, depending on macOS."
+    }
+
     public static let automaticProbeDelay: TimeInterval = 2
 
     public static func automaticProbeReady(playbackBoundary: TimeInterval, now: TimeInterval) -> Bool {

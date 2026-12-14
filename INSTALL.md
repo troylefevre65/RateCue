@@ -34,12 +34,32 @@ Turn on **Presentation Mode** in the RateCue menu. While Music is playing, the d
 | Permission | When | What it is for |
 |---|---|---|
 | Automation (Music) | The first time you turn on **Monitor Apple Music** | Reading the playback state and each track's sample rate from Music |
-| Accessibility | Only if you turn on **Music Evidence → Automatically Read Music Panel (Beta)** | Reading the format shown in Music's own Lossless panel |
+| Accessibility. On macOS 27.3 it is given [another way](#accessibility-access-on-macos-273) | Only if you turn on **Music Evidence → Automatically Read Music Panel (Beta)** | Reading the format shown in Music's own Lossless panel |
 | Camera and Microphone | Only for the hardware verification features, which are off and need a calibrated profile that this preview does not include | Watching a DAC's indicator lights and listening for its relay |
 
 To confirm a format RateCue reads Music's decoder reports from the system log, and macOS lets only an administrator account read that log. macOS does not ask about this, and there is nothing to grant. From an administrator account it works as it is. From a standard account every reading stays an amber estimate until you install the log helper, described next.
 
 RateCue uses the network only when you ask it to. **Check for Updates…** asks GitHub for the list of RateCue's releases, when you choose it, or once a day if you turn on **Check for Updates Automatically**. The request shows GitHub your network address, as any visit to a website does, and the version of RateCue you have. It carries nothing about you or what you play. **Developer Mode**, which is off by default, talks to a model server only if you set one up.
+
+### Accessibility access on macOS 27.3
+
+macOS 27.3 moved this permission and gives it one app at a time. This is what was seen on Dec 14, 2026, with 0.8.3 on a Mac mini updated that day from macOS 27.2.1.
+
+- **System Settings → Privacy & Security → Accessibility** no longer lists RateCue. It holds only apps with an Accessibility designation, such as screen readers, and on that Mac it was empty.
+- RateCue is given access under **Privacy & Security → System & App Protection Override**. There you choose which apps RateCue may control. It needs Music and nothing else.
+- **Request Access** in the RateCue menu showed nothing. macOS did not show its prompt, and RateCue does not open System Settings itself.
+
+To give RateCue access:
+
+1. Open **System Settings → Privacy & Security → System & App Protection Override**.
+2. If RateCue is already in the list, remove it. That entry is an earlier version's and does not count for this one.
+3. Add RateCue. macOS shows **Choose Apps for “RateCue.app” to Control**. Click **Choose Apps**. **Override System Protections** would let RateCue control the whole Mac, which it does not need.
+4. Add **Music** to the apps RateCue may control, and click **Done**. Music was left at **Ask First**, and that was enough.
+5. In the RateCue menu choose **Music Evidence → Accessibility Access…**. It says that access is enabled.
+
+The sheet in step 4 has a **Live Activity** switch. macOS says there that RateCue's activity always appears in the menu bar while it is controlling another app, and that the switch adds a Live Activity.
+
+Not yet seen: a panel read with Music at **Ask First**. macOS may ask before one.
 
 ## The log helper, for an account that is not an administrator
 
@@ -96,12 +116,14 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
+Accessibility access, if you gave it, belongs to the version you gave it to. After an update **Music Evidence → Accessibility Access…** says that access is not enabled, and you give it again. On macOS 27.3 follow [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273). Seen on Dec 14, 2026, when 0.8.3 replaced 0.8.2: macOS still had the entry for 0.8.2 and did not take it for 0.8.3.
+
 ### Updating to 0.5.0 from an earlier version
 
 RateCue has had a new identifier since 0.5.0, `org.ratecue.RateCue`. This section is for anyone updating from 0.4.1 or earlier, to 0.5.0 or to a later version. macOS treats an app with a new identifier as a new app, so it asks again for what you allowed before. Your settings are copied over the first time the new version runs. You do three things yourself, once:
 
 1. **Music.** When macOS asks whether RateCue may control Music, click **Allow**. Until you do, no format appears.
-2. **Accessibility**, only if you use **Automatically Read Music Panel**. In the RateCue menu choose **Music Evidence → Accessibility Access…**, then **Request Access**, and turn RateCue on in the list macOS shows. An entry for RateCue that is already turned on in that list is the earlier version's and does not count for this one.
+2. **Accessibility**, only if you use **Automatically Read Music Panel**. In the RateCue menu choose **Music Evidence → Accessibility Access…**, then **Request Access**, and turn RateCue on in the list macOS shows. An entry for RateCue that is already turned on in that list is the earlier version's and does not count for this one. On macOS 27.3 the list is another one and **Request Access** does not show it: see [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273).
 3. **Launch at Login**, only if you use it. Turn it on again in the RateCue menu.
 
 If you saved a model key in **Developer Mode**, macOS may also ask once whether RateCue may use it. Choose **Always Allow**.
@@ -149,6 +171,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 - **RateCue will not open from an account that is not an administrator.** When macOS asks for credentials, enter an administrator's name and password. If RateCue still does not open, sign in to an administrator account on the same Mac, open RateCue from Applications there and approve it as in step 3, then go back to your own account and open it. The second way is the one that has been seen to work, on Dec 5, 2026 with 0.4.1 on a MacBook Air. From a standard account macOS asked for credentials, they were entered, and RateCue did not open. Once it had been opened from an administrator account, it opened from the standard account too. It is not known whether the credentials were entered correctly, and they were not tried a second time, so entering them correctly may be all that is needed. This has been seen on that one Mac.
 - **Every track stays an amber estimate, and the menu says `⚠ Formats Stay Estimates: This Account Is Not an Administrator…`.** Your account is a standard one, and macOS lets only an administrator account read the system log. Choose that line and install the log helper, or use an administrator account: see [The log helper](#the-log-helper-for-an-account-that-is-not-an-administrator). Seen on Dec 10, 2026 with 0.7.0 on a MacBook Air running macOS 27.2.1.
 - **No format appears.** Check that **Monitor Apple Music** is on and that Music is playing. Then check **System Settings → Privacy & Security → Automation** and make sure Music is enabled under RateCue.
+- **Request Access shows nothing, or the Accessibility list in System Settings is empty.** On macOS 27.3 RateCue is given access under **Privacy & Security → System & App Protection Override**, for Music only: see [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273). Seen on Dec 14, 2026 with 0.8.3 on a Mac mini running macOS 27.3.
 - **The DAC changes twice, or ends on the wrong rate.** Another app may be switching it as well. If the RateCue menu shows **⚠ LosslessSwitcher Is Running…**, quit LosslessSwitcher, or turn off **MIDI Setup Switcher** and let RateCue only show the format.
 - **The DAC does not change.** Check that your DAC is the one selected under **Select Output Device**, and that Music is playing through it. RateCue does not reroute audio.
 - **Something else.** See [Troubleshooting](README.md#troubleshooting) in the README, or [open an issue](https://github.com/troylefevre65/RateCue/issues).

@@ -167,7 +167,7 @@ extension RateCueApp {
         prompt.informativeText = """
             RateCue needs Accessibility access to read Music's Lossless panel. This permission can allow an app to control other apps. Manual panel checks only read it; the opt-in beta reader can also open and close Music's Lossless panel.
 
-            Select Request Access to let macOS show its permission prompt. \(MusicFormatPanel.accessibilityGuidance)
+            Select Request Access to ask macOS for its permission prompt. If macOS shows nothing, give the access in System Settings. \(MusicFormatPanel.accessibilityGuidance)
             """
         prompt.addButton(withTitle: "Request Access")
         prompt.addButton(withTitle: "Cancel")
