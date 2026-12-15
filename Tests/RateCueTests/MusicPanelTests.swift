@@ -140,6 +140,8 @@ struct MusicPanelTests {
         let cases: [(MusicFormatPanel.Inspection<Int>, MusicFormatPanel.AutomaticError)] = [
             (.init(result: .noOpenPanel, badge: 1, otherPanelOpen: true), .otherPanelOpen),
             (.init(result: .accessibilityDenied), .accessibilityDenied),
+            (.init(result: .accessWithheld, issue: "Music Accessibility attribute AXWindows failed (error -25211)."),
+             .accessWithheld),
             (.init(result: .unavailable), .unavailable),
             (.init(result: .unavailable, issue: "Incomplete scan"), .inspectionFailed("Incomplete scan"))
         ]
@@ -151,6 +153,99 @@ struct MusicPanelTests {
                     same: ==, check: {}, now: { 0 }, sleep: { _ in }
                 )
             }
+        }
+    }
+
+    // macOS 27.3 answers a trusted app with kAXErrorAPIDisabled while its question about Music is open.
+    @Test func aMessageMacOSRefusesIsToldApartFromAFailedRead() {
+        let refused = MusicFormatPanel.attributeFailure("AXWindows", status: .apiDisabled)
+        #expect(refused.accessWithheld)
+        #expect(!refused.retryable)
+        #expect(refused.detail == "Music Accessibility attribute AXWindows failed (error -25211).")
+        let timedOut = MusicFormatPanel.attributeFailure("AXChildren", status: .cannotComplete)
+        #expect(timedOut.retryable)
+        #expect(!timedOut.accessWithheld)
+        let gone = MusicFormatPanel.attributeFailure("AXRole", status: .invalidUIElement)
+        #expect(!gone.retryable)
+        #expect(!gone.accessWithheld)
+        #expect(gone.detail == "Music Accessibility attribute AXRole failed (error -25202).")
+
+        // The refusal can come at any attribute, and it is the same refusal partway through a scan.
+        func scan(failingWith failure: MusicFormatPanel.Unavailable) -> MusicFormatPanel.Result {
+            let tree = MusicFormatPanel.TreeAccess<PanelNode>(
+                minimized: { _ in false }, children: { _ in throw failure }, role: { $0.role },
+                identifier: { $0.identifier }, value: { $0.value }
+            )
+            return MusicFormatPanel.scan(windows: [window(open: true)], tree: tree, withinBudget: { true })
+        }
+        #expect(scan(failingWith: refused) == .accessWithheld)
+        #expect(scan(failingWith: timedOut) == .unavailable)
+
+        #expect(MusicFormatPanel.actionFailure(.apiDisabled) == .accessWithheld)
+        #expect(MusicFormatPanel.actionFailure(.cannotComplete) == .actionFailed(-25204))
+    }
+
+    @Test func automaticReadReportsARefusalThatComesAfterItStarted() {
+        let reading = MusicFormatPanel.Reading(rate: 44_100, bitDepth: 16)
+        // After the badge was pressed: reported as the refusal, and nothing more is sent.
+        var presses = 0
+        #expect(throws: MusicFormatPanel.AutomaticError.accessWithheld) {
+            _ = try MusicFormatPanel.automaticRead(
+                inspect: { presses == 0 ? .init(result: .noOpenPanel, badge: 1) : .init(result: .accessWithheld) },
+                press: { _ in presses += 1 },
+                dismiss: { _ in Issue.record("Must not dismiss a panel it cannot see.") },
+                same: ==, check: {}, now: { 0 }, sleep: { _ in Issue.record("A refusal is not retried within a read.") }
+            )
+        }
+        #expect(presses == 1)
+
+        // At the press itself.
+        presses = 0
+        #expect(throws: MusicFormatPanel.AutomaticError.accessWithheld) {
+            _ = try MusicFormatPanel.automaticRead(
+                inspect: { .init(result: .noOpenPanel, badge: 1) },
+                press: { _ in presses += 1; throw MusicFormatPanel.actionFailure(.apiDisabled) },
+                dismiss: { _ in Issue.record("An unconfirmed action must not dismiss a panel.") },
+                same: ==, check: {}, now: { 0 }, sleep: { _ in }
+            )
+        }
+        #expect(presses == 1)
+
+        // While it confirms that the panel closed: the refusal, not an unconfirmed close.
+        var state = 0
+        #expect(throws: MusicFormatPanel.AutomaticError.accessWithheld) {
+            _ = try MusicFormatPanel.automaticRead(
+                inspect: { () -> MusicFormatPanel.Inspection<Int> in
+                    switch state {
+                    case 0: .init(result: .noOpenPanel, badge: 1)
+                    case 1: .init(result: .reading(reading), badge: 1, panel: 2)
+                    default: .init(result: .accessWithheld)
+                    }
+                },
+                press: { _ in state = 1 }, dismiss: { _ in state = 2 }, same: ==, check: {},
+                now: { 0 }, sleep: { _ in }
+            )
+        }
+    }
+
+    @Test func onlyAReadThatGotAnAnswerChangesWhatIsKnownOfAccess() {
+        typealias Failure = MusicFormatPanel.AutomaticError
+        #expect(MusicFormatPanel.accessWithheld(afterReadEndingWith: nil) == false)
+        #expect(MusicFormatPanel.accessWithheld(afterReadEndingWith: Failure.accessWithheld) == true)
+        // Each of these ends a read that got some other answer from Music's interface. The last is a read with no
+        // permission at all, where nothing is withheld from a trusted app.
+        let answered: [Failure] = [
+            .inspectionFailed("Music Accessibility attribute AXWindows failed (error -25204)."), .otherPanelOpen,
+            .panelChanged, .timedOut, .unrecognizedFormat, .depthNotShown, .actionFailed(-25204),
+            .closeUnconfirmed("Music's Lossless panel is still open."), .accessibilityDenied
+        ]
+        for failure in answered {
+            #expect(MusicFormatPanel.accessWithheld(afterReadEndingWith: failure) == false)
+        }
+        // These can end a read before any message to Music was answered, so what was known stands.
+        let silent: [Error] = [Failure.unavailable, CancellationError(), MusicObservationError.changedDuringRead]
+        for failure in silent {
+            #expect(MusicFormatPanel.accessWithheld(afterReadEndingWith: failure) == nil)
         }
     }
 

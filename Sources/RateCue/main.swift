@@ -240,6 +240,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var automaticPanelAttempts = 0
     var automaticPanelRetryAt: TimeInterval?
     var automaticPanelStatus: String?
+    /// When macOS last refused a panel read's message to Music while reporting RateCue as trusted.
+    /// Cleared by the next read that gets through.
+    var musicAccessWithheldAt: Date?
     private var lastMessage = ""
     var permissionMessage: String?
     private var settingsError: String?
@@ -947,6 +950,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .diagnostics:
             reply(.success([
                 "text": diagnosticsText(), "accessibilityAccess": MusicFormatPanel.hasAccessibilityAccess,
+                "musicAccessWithheld": musicAccessWithheld != nil,
                 "firstTrackTraceEnabled": firstTrackTraceEnabled, "firstTrackCaptureActive": firstTrackTrace != nil
             ] as [String: Any]))
         case .qualificationSnapshot:

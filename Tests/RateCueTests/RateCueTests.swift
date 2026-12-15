@@ -787,7 +787,8 @@ struct RateCueTests {
     @Test func freshPanelProbeRejectsAnExistingOrUnobservablePanel() {
         for (initial, expected) in [
             (MusicFormatPanel.Result.reading(.init(rate: 96_000, bitDepth: 24)), MusicObserver.FreshPanelError.alreadyOpen),
-            (.unrecognizedFormat, .alreadyOpen), (.unavailable, .unavailable), (.accessibilityDenied, .accessibilityDenied)
+            (.unrecognizedFormat, .alreadyOpen), (.unavailable, .unavailable), (.accessibilityDenied, .accessibilityDenied),
+            (.accessWithheld, .accessWithheld)
         ] {
             var ready = false
             do {
@@ -824,6 +825,46 @@ struct RateCueTests {
         // The error a panel check gives carries the text for the Mac it runs on.
         let error = MusicObserver.FreshPanelError.accessibilityDenied.errorDescription
         #expect(error?.hasPrefix(MusicFormatPanel.accessibilityGuidance) == true)
+    }
+
+    @Test func withheldAccessTextNamesTheQuestionOnlyWhereMacOSAsksIt() throws {
+        func version(_ major: Int, _ minor: Int) -> OperatingSystemVersion {
+            OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 0)
+        }
+        for perApp in [version(27, 3), version(27, 4), version(28, 0)] {
+            let summary = MusicFormatPanel.accessWithheldSummary(for: perApp)
+            #expect(summary.contains("has not let RateCue reach Music"))
+            #expect(summary.contains("waiting for your answer"))
+            let guidance = MusicFormatPanel.accessWithheldGuidance(for: perApp)
+            #expect(guidance.contains("reports Accessibility access as enabled"))
+            #expect(guidance.contains("Allow Until Tomorrow"))
+            #expect(guidance.contains("System & App Protection Override"))
+            #expect(guidance.contains("from Ask First to Always"))
+            #expect(!guidance.contains("Device Control and Data Access"))
+            #expect(MusicFormatPanel.accessEnabledNote(for: perApp).contains("Ask First"))
+        }
+        // Earlier macOS asks no such question. The same error there is a refusal with no prompt to answer.
+        for earlier in [version(15, 0), version(26, 4), version(27, 2)] {
+            let summary = MusicFormatPanel.accessWithheldSummary(for: earlier)
+            #expect(summary.contains("-25211"))
+            #expect(!summary.contains("question"))
+            let guidance = MusicFormatPanel.accessWithheldGuidance(for: earlier)
+            #expect(guidance.contains("reports Accessibility access as enabled"))
+            #expect(guidance.contains("Device Control and Data Access"))
+            #expect(!guidance.contains("Ask First"))
+            #expect(!guidance.contains("System & App Protection Override"))
+            #expect(MusicFormatPanel.accessEnabledNote(for: earlier).isEmpty)
+        }
+        // The session log and the menu get the one-line text; a panel check's error gets the steps.
+        #expect(MusicFormatPanel.AutomaticError.accessWithheld.errorDescription == MusicFormatPanel.accessWithheldSummary)
+        let error = MusicObserver.FreshPanelError.accessWithheld.errorDescription
+        #expect(error?.hasPrefix(MusicFormatPanel.accessWithheldGuidance) == true)
+
+        // A probe names it apart from a missing permission and from a view it could not read.
+        let probe = try MusicObserver.probePlayingFormat(
+            trackID: { "track" }, trackRate: { 44_100 }, panel: { .accessWithheld }, stillPlaying: { true }
+        )
+        #expect(probe.losslessPanel?.status == "accessWithheld")
     }
 
     @Test func freshPanelProbeRejectsATrackChangeDuringThePanelRead() {

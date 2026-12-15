@@ -79,6 +79,7 @@ extension RateCueApp {
                   self.epoch == selectedEpoch, self.previousMusicPID == pid else { return }
             switch outcome {
             case let .success(reading):
+                self.notePanelAccess(afterReadEndingWith: nil)
                 if !self.acceptPanelReading(
                     reading, epoch: selectedEpoch, trackID: trackID, pid: pid,
                     automatic: true, allowMIDISwitch: true
@@ -87,6 +88,7 @@ extension RateCueApp {
                         + MusicFormatPanel.automaticRetryDelay(attempts: attempts, depthNotShown: false)
                 }
             case let .failure(error):
+                self.notePanelAccess(afterReadEndingWith: error)
                 let depthNotShown = (error as? MusicFormatPanel.AutomaticError) == .depthNotShown
                 let delay = MusicFormatPanel.automaticRetryDelay(attempts: attempts, depthNotShown: depthNotShown)
                 let message = "\(error.localizedDescription) Next check in \(Int(delay)) s."
@@ -123,10 +125,13 @@ extension RateCueApp {
                 alert("Music panel check failed", detail: error.localizedDescription)
                 return
             }
+            musicAccessWithheldAt = reading == .accessWithheld ? Date() : nil
             let text: String
             switch reading {
             case .accessibilityDenied:
                 text = "\(MusicFormatPanel.accessibilityGuidance) This manual check only reads the panel."
+            case .accessWithheld:
+                text = "\(MusicFormatPanel.accessWithheldGuidance) This manual check only reads the panel."
             case .unavailable:
                 text = "Music's Now Playing view could not be observed reliably. Make the Now Playing view visible and try again."
             case .noOpenPanel:
@@ -157,9 +162,43 @@ extension RateCueApp {
         }
     }
 
+    /// A read cut short by something other than Music's interface leaves what was known as it was.
+    func notePanelAccess(afterReadEndingWith error: Error?) {
+        guard let withheld = MusicFormatPanel.accessWithheld(afterReadEndingWith: error) else { return }
+        musicAccessWithheldAt = withheld ? Date() : nil
+    }
+
+    /// When macOS refused the last panel read, for as long as it still reports RateCue as trusted.
+    /// Without that report the permission is missing, and nothing is being withheld.
+    var musicAccessWithheld: Date? {
+        MusicFormatPanel.hasAccessibilityAccess ? musicAccessWithheldAt : nil
+    }
+
+    /// macOS can report access as enabled and still hold a read back, so the last read has its say here too.
+    var accessibilityAccessText: String {
+        guard MusicFormatPanel.hasAccessibilityAccess else { return "not enabled" }
+        guard let withheld = musicAccessWithheld else { return "enabled" }
+        return "enabled, but macOS withheld the last panel read from Music (\(Self.whenText(withheld)))"
+    }
+
+    /// The state is from the last read and can be a day old, so the day is named once it is not today.
+    static func whenText(_ date: Date) -> String {
+        date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .standard)
+    }
+
     @objc func showAccessibilityAccess() {
+        if let withheld = musicAccessWithheld {
+            // RateCue sends Music nothing from here: asking again would only make macOS ask again.
+            alert("macOS has not let RateCue reach Music", detail: """
+                \(MusicFormatPanel.accessWithheldGuidance)
+
+                This is from RateCue's last panel read (\(Self.whenText(withheld))). If you have answered macOS since then, RateCue finds out at its next panel read.
+                """)
+            return
+        }
         if MusicFormatPanel.hasAccessibilityAccess {
-            alert("Accessibility access enabled", detail: "macOS reports that this running RateCue build can access Music's interface. Manual panel checks only read it; the opt-in beta reader can also open and close its Lossless panel.")
+            let note = MusicFormatPanel.accessEnabledNote(for: ProcessInfo.processInfo.operatingSystemVersion)
+            alert("Accessibility access enabled", detail: "macOS reports that this running RateCue build can access Music's interface. Manual panel checks only read it; the opt-in beta reader can also open and close its Lossless panel.\(note)")
             return
         }
         let prompt = NSAlert()

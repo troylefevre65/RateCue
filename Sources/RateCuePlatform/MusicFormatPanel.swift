@@ -12,10 +12,60 @@ public enum MusicFormatPanel {
 
     /// macOS 27.3 took apps like RateCue out of the Accessibility list and gives the permission one controlled app at a time.
     public static func accessibilityGuidance(for macOS: OperatingSystemVersion) -> String {
-        if (macOS.majorVersion, macOS.minorVersion) >= (27, 3) {
+        if givesAccessPerApp(macOS) {
             return "In RateCue, choose Accessibility Access to check permission. In System Settings > Privacy & Security, open System & App Protection Override; the Accessibility list there does not hold RateCue. Remove RateCue if it is listed, add it, select Choose Apps, and add Music."
         }
         return "In RateCue, choose Accessibility Access to check or request permission. In System Settings > Privacy & Security, look for Device Control and Data Access or Accessibility, depending on macOS."
+    }
+
+    private static func givesAccessPerApp(_ macOS: OperatingSystemVersion) -> Bool {
+        (macOS.majorVersion, macOS.minorVersion) >= (27, 3)
+    }
+
+    /// One line for the session log and the menu, where it is repeated with each retry.
+    public static var accessWithheldSummary: String {
+        accessWithheldSummary(for: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    /// macOS reports RateCue as trusted and still refuses its messages to Music. macOS 27.3 does that while Music
+    /// is at Ask First for RateCue and its question has no answer yet.
+    public static func accessWithheldSummary(for macOS: OperatingSystemVersion) -> String {
+        if givesAccessPerApp(macOS) {
+            return "macOS has not let RateCue reach Music. It may be waiting for your answer to its question about RateCue and Music."
+        }
+        return "macOS refused RateCue's message to Music, though it reports Accessibility access as enabled (Accessibility error -25211)."
+    }
+
+    /// What to do about it, for an alert.
+    public static var accessWithheldGuidance: String {
+        accessWithheldGuidance(for: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    public static func accessWithheldGuidance(for macOS: OperatingSystemVersion) -> String {
+        if givesAccessPerApp(macOS) {
+            return "macOS reports Accessibility access as enabled, and has not let RateCue reach Music. With Music at Ask First for RateCue, macOS asks before it does: look for its question about letting RateCue temporarily control Music, and choose Allow Until Tomorrow. To stop the question, open System Settings > Privacy & Security > System & App Protection Override, open RateCue's entry, and change Music from Ask First to Always."
+        }
+        return "macOS reports Accessibility access as enabled, and refused RateCue's message to Music (Accessibility error -25211). In System Settings > Privacy & Security, look for Device Control and Data Access or Accessibility, depending on macOS. Remove RateCue there and add it again."
+    }
+
+    /// Added to the alert that says access is enabled: on macOS 27.3 that alone does not let a read through.
+    public static func accessEnabledNote(for macOS: OperatingSystemVersion) -> String {
+        givesAccessPerApp(macOS)
+            ? " With Music at Ask First for RateCue, macOS may still ask before a panel read."
+            : ""
+    }
+
+    /// What a panel read that just ended says about macOS withholding RateCue's messages from Music.
+    /// nil when its ending does not tell: Music was gone, the track changed or the read was cancelled, and that
+    /// can come before any message is answered.
+    public static func accessWithheld(afterReadEndingWith error: Error?) -> Bool? {
+        guard let error else { return false }
+        guard let panelError = error as? AutomaticError else { return nil }
+        switch panelError {
+        case .accessWithheld: return true
+        case .unavailable: return nil
+        default: return false
+        }
     }
 
     public static let automaticProbeDelay: TimeInterval = 2
@@ -46,6 +96,8 @@ public enum MusicFormatPanel {
 
     public enum Result: Equatable, Sendable {
         case accessibilityDenied
+        /// macOS reports RateCue as trusted and refused its message to Music.
+        case accessWithheld
         case unavailable
         case noOpenPanel
         case unrecognizedFormat
@@ -53,12 +105,13 @@ public enum MusicFormatPanel {
     }
 
     public enum AutomaticError: LocalizedError, Equatable {
-        case accessibilityDenied, unavailable, inspectionFailed(String), otherPanelOpen, panelChanged
+        case accessibilityDenied, accessWithheld, unavailable, inspectionFailed(String), otherPanelOpen, panelChanged
         case timedOut, unrecognizedFormat, depthNotShown, actionFailed(Int32), closeUnconfirmed(String)
 
         public var errorDescription: String? {
             switch self {
             case .accessibilityDenied: "Accessibility access is not enabled."
+            case .accessWithheld: MusicFormatPanel.accessWithheldSummary
             case .unavailable: "Music's Now Playing view is unavailable."
             case let .inspectionFailed(detail): detail
             case .otherPanelOpen: "Another Music panel is open; automatic reading was skipped."
@@ -108,7 +161,8 @@ public enum MusicFormatPanel {
             )
             return inspect(windows: windows, tree: tree, withinBudget: { ProcessInfo.processInfo.systemUptime < deadline })
         } catch let error as Unavailable {
-            return Inspection(result: .unavailable, issue: error.detail, retryable: error.retryable)
+            return Inspection(result: error.accessWithheld ? .accessWithheld : .unavailable,
+                              issue: error.detail, retryable: error.retryable)
         } catch {
             return Inspection(result: .unavailable, issue: "Music Accessibility read failed: \(error.localizedDescription)")
         }
@@ -194,7 +248,8 @@ public enum MusicFormatPanel {
                               panel: panels.count == 1 ? panels.first?.0 : nil,
                               otherPanelOpen: otherPanelOpen, issue: issue)
         } catch let error as Unavailable {
-            return Inspection(result: .unavailable, issue: error.detail, retryable: error.retryable)
+            return Inspection(result: error.accessWithheld ? .accessWithheld : .unavailable,
+                              issue: error.detail, retryable: error.retryable)
         } catch {
             return Inspection(result: .unavailable, issue: "Music Accessibility read failed: \(error.localizedDescription)")
         }
@@ -214,11 +269,11 @@ public enum MusicFormatPanel {
             inspect: { inspect(pid: pid) },
             press: { element in
                 let result = AXUIElementPerformAction(element, kAXPressAction as CFString)
-                guard result == .success else { throw AutomaticError.actionFailed(result.rawValue) }
+                guard result == .success else { throw actionFailure(result) }
             },
             dismiss: { element in
                 let result = AXUIElementPerformAction(element, kAXCancelAction as CFString)
-                guard result == .success else { throw AutomaticError.actionFailed(result.rawValue) }
+                guard result == .success else { throw actionFailure(result) }
             },
             same: { CFEqual($0, $1) },
             check: {
@@ -230,6 +285,10 @@ public enum MusicFormatPanel {
             now: { ProcessInfo.processInfo.systemUptime },
             sleep: Thread.sleep(forTimeInterval:)
         )
+    }
+
+    static func actionFailure(_ status: AXError) -> AutomaticError {
+        status == .apiDisabled ? .accessWithheld : .actionFailed(status.rawValue)
     }
 
     static func checkAutomaticInteraction(checkAvailability: () throws -> Void, validatePlayback: () throws -> Void) throws {
@@ -267,6 +326,7 @@ public enum MusicFormatPanel {
                 switch closed.result {
                 case .noOpenPanel: break
                 case .accessibilityDenied: throw AutomaticError.accessibilityDenied
+                case .accessWithheld: throw AutomaticError.accessWithheld
                 case .unavailable:
                     guard now() < closeDeadline else {
                         throw AutomaticError.closeUnconfirmed(closed.issue ?? "Music's view could not be read.")
@@ -299,6 +359,7 @@ public enum MusicFormatPanel {
                 switch closed.result {
                 case .noOpenPanel: break
                 case .accessibilityDenied: throw AutomaticError.accessibilityDenied
+                case .accessWithheld: throw AutomaticError.accessWithheld
                 case .unavailable:
                     guard now() < closeDeadline else {
                         throw AutomaticError.closeUnconfirmed(closed.issue ?? "Music's view could not be read.")
@@ -322,6 +383,7 @@ public enum MusicFormatPanel {
         }
         switch initial.result {
         case .accessibilityDenied: throw AutomaticError.accessibilityDenied
+        case .accessWithheld: throw AutomaticError.accessWithheld
         case .unavailable: throw initial.issue.map(AutomaticError.inspectionFailed) ?? AutomaticError.unavailable
         case .reading, .unrecognizedFormat: throw AutomaticError.panelChanged
         case .noOpenPanel: break
@@ -339,6 +401,7 @@ public enum MusicFormatPanel {
             try check()
             switch observation.result {
             case .accessibilityDenied: throw AutomaticError.accessibilityDenied
+            case .accessWithheld: throw AutomaticError.accessWithheld
             case .unavailable: throw observation.issue.map(AutomaticError.inspectionFailed) ?? AutomaticError.unavailable
             case .noOpenPanel:
                 if observedPanel != nil { throw AutomaticError.panelChanged }
@@ -357,6 +420,7 @@ public enum MusicFormatPanel {
         try check()
         let latest = try observe(until: now() + 1)
         if latest.result == .accessibilityDenied { throw AutomaticError.accessibilityDenied }
+        if latest.result == .accessWithheld { throw AutomaticError.accessWithheld }
         if latest.result == .unavailable {
             throw latest.issue.map(AutomaticError.inspectionFailed) ?? AutomaticError.unavailable
         }
@@ -382,6 +446,7 @@ public enum MusicFormatPanel {
             switch closed.result {
             case .noOpenPanel: return try outcome.get()
             case .accessibilityDenied: throw AutomaticError.accessibilityDenied
+            case .accessWithheld: throw AutomaticError.accessWithheld
             case .unavailable: detail = closed.issue ?? "Music's view could not be read."
             case .reading, .unrecognizedFormat:
                 guard let currentBadge = closed.badge, same(badge, currentBadge),
@@ -393,9 +458,18 @@ public enum MusicFormatPanel {
         }
     }
 
-    private struct Unavailable: Error {
+    struct Unavailable: Error {
         let detail: String
         var retryable = false
+        /// macOS refused the message before it reached Music.
+        var accessWithheld = false
+    }
+
+    /// `inspect(pid:)` sends nothing unless macOS reports RateCue as trusted, so `kAXErrorAPIDisabled` here is
+    /// macOS refusing one message, not a missing permission.
+    static func attributeFailure(_ name: String, status: AXError) -> Unavailable {
+        Unavailable(detail: "Music Accessibility attribute \(name) failed (error \(status.rawValue)).",
+                    retryable: status == .cannotComplete, accessWithheld: status == .apiDisabled)
     }
 
     private static func nowPlayingRoots<Node>(
@@ -425,10 +499,7 @@ public enum MusicFormatPanel {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, name as CFString, &value)
         if status == .noValue || status == .attributeUnsupported { return nil }
-        guard status == .success, let result = value as? T else {
-            throw Unavailable(detail: "Music Accessibility attribute \(name) failed (error \(status.rawValue)).",
-                              retryable: status == .cannotComplete)
-        }
+        guard status == .success, let result = value as? T else { throw attributeFailure(name, status: status) }
         return result
     }
 
