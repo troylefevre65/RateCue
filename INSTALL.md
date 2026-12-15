@@ -49,10 +49,10 @@ macOS 27.3 moved this permission and gives it one app at a time. This is what wa
 - RateCue is given access under **Privacy & Security → System & App Protection Override**. There you choose which apps RateCue may control. It needs Music and nothing else.
 - **Request Access** in the RateCue menu showed nothing. macOS did not show its prompt, and RateCue does not open System Settings itself.
 
-To give RateCue access:
+To give RateCue access, when **Music Evidence → Accessibility Access…** says that it is not enabled:
 
 1. Open **System Settings → Privacy & Security → System & App Protection Override**.
-2. If RateCue is already in the list, remove it. That entry is an earlier version's and does not count for this one.
+2. If RateCue is already in the list, remove it. macOS is not taking that entry for the version you are running.
 3. Add RateCue. macOS shows **Choose Apps for “RateCue.app” to Control**. Click **Choose Apps**. **Override System Protections** would let RateCue control the whole Mac, which it does not need.
 4. Add **Music** to the apps RateCue may control, and click **Done**. Music was left at **Ask First**, and that was enough.
 5. In the RateCue menu choose **Music Evidence → Accessibility Access…**. It says that access is enabled.
@@ -116,7 +116,14 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
-Accessibility access, if you gave it, belongs to the signature of the app you gave it to. The downloads 0.8.0 to 0.8.3 each have a signature of their own. The downloads up to 0.7.0 share one, and 0.8.4 carries it again. After an update that changes the signature, **Music Evidence → Accessibility Access…** says that access is not enabled, and you give it again. An update to 0.8.4 from 0.8.0 to 0.8.3 is one of those. On macOS 27.3 follow [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273). Seen on Dec 14, 2026, when 0.8.3 replaced 0.8.2: macOS still had the entry for 0.8.2 and did not take it for 0.8.3. Not yet seen on macOS 27.3: an update between two downloads that share a signature.
+Accessibility access, if you gave it, does not always come through an update. After one, choose **Music Evidence → Accessibility Access…**. If it says that access is not enabled, give it again. On macOS 27.3 follow [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273).
+
+Both outcomes were seen on Dec 14, 2026, on one Mac mini with macOS 27.3:
+
+- **0.8.3 replaced 0.8.2, and the access was lost.** macOS still had the entry for 0.8.2 and did not take it for 0.8.3.
+- **0.8.4 replaced 0.8.3, and the access was kept.** It had been given to 0.8.3 that afternoon under **System & App Protection Override**, with Music as the app to control. RateCue said that access was enabled, and it still said so a day later. Nothing was given again. Music was read without the Automation prompt too. No panel has been read with that access yet.
+
+Why one was lost and the other kept is not known. The signature of the download changed in both: the downloads 0.8.0 to 0.8.3 each have a signature of their own, and 0.8.4 carries the one the downloads up to 0.7.0 share. Before macOS 27.3 the access was lost with an update: the notes for 0.8.3 record that on a MacBook Air with macOS 27.2.1. Not yet seen on macOS 27.3: an update between two downloads that share a signature. The [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged both times.
 
 ### Updating to 0.5.0 from an earlier version
 
