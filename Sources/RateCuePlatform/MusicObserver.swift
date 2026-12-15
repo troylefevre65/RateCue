@@ -233,6 +233,7 @@ public enum MusicObserver {
         let reading: FormatProbe.Panel? = switch panel?() {
         case .none: nil
         case .accessibilityDenied: .init(status: "accessibilityDenied")
+        case .accessWithheld: .init(status: "accessWithheld")
         case .unavailable: .init(status: "unavailable")
         case .noOpenPanel: .init(status: "noOpenPanel")
         case .unrecognizedFormat: .init(status: "unrecognizedFormat")
@@ -243,12 +244,13 @@ public enum MusicObserver {
     }
 
     enum FreshPanelError: LocalizedError, Equatable {
-        case notPlaying, accessibilityDenied, unavailable, alreadyOpen, unrecognizedFormat, timedOut
+        case notPlaying, accessibilityDenied, accessWithheld, unavailable, alreadyOpen, unrecognizedFormat, timedOut
 
         var errorDescription: String? {
             switch self {
             case .notPlaying: "Music must be playing before starting the panel check."
             case .accessibilityDenied: "\(MusicFormatPanel.accessibilityGuidance) For CLI checks, also allow your terminal."
+            case .accessWithheld: "\(MusicFormatPanel.accessWithheldGuidance) For CLI checks, also allow your terminal."
             case .unavailable: "Music's Now Playing panel could not be observed reliably."
             case .alreadyOpen: "Close Music's Lossless panel before starting the fresh-panel check."
             case .unrecognizedFormat: "Music's open panel did not show one recognizable ALAC format."
@@ -331,6 +333,7 @@ public enum MusicObserver {
         switch initialPanel {
         case .noOpenPanel: break
         case .accessibilityDenied: throw FreshPanelError.accessibilityDenied
+        case .accessWithheld: throw FreshPanelError.accessWithheld
         case .unavailable: throw FreshPanelError.unavailable
         case .reading, .unrecognizedFormat: throw FreshPanelError.alreadyOpen
         }
@@ -353,6 +356,7 @@ public enum MusicObserver {
             case .noOpenPanel:
                 sleep(min(0.2, max(0, deadline - now())))
             case .accessibilityDenied: throw FreshPanelError.accessibilityDenied
+            case .accessWithheld: throw FreshPanelError.accessWithheld
             case .unavailable: throw FreshPanelError.unavailable
             case .unrecognizedFormat: throw FreshPanelError.unrecognizedFormat
             }

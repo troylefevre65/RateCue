@@ -252,7 +252,7 @@ extension RateCueApp {
             Depth detection: \(depthDetectionMilliseconds.map { "\($0) ms" } ?? "—")
             Bit-depth posterior: \(depthDiagnosticText())
             Music monitoring: \(automation ? "on" : "off")
-            Accessibility access: \(MusicFormatPanel.hasAccessibilityAccess ? "enabled" : "not enabled")
+            Accessibility access: \(accessibilityAccessText)
             Automatic panel reading: \(settings.autoReadMusicPanel ? "on" : "off")
             Automatic depth: \(automaticPanelStatus ?? "No automatic check result")
             MIDI Setup Switcher: \(settings.midiSetupSwitcher ? "on" : "off")\(midiSetupStatus.map { "; \($0)" } ?? "")

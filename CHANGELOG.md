@@ -2,6 +2,20 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Fixed
+
+- **RateCue says when macOS has not let it reach Music.** On macOS 27.3, with Music at **Ask First** for RateCue, macOS asks before a panel read: **Allow “RateCue.app” to temporarily control “Music.app”?** Until the question is answered, macOS refuses RateCue's messages to Music and still reports Accessibility access as enabled. 0.8.4 logged each refusal as `Automatic panel read: Music Accessibility attribute AXWindows failed (error -25211)`, and its **Accessibility Access…** said that access was enabled. A listener who missed the question had nothing in RateCue to point to it. Now:
+  - The session log and the **Automatic depth** line under **Advanced Diagnostics** say `macOS has not let RateCue reach Music. It may be waiting for your answer to its question about RateCue and Music.`
+  - **Music Evidence → Accessibility Access…** says *macOS has not let RateCue reach Music* when the last panel read was refused, with what to do: answer the question with **Allow Until Tomorrow**, or change Music from **Ask First** to **Always** under **System & App Protection Override**. It gives the time of that read. When no read has been refused, it says on macOS 27.3 that macOS may still ask before a panel read.
+  - **Read Open Music Lossless Panel…** and `probe-format` say it too, and `probe-format --panel` gives the panel status `accessWithheld`.
+  - Copy Diagnostics and `app diagnostics` say `Accessibility access: enabled, but macOS withheld the last panel read from Music`, with the time. `app diagnostics` also has `musicAccessWithheld`, true or false.
+- RateCue goes by its last panel read and sends Music nothing more to find out. It learns of your answer at the next panel read, so **Accessibility Access…** can still say that macOS has not let it reach Music for some minutes after you answered. The reader tries again as often as it did.
+- Before macOS 27.3, where macOS asks no such question, the same refusal has its own text, with the error and the place in System Settings. No case of it has been seen there.
+
+Not covered: none of this text has been seen in the app. On the one Mac where macOS asked the question, Music has been at **Always** for RateCue since, and macOS refuses nothing there. The tests hold the refusal as the reader meets it, and each text. Whether macOS gives the same error after **Not Now**, or on a later day before it asks again, is not known, and the text says *may be waiting* for that reason. `ratecue_get_app_info` gives `accessibilityAccess` as macOS reports it, as before.
+
 ## [0.8.4] - 2026-12-14
 
 ### Changed
