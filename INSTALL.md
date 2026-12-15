@@ -54,12 +54,19 @@ To give RateCue access, when **Music Evidence → Accessibility Access…** says
 1. Open **System Settings → Privacy & Security → System & App Protection Override**.
 2. If RateCue is already in the list, remove it. macOS is not taking that entry for the version you are running.
 3. Add RateCue. macOS shows **Choose Apps for “RateCue.app” to Control**. Click **Choose Apps**. **Override System Protections** would let RateCue control the whole Mac, which it does not need.
-4. Add **Music** to the apps RateCue may control, and click **Done**. Music was left at **Ask First**, and that was enough.
+4. Add **Music** to the apps RateCue may control, and click **Done**. Music is added at **Ask First**. That is enough for step 5, and macOS then asks once more at the first panel read: see below.
 5. In the RateCue menu choose **Music Evidence → Accessibility Access…**. It says that access is enabled.
 
 The sheet in step 4 has a **Live Activity** switch. macOS says there that RateCue's activity always appears in the menu bar while it is controlling another app, and that the switch adds a Live Activity.
 
-Not yet seen: a panel read with Music at **Ask First**. macOS may ask before one.
+**When macOS asks to let RateCue control Music.** With Music at **Ask First**, macOS asks before RateCue's first panel read. It shows **Allow “RateCue.app” to temporarily control “Music.app”?**, with **Not Now** and **Allow Until Tomorrow**. Its text says that RateCue can then access everything in Music and control it as you would, until tomorrow. RateCue uses the access to read the Lossless panel and, with **Automatically Read Music Panel** on, to open and close it.
+
+- Click **Allow Until Tomorrow** to let RateCue read the panel. Going by that name, macOS asks again on another day.
+- Until you answer, each panel read fails. The session log has `Automatic panel read: Music Accessibility attribute AXWindows failed (error -25211)`, and **Accessibility Access…** still says that access is enabled. RateCue does not say that macOS is waiting for an answer.
+- The format in the menu does not wait for the answer. Music's decoder confirmed the track here while the question was still open.
+- To stop the question, open **System Settings → Privacy & Security → System & App Protection Override**, open RateCue's entry, and change Music from **Ask First** to **Always**. macOS asks you to confirm with your password.
+
+Seen on Dec 15, 2026, with 0.8.4 on the same Mac mini. The question came one second after RateCue's first panel read and was answered with **Allow Until Tomorrow** a minute later. Two minutes after that the Music entry was changed in System Settings, and macOS then reported the access as allowed, where it had reported ask. At the next track, at 3:22 PM, RateCue read the panel: the session log has `Music's panel reads 96 kHz / 24-bit`. Not yet seen: a panel read after **Allow Until Tomorrow** alone, what follows **Not Now**, and the question on a later day.
 
 ## The log helper, for an account that is not an administrator
 
@@ -121,7 +128,7 @@ Accessibility access, if you gave it, does not always come through an update. Af
 Both outcomes were seen on Dec 14, 2026, on one Mac mini with macOS 27.3:
 
 - **0.8.3 replaced 0.8.2, and the access was lost.** macOS still had the entry for 0.8.2 and did not take it for 0.8.3.
-- **0.8.4 replaced 0.8.3, and the access was kept.** It had been given to 0.8.3 that afternoon under **System & App Protection Override**, with Music as the app to control. RateCue said that access was enabled, and it still said so a day later. Nothing was given again. Music was read without the Automation prompt too. No panel has been read with that access yet.
+- **0.8.4 replaced 0.8.3, and the access was kept.** It had been given to 0.8.3 that afternoon under **System & App Protection Override**, with Music as the app to control. RateCue said that access was enabled, and it still said so a day later. Nothing was given again. Music was read without the Automation prompt too. The first panel read with that access, on Dec 15, brought up a question from macOS: see [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273).
 
 Why one was lost and the other kept is not known. The signature of the download changed in both: the downloads 0.8.0 to 0.8.3 each have a signature of their own, and 0.8.4 carries the one the downloads up to 0.7.0 share. Before macOS 27.3 the access was lost with an update: the notes for 0.8.3 record that on a MacBook Air with macOS 27.2.1. Not yet seen on macOS 27.3: an update between two downloads that share a signature. The [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged both times.
 
@@ -179,6 +186,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 - **Every track stays an amber estimate, and the menu says `⚠ Formats Stay Estimates: This Account Is Not an Administrator…`.** Your account is a standard one, and macOS lets only an administrator account read the system log. Choose that line and install the log helper, or use an administrator account: see [The log helper](#the-log-helper-for-an-account-that-is-not-an-administrator). Seen on Dec 10, 2026 with 0.7.0 on a MacBook Air running macOS 27.2.1.
 - **No format appears.** Check that **Monitor Apple Music** is on and that Music is playing. Then check **System Settings → Privacy & Security → Automation** and make sure Music is enabled under RateCue.
 - **Request Access shows nothing, or the Accessibility list in System Settings is empty.** On macOS 27.3 RateCue is given access under **Privacy & Security → System & App Protection Override**, for Music only: see [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273). Seen on Dec 14, 2026 with 0.8.3 on a Mac mini running macOS 27.3.
+- **macOS asks whether RateCue may temporarily control Music.** The question is **Allow “RateCue.app” to temporarily control “Music.app”?**. RateCue is reading Music's Lossless panel, and on macOS 27.3 Music is at **Ask First** for it. **Allow Until Tomorrow** lets it read. [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273) says what the question means and how to stop it.
 - **The DAC changes twice, or ends on the wrong rate.** Another app may be switching it as well. If the RateCue menu shows **⚠ LosslessSwitcher Is Running…**, quit LosslessSwitcher, or turn off **MIDI Setup Switcher** and let RateCue only show the format.
 - **The DAC does not change.** Check that your DAC is the one selected under **Select Output Device**, and that Music is playing through it. RateCue does not reroute audio.
 - **Something else.** See [Troubleshooting](README.md#troubleshooting) in the README, or [open an issue](https://github.com/troylefevre65/RateCue/issues).
