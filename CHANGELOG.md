@@ -2,7 +2,7 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.8.5] - 2026-12-15
 
 ### Fixed
 
@@ -13,6 +13,8 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
   - Copy Diagnostics and `app diagnostics` say `Accessibility access: enabled, but macOS withheld the last panel read from Music`, with the time. `app diagnostics` also has `musicAccessWithheld`, true or false.
 - RateCue goes by its last panel read and sends Music nothing more to find out. It learns of your answer at the next panel read, so **Accessibility Access…** can still say that macOS has not let it reach Music for some minutes after you answered. The reader tries again as often as it did.
 - Before macOS 27.3, where macOS asks no such question, the same refusal has its own text, with the error and the place in System Settings. No case of it has been seen there.
+
+The download is signed as 0.8.4 is, with the `RateCue Local Development` identity. An update from 0.8.4 leaves the signature as it was, and the access given to 0.8.4 should stand. That has not been seen: no update between two downloads that share a signature has been made on macOS 27.3.
 
 Not covered: none of this text has been seen in the app. On the one Mac where macOS asked the question, Music has been at **Always** for RateCue since, and macOS refuses nothing there. The tests hold the refusal as the reader meets it, and each text. Whether macOS gives the same error after **Not Now**, or on a later day before it asks again, is not known, and the text says *may be waiting* for that reason. `ratecue_get_app_info` gives `accessibilityAccess` as macOS reports it, as before.
 
@@ -304,6 +306,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.8.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.5
 [0.8.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.4
 [0.8.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.3
 [0.8.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.2
