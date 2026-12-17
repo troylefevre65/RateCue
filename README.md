@@ -223,6 +223,7 @@ Use **Advanced Diagnostics → Copy Diagnostics** for a status summary designed 
 - [Installing RateCue](INSTALL.md): download, first launch, permissions, updating and uninstalling.
 - [How RateCue compares](COMPARISON.md): what it does differently from LosslessSwitcher and other rate switchers, and where they are ahead.
 - [For developers and engineers](DEVELOPER-ENGINEER.md): the architecture, detection and confirmation in detail, Core Audio reads and writes, the command reference, Developer Mode and the MCP adapter.
+- [How Apple Music behaves](MUSIC-BEHAVIOR.md): what RateCue has seen Music do, in one page: each behavior with its dates and counts, what was seen once or never explained, and what was never looked at.
 - [Specification](SPECIFICATION.md): observable behavior, confidence model, privacy boundaries, and release criteria.
 - [Development and test plan](PLAN.md): CLI cookbook, lab procedures, measured results, and outstanding qualification gates.
 - [Proposed local agent and MCP adapter](MCP-SPECIFICATION.md): staged evaluation of diagnostics and format estimation, with a [development plan](MCP-PLAN.md).

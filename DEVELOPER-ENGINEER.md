@@ -2574,6 +2574,7 @@ The menu's **About RateCue**, **Help**, and **Credits** entries show the install
 
 ## Related documents
 
+- [How Apple Music behaves](MUSIC-BEHAVIOR.md): the observations on this page in short, arranged by Music's behavior, with what was seen once or never explained and what was never looked at.
 - [Specification](SPECIFICATION.md): the required behavior, the confidence model, the privacy boundaries and the release criteria.
 - [Development and test plan](PLAN.md): the CLI cookbook, lab procedures, measured results and outstanding qualification gates.
 - [Local agent and MCP adapter specification](MCP-SPECIFICATION.md) and its [development plan](MCP-PLAN.md).
