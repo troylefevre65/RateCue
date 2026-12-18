@@ -18,6 +18,8 @@ The download is signed as 0.8.4 is, with the `RateCue Local Development` identit
 
 Not covered: none of this text has been seen in the app. On the one Mac where macOS asked the question, Music has been at **Always** for RateCue since, and macOS refuses nothing there. The tests hold the refusal as the reader meets it, and each text. Whether macOS gives the same error after **Not Now**, or on a later day before it asks again, is not known, and the text says *may be waiting* for that reason. `ratecue_get_app_info` gives `accessibilityAccess` as macOS reports it, as before.
 
+Seen since the release. On Dec 15, 2026, 0.8.5 replaced 0.8.4 on that Mac mini, from the download, and the access was kept. It is the first update seen on macOS 27.3 between two downloads that share a signature. RateCue reported the access as enabled ten seconds after it started, with nothing given again, and still did on Dec 18 in the same process. macOS reported the access as allowed, as it had since the Music entry was changed to **Always** an hour before. Music was read without a new Automation prompt, and the settings were kept. Music played through the update: RateCue was off for about a second, found the device already at the track's format and changed nothing. No panel read has been seen with 0.8.5, and none of the new text. [INSTALL.md](INSTALL.md#updating) lists the three updates seen on macOS 27.3, and the [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged.
+
 ## [0.8.4] - 2026-12-14
 
 ### Changed
