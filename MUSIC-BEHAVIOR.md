@@ -253,6 +253,7 @@ The last three are not in the guide. Each says what it rests on.
 ## 15. Not looked at, or nothing recorded
 
 - **Outputs.** Only the Eitr 2 and a MacBook Air's own speakers. Not AirPlay, Bluetooth, AirPods or headphones, where Music may report another rendition or codec for a Dolby Atmos track.
+- **Virtual devices and processing in the path.** A room-correction or equalizer program that installs a virtual output, such as Dirac Live Processor, with Music playing to it and the program playing to the DAC. From the source, RateCue shows the track's format, and the switcher writes nothing and says nothing: with the DAC chosen Music's route is not the DAC, and a virtual device is not one RateCue writes to. With the virtual device chosen, the status line compares the track with that device, not with the DAC behind it. Never tried. Aggregate and multi-output devices likewise.
 - **Transitions.** Which of Music's settings makes it run two players, and how crossfading changes what it logs.
 - **Kinds of track.** Radio and stations. A music video played as a track. A downloaded track, a Dolby Atmos one among them. A matched file. An MP3, or an Apple Lossless, AIFF or WAV file. Only `paac` has been seen in a file player's report.
 - **Queues.** A queue changed while an item is prepared. The last track of a queue, after which Music prepares nothing. A track chosen in Music's window while RateCue holds no item for it. Shuffle and repeat.
