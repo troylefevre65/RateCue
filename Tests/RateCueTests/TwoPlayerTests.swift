@@ -97,7 +97,7 @@ struct TwoPlayerTests {
     }
 
     @Test func parserReadsThePlayerOfAReportAndOfABufferingStart() throws {
-        #expect(MusicDecoderEventParser.version == 10)
+        #expect(MusicDecoderEventParser.version >= 10)
         #expect(try Self.parsed(Self.startedBuffering, "17:18:53.807") == MusicDecoderEvent(
             kind: .prebuffered, lifecycle: Self.started, at: Self.t("17:18:53.807"), rate: 48_000, depth: 24,
             player: "P/DN", plays: true

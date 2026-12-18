@@ -259,6 +259,7 @@ extension RateCueApp {
             Match bit depth: \(settings.midiSetupMatchBitDepth ? "on" : "off")
             Switch ahead of track change: \(settings.midiSetupPredictiveLeadMilliseconds.map { "\($0) ms early" } ?? "off")
             Pause Music while the device switches: \(settings.midiSetupPauseDuringSwitch ? "on" : "off")
+            Switch for the stream Music steps up to: \(stepUpDiagnosticText)
             Last predicted switch: \(predictedSwitchRecord?.timing.timingText ?? "none")
             Preferred device format: \(deviceFormatText(previousDevice))
             Decoder feed: \(decoderFeedDescription)

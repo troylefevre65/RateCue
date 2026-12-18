@@ -33,6 +33,12 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// Music built the audio queue behind a render pipeline, for either player: `pipeline`, `codec`
         /// and `rate`. It names no item: `lifecycle` is empty.
         case audioQueueBuilt
+        /// Music's record of how it chose a stream for an item, put together by
+        /// `StreamChoiceAssembler`: `rate` and `depth` are the stream chosen, when that is lossless,
+        /// and `setAsideRate` and `setAsideDepth` the better lossless stream Music set aside to start
+        /// the item sooner, when it set one aside. `lifecycle` is the item's tag alone, such as
+        /// `I/VZU.01`: the record does not give the item's address.
+        case streamChosen
 
         /// True for the records `FilePlayerTracker` follows. The lifecycle tracker sets them aside.
         public var isFilePlayerRecord: Bool {
@@ -68,11 +74,15 @@ public struct MusicDecoderEvent: Equatable, Sendable {
     /// 1 for an item it starts to play and 0 for one it prepares behind the item playing. Nil for
     /// any other record, and for a buffering start that does not give it.
     public let plays: Bool?
+    /// For `streamChosen`, the lossless stream Music set aside when it chose a lesser one to start
+    /// the item sooner. Nil when it set none aside, and for every other record.
+    public let setAsideRate: Int?
+    public let setAsideDepth: Int?
 
     public init(
         kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil, fromPlayer: Bool = false,
         codec: String? = nil, pipeline: String? = nil, atmos: Bool = false, player: String? = nil,
-        plays: Bool? = nil
+        plays: Bool? = nil, setAsideRate: Int? = nil, setAsideDepth: Int? = nil
     ) {
         self.kind = kind
         self.lifecycle = lifecycle
@@ -85,12 +95,14 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         self.atmos = atmos
         self.player = player
         self.plays = plays
+        self.setAsideRate = setAsideRate
+        self.setAsideDepth = setAsideDepth
     }
 }
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 10
+    public static let version = 11
     /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
     /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
@@ -104,7 +116,7 @@ public enum MusicDecoderEventParser {
     /// restarts the item playing is logged as `play> mpc> cmd> setPosition`, which is not read.
     public static let playerBackCommand = "play> mpc> cmd> skipPrevious"
     /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
     /// The codec Music's streaming player reports for a Dolby Atmos stream, in the report's
@@ -261,25 +273,45 @@ public enum MusicDecoderEventParser {
         let eventMessage: String
     }
 
-    /// `log show --style json`: one array of records.
+    /// `log show --style json`: one array of records, in the order Music logged them.
     public static func events(jsonArray data: Data) throws -> [MusicDecoderEvent] {
         let formatter = timestampFormatter()
+        var choices = StreamChoiceAssembler()
         return try JSONDecoder().decode([Record].self, from: data).compactMap { record in
-            formatter.date(from: record.timestamp).flatMap { event(message: record.eventMessage, at: $0) }
+            formatter.date(from: record.timestamp).flatMap {
+                event(message: record.eventMessage, at: $0, choices: &choices)
+            }
         }.sorted { $0.at < $1.at }
     }
 
+    /// One record of either kind: a record that stands alone, or a piece of the record Music logs
+    /// when it chooses a stream, which `choices` puts together.
+    static func event(message: String, at: Date, choices: inout StreamChoiceAssembler) -> MusicDecoderEvent? {
+        message.contains(StreamChoiceAssembler.marker)
+            ? choices.take(message: message, at: at)
+            : event(message: message, at: at)
+    }
+
     /// `log stream --style ndjson`: one record per line, after a plain-text header line.
+    ///
+    /// It keeps the pieces of a stream choice record until the record is complete, so one parser
+    /// follows one stream, and its lines are given to it one at a time.
     public struct LineParser {
+        /// The pieces held so far. A reference, so that reading a line does not change the parser's value.
+        private final class Pieces {
+            var choices = StreamChoiceAssembler()
+        }
+
         private let formatter = MusicDecoderEventParser.timestampFormatter()
         private let decoder = JSONDecoder()
+        private let pieces = Pieces()
 
         public init() {}
 
         public func event(line: Data) -> MusicDecoderEvent? {
             guard line.first == UInt8(ascii: "{"), let record = try? decoder.decode(Record.self, from: line),
                   let at = formatter.date(from: record.timestamp) else { return nil }
-            return MusicDecoderEventParser.event(message: record.eventMessage, at: at)
+            return MusicDecoderEventParser.event(message: record.eventMessage, at: at, choices: &pieces.choices)
         }
     }
 }
@@ -636,8 +668,58 @@ public struct DecoderLifecycleTracker: Sendable {
     /// running included once that has been read. Nothing Music selected since then is missing. A label
     /// made before it, and every label read back while this is nil, backs a report and nothing more.
     public private(set) var earlierLabelsCurrentSince: Date?
+    /// What Music's log last said of the stream it chose for an item, by the item's tag alone, such
+    /// as `I/VZU.01`. See `setAside(for:)`.
+    private var streamChoices: [String: StreamChoice] = [:]
+
+    /// One reading of the record Music logs when it chooses a stream for an item.
+    private struct StreamChoice: Equatable, Sendable {
+        let at: Date
+        /// The stream chosen, when it is lossless.
+        let rate: Int?
+        let depth: Int?
+        /// The better lossless stream Music set aside, when it set one aside.
+        let setAsideRate: Int?
+        let setAsideDepth: Int?
+    }
+
+    /// A stream Music set aside when it chose the stream it starts an item in.
+    public struct SetAside: Equatable, Sendable {
+        /// The stream set aside: the best lossless one Music listed for the item.
+        public let rate: Int
+        public let depth: Int
+        /// The lesser stream Music chose, to start the item sooner.
+        public let chosenRate: Int
+        public let chosenDepth: Int
+        /// When Music logged the choice.
+        public let at: Date
+    }
+
+    /// Music logs the choice a millisecond before the selection that makes the item. A choice logged
+    /// longer than this before the first record of an item belongs to an earlier item with the same tag.
+    static let streamChoiceLead: TimeInterval = 1
 
     public init() {}
+
+    /// The better stream Music set aside when it last chose a stream for `lifecycle`, when it set one
+    /// aside. Music is then expected to switch the item to that stream some seconds after the item
+    /// begins to play. Nil once Music has logged another choice for the item that sets nothing aside,
+    /// as it does when it makes that switch.
+    public func setAside(for lifecycle: String) -> SetAside? {
+        guard let name = Self.itemName(of: lifecycle), let choice = streamChoices[name],
+              let chosenRate = choice.rate, let chosenDepth = choice.depth,
+              let rate = choice.setAsideRate, let depth = choice.setAsideDepth,
+              let made = lifecycles.first(where: { $0.tag == lifecycle })?.madeAt,
+              choice.at >= made.addingTimeInterval(-Self.streamChoiceLead) else { return nil }
+        return SetAside(rate: rate, depth: depth, chosenRate: chosenRate, chosenDepth: chosenDepth, at: choice.at)
+    }
+
+    /// The item's own name within a tag: `I/VZU.01` of `<0x7619992000|I/VZU.01>`.
+    static func itemName(of tag: String) -> String? {
+        guard tag.hasSuffix(">"), let bar = tag.lastIndex(of: "|") else { return nil }
+        let name = tag[tag.index(after: bar)...].dropLast()
+        return name.hasPrefix("I/") ? String(name) : nil
+    }
 
     public mutating func ingest(_ events: [MusicDecoderEvent]) {
         for event in events { ingest(event) }
@@ -652,6 +734,21 @@ public struct DecoderLifecycleTracker: Sendable {
             if event.kind == .skipRequested || event.fromPlayer {
                 lastItemChangeAt = max(lastItemChangeAt ?? event.at, event.at)
             }
+        }
+        if event.kind == .streamChosen {
+            // The record names the item by its tag alone, so it is kept beside the items and not in one.
+            // The live stream and a read of the log can both deliver it: the later record stands.
+            guard !event.lifecycle.isEmpty, streamChoices[event.lifecycle].map({ $0.at < event.at }) ?? true else {
+                return false
+            }
+            streamChoices[event.lifecycle] = StreamChoice(
+                at: event.at, rate: event.rate, depth: event.depth,
+                setAsideRate: event.setAsideRate, setAsideDepth: event.setAsideDepth
+            )
+            if streamChoices.count > Self.capacity, let oldest = streamChoices.min(by: { $0.value.at < $1.value.at }) {
+                streamChoices[oldest.key] = nil
+            }
+            return true
         }
         // The file player's records belong to `FilePlayerTracker`: its items are not followed here.
         guard !event.lifecycle.isEmpty, !event.kind.isFilePlayerRecord else { return false }
@@ -722,7 +819,7 @@ public struct DecoderLifecycleTracker: Sendable {
             }
             insert(buffering, at: index)
         case .orderedRendering, .skipRequested, .backRequested, .fileReported, .filePipelineCreated,
-             .audioQueueBuilt:
+             .audioQueueBuilt, .streamChosen:
             break
         case .reported:
             guard let rate = event.rate else { break }

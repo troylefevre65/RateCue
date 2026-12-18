@@ -69,6 +69,27 @@ extension RateCueApp {
         updatePreference(.midiSetupPauseDuringSwitch(true))
     }
 
+    @objc func toggleSwitchForStepUp() {
+        guard !settings.midiSetupSwitchForStepUp else {
+            updatePreference(.midiSetupSwitchForStepUp(false))
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Switch for the stream Music steps up to?"
+        prompt.informativeText = """
+            When Music's own estimate of the connection is low, it can start a track in a lesser stream than the best one it lists for the track, and switch to the best one some seconds in. The device then changes format inside the track. With this option RateCue sets the device for the best stream when the track starts, so the device does not change when Music steps up.
+
+            Until Music steps up, it plays the lesser stream into a device set for the better one, so those seconds are converted to the device's sample rate. If Music has not stepped up \(Int(StepUpWait.maximumWait)) seconds into the track, RateCue sets the device to the format the track is playing in, which is a change inside the track.
+
+            RateCue reads this from a record in Music's log that Apple does not document, and acts before Music has chosen the better stream. This option has not been qualified on any hardware.
+            """
+        prompt.addButton(withTitle: "Enable")
+        prompt.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        updatePreference(.midiSetupSwitchForStepUp(true))
+    }
+
     @objc func toggleMIDISetupSwitcher() {
         if settings.midiSetupSwitcher {
             updatePreference(.midiSetupSwitcher(false))

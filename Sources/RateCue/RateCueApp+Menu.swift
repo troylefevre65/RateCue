@@ -102,6 +102,11 @@ extension RateCueApp {
             let parent = append("Switch Ahead of Track Change (Beta)")
             parent.indentationLevel = 1
             parent.submenu = predictive
+            let stepUp = append(
+                "Switch for the Stream Music Steps Up To (Beta)", action: #selector(toggleSwitchForStepUp)
+            )
+            stepUp.indentationLevel = 1
+            stepUp.state = settings.midiSetupSwitchForStepUp ? .on : .off
         }
 
         let displayOptions = NSMenu(title: "Display Options")
@@ -327,11 +332,16 @@ extension RateCueApp {
 
     func upcomingText(_ upcoming: DecoderLifecycleTracker.Upcoming) -> String {
         let format = FormatText.format(rate: upcoming.rate, depth: upcoming.depth)
+        // A better stream Music set aside for the item, which it is expected to switch to some
+        // seconds into the track. Shown whether or not the device is set for it.
+        let setAside = decoderTracker.setAside(for: upcoming.lifecycle)
+            .flatMap { $0.chosenRate == upcoming.rate && $0.chosenDepth == upcoming.depth ? $0 : nil }
+            .map { "; Music set aside \(FormatText.format(rate: $0.rate, depth: $0.depth))" } ?? ""
         return switch (upcoming.stage, upcoming.changesCurrentItem) {
         case (.prebuffered, true): "\(format) (this track, buffering)"
-        case (.prebuffered, false): "\(format) (buffered)"
+        case (.prebuffered, false): "\(format) (buffered)\(setAside)"
         // What Music queued is the best variant on offer, not necessarily the one it will play.
-        case (.queued, _): "≈\(format) (queued)"
+        case (.queued, _): "≈\(format) (queued)\(setAside)"
         }
     }
 }

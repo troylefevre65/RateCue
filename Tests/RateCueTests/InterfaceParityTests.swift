@@ -22,6 +22,7 @@ struct InterfaceParityTests {
         "toggleMIDIMatchBitDepth": "--midi-match-bit-depth <on|off>",
         "selectPredictiveLead": "--midi-switch-ahead <off|0...1000>",
         "togglePauseDuringSwitch": "--midi-switch-pause <on|off>",
+        "toggleSwitchForStepUp": "--midi-switch-step-up <on|off>",
         "toggleRate": "--show-rate <on|off>",
         "toggleDepth": "--show-depth <on|off>",
         "toggleAutomaticUpdateCheck": "--automatic-update-check <on|off>",
@@ -350,6 +351,7 @@ struct InterfaceParityTests {
         try withStore { store in
             try store.apply([
                 .midiSetupMatchBitDepth(false), .midiSetupPredictiveLead(300), .midiSetupPauseDuringSwitch(true),
+                .midiSetupSwitchForStepUp(true),
                 .automaticUpdateCheck(true), .presentationMode(true), .device("secret-device-uid")
             ])
             let all = tools(snapshot: snapshot(update: "0.3.1"), store: store)
@@ -362,6 +364,7 @@ struct InterfaceParityTests {
             #expect(settings["midiMatchBitDepth"] as? Bool == false)
             #expect(settings["midiSwitchAheadMilliseconds"] as? Int == 300)
             #expect(settings["midiSwitchPause"] as? Bool == true)
+            #expect(settings["midiSwitchStepUp"] as? Bool == true)
             #expect(settings["automaticUpdateCheck"] as? Bool == true)
             #expect(settings["presentationMode"] as? Bool == true)
             // On unless it was turned off.
@@ -408,6 +411,7 @@ struct InterfaceParityTests {
             for (name, read) in [
                 ("midiMatchBitDepth", { try store.read().midiSetupMatchBitDepth }),
                 ("midiSwitchPause", { try store.read().midiSetupPauseDuringSwitch }),
+                ("midiSwitchStepUp", { try store.read().midiSetupSwitchForStepUp }),
                 ("keepAlertsOffOutput", { try store.read().keepAlertsOffOutput })
             ] as [(String, () throws -> Bool)] {
                 for value in [true, false, true] {

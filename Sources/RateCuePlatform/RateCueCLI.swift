@@ -23,6 +23,9 @@ public enum RateCueCLI {
                                                milliseconds before the predicted track end.
         --midi-switch-pause <on|off>           Beta: pause Music while that early write takes effect
                                                (default off).
+        --midi-switch-step-up <on|off>         Beta: when Music starts a track in a lesser stream than
+                                               the best it listed, set the device for the best one at
+                                               the start of the track (default off).
         --show-rate <on|off>
         --show-depth <on|off>
         --automatic-update-check <on|off>      Ask GitHub once a day whether a newer release is published
@@ -157,6 +160,25 @@ public enum RateCueCLI {
     }
 
     private struct DecoderStatus: Encodable {
+        /// A better stream Music set aside when it chose the stream it starts an item in, by its
+        /// record of that choice. Music is expected to switch the item to it some seconds into the track.
+        struct SetAside: Encodable {
+            let rateHz: Int
+            let bitDepth: Int
+            /// The lesser stream Music chose.
+            let chosenRateHz: Int
+            let chosenBitDepth: Int
+            let at: Date
+
+            init(_ aside: DecoderLifecycleTracker.SetAside) {
+                rateHz = aside.rate
+                bitDepth = aside.depth
+                chosenRateHz = aside.chosenRate
+                chosenBitDepth = aside.chosenDepth
+                at = aside.at
+            }
+        }
+
         struct Format: Encodable {
             let lifecycle: String
             let rateHz: Int
@@ -166,6 +188,8 @@ public enum RateCueCLI {
             let dolbyAtmos: Bool
             let at: Date
             let since: Date?
+            /// Absent when Music set nothing aside for the item, and once it has chosen again.
+            let setAside: SetAside?
         }
 
         struct Next: Encodable {
@@ -175,6 +199,8 @@ public enum RateCueCLI {
             let bitDepth: Int
             let since: Date
             let changesCurrentItem: Bool
+            /// Absent when Music set nothing aside for the item.
+            let setAside: SetAside?
         }
 
         struct NextDolbyAtmos: Encodable {
@@ -497,12 +523,14 @@ public enum RateCueCLI {
                             lifecycle.lastReport.map {
                                 .init(lifecycle: lifecycle.tag, rateHz: $0.rate, bitDepth: $0.depth,
                                       dolbyAtmos: lifecycle.reportsDolbyAtmos, at: $0.at,
-                                      since: lifecycle.formatSince)
+                                      since: lifecycle.formatSince,
+                                      setAside: tracker.setAside(for: lifecycle.tag).map(DecoderStatus.SetAside.init))
                             }
                         },
                         upcoming: tracker.upcoming(now: Date()).map {
                             .init(stage: $0.stage.rawValue, lifecycle: $0.lifecycle, rateHz: $0.rate,
-                                  bitDepth: $0.depth, since: $0.since, changesCurrentItem: $0.changesCurrentItem)
+                                  bitDepth: $0.depth, since: $0.since, changesCurrentItem: $0.changesCurrentItem,
+                                  setAside: tracker.setAside(for: $0.lifecycle).map(DecoderStatus.SetAside.init))
                         },
                         upcomingDolbyAtmos: tracker.upcomingDolbyAtmos(now: Date()).map {
                             .init(stage: $0.stage.rawValue, lifecycle: $0.lifecycle, since: $0.since,
@@ -905,7 +933,8 @@ public enum RateCueCLI {
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
                             "--auto-read-panel", "--camera-verification", "--relay-verification",
                             "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
-                            "--midi-switch-ahead", "--midi-switch-pause", "--automatic-update-check",
+                            "--midi-switch-ahead", "--midi-switch-pause", "--midi-switch-step-up",
+                            "--automatic-update-check",
                             "--presentation-mode", "--keep-alerts-off-output"],
             flags: ["--clear-local-audio"]
         )
@@ -926,6 +955,7 @@ public enum RateCueCLI {
             ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher),
             ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth),
             ("--midi-switch-pause", SettingEdit.midiSetupPauseDuringSwitch),
+            ("--midi-switch-step-up", SettingEdit.midiSetupSwitchForStepUp),
             ("--automatic-update-check", SettingEdit.automaticUpdateCheck),
             ("--presentation-mode", SettingEdit.presentationMode),
             ("--keep-alerts-off-output", SettingEdit.keepAlertsOffOutput)

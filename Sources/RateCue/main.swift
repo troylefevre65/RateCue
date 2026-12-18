@@ -215,6 +215,14 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var preparedLifecycle: String?
     var predictiveAttemptLifecycle: String?
     var predictiveWakeAt: TimeInterval?
+    /// The item whose device format is that of the stream Music set aside for it, while Music has yet
+    /// to step up to that stream.
+    var stepUpWait: StepUpWait?
+    /// The item a wait has ended for. It is not waited for again.
+    var stepUpSettled: String?
+    /// When the wait for `stepUpSettled` was given up, which bounds the write that then follows the
+    /// decoder. Nil when Music stepped up.
+    var stepUpReleasedAt: TimeInterval?
     /// How long the last sample of playing music took to collect.
     private var sampleCost: TimeInterval = 0.14
     var predictedSwitchRecord: PredictedSwitchRecord?
@@ -582,6 +590,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // in the same pass that first sees its track. Not in a pass whose look came back with nothing:
         // Music gives no answer while it changes the track it shows, and a report that arrived
         // meanwhile would be given to the track seen before.
+        resolveStepUpWait()
         if !holdPlayback { applyDecoderEvidence() }
         applyFilePlayerEvidence()
         resolvePredictiveSwitch()
@@ -748,6 +757,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 settlePredictedSwitch("cancelled")
                 predictiveAttemptLifecycle = nil
                 predictiveWakeAt = nil
+                stepUpWait = nil
                 // Let the current evidence be weighed again under the new options.
                 appliedDecoderEvidence = nil
             }
@@ -808,8 +818,11 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     || device.physicalFormatPlan(rate: rate, sourceDepth: depth)
                         .map { $0.bitDepth == device.physicalFormat?.bitDepth } ?? true
             } ?? true
-            return deviceRate == rate && depthMatches
-                ? "Device matches the track format"
+            if deviceRate == rate, depthMatches { return "Device matches the track format" }
+            // With Switch for the Stream Music Steps Up To, the device is ahead of the track on purpose.
+            let ahead = stepUpWait.map { $0.rate == deviceRate && $0.trackID == sample?.playback?.trackID } ?? false
+            return ahead
+                ? "Device is at \(deviceFormatText(device)) for the stream Music set aside; track is \(display.text())"
                 : "Device is at \(deviceFormatText(device)); track is \(display.text())"
         }
         return model.state.rawValue

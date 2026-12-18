@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import RateCuePolicy
 import AppKit
 import Darwin
 
@@ -64,9 +65,14 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         public let decidedAt: Date
         /// The Switch Ahead setting in force.
         public let leadMilliseconds: Int
-        /// The format Music buffered for the next track.
+        /// The format written: the one Music buffered for the next track, or, for a write made with
+        /// Switch for the Stream Music Steps Up To, the format of the stream Music set aside for it.
         public let predictedRateHz: Int
         public let predictedBitDepth: Int
+        /// For a write made for a stream Music set aside: the format of the lesser stream the track
+        /// begins in, which is what its first decoder report is expected to give. Nil for any other write.
+        public var startsAtRateHz: Int?
+        public var startsAtBitDepth: Int?
         public let deviceRateHzBefore: Int
         public let deviceBitDepthBefore: Int?
         /// The age of the playback sample the boundary was predicted from.
@@ -151,7 +157,11 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
             } else {
                 "lead setting \(leadMilliseconds) ms; decided \(decided) the predicted boundary "
             }
-            return basis + "from a sample \(sampleAgeMilliseconds) ms old; \(paused)"
+            let stepUp = startsAtRateHz.map {
+                "for the stream Music set aside, the track beginning at "
+                    + "\(FormatText.format(rate: $0, depth: startsAtBitDepth)); "
+            } ?? ""
+            return stepUp + basis + "from a sample \(sampleAgeMilliseconds) ms old; \(paused)"
                 + "write started \(after(writeStartedMilliseconds)), "
                 + "returned \(after(writeReturnedMilliseconds)); readback \(after(readbackMilliseconds)); \(resumed)"
                 + "decoder report \(after(decoderReportMilliseconds)); \(outcome)"
