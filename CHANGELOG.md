@@ -2,6 +2,12 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- [How Apple Music behaves](MUSIC-BEHAVIOR.md): what RateCue has seen Music do, in one page, arranged by Music's behavior and not by how RateCue works. Each section gives the observations with their dates and counts, what RateCue does about them, and where the developer guide and the tests have the rest. It ends with what was seen once or never explained, and what was never looked at. Nothing in the app changes.
+
 ## [0.8.5] - 2026-12-15
 
 ### Fixed
