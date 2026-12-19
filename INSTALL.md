@@ -6,7 +6,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.8.5.zip` from the [0.8.5 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.8.5) and double-click it to unzip.
+1. Download `RateCue-0.9.0.zip` from the [0.9.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.9.0) and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
 3. macOS will say it could not verify RateCue. That is expected: this preview is not notarized by Apple. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once. If your account on the Mac is not an administrator, macOS asks for credentials along the way, and you may have to do this step from an administrator account: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
@@ -133,7 +133,7 @@ Both outcomes have been seen on one Mac mini with macOS 27.3, in three updates: 
 - **0.8.4 replaced 0.8.3, and the access was kept.** It had been given to 0.8.3 that afternoon under **System & App Protection Override**, with Music as the app to control. RateCue said that access was enabled, and it still said so a day later. Nothing was given again. Music was read without the Automation prompt too. The first panel read with that access, on Dec 15, brought up a question from macOS: see [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273).
 - **0.8.5 replaced 0.8.4, and the access was kept.** The two downloads share a signature. Music had been changed to **Always** for RateCue an hour before, and was playing. RateCue said that access was enabled ten seconds after it started, and it still said so on Dec 18. Nothing was given again, and macOS went on reporting the access as allowed, as it had since the change to **Always**. Music was read without the Automation prompt, and the settings were kept. No panel read has been seen since that update.
 
-Why the first was lost and the others kept is not known. The signature of the download changed in the first two: the downloads 0.8.0 to 0.8.3 each have a signature of their own, and 0.8.4 carries the one the downloads up to 0.7.0 share. 0.8.5 carries it too, so the third update left the signature as it was. That the access came through it does not show that the signature is why: the second update changed the signature and kept the access as well. Before macOS 27.3 the access was lost with an update: the notes for 0.8.3 record that on a MacBook Air with macOS 27.2.1. The [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged each time.
+Why the first was lost and the others kept is not known. The signature of the download changed in the first two: the downloads 0.8.0 to 0.8.3 each have a signature of their own, and 0.8.4 carries the one the downloads up to 0.7.0 share. 0.8.5 carries it too, so the third update left the signature as it was. 0.9.0 carries it as well. That the access came through it does not show that the signature is why: the second update changed the signature and kept the access as well. Before macOS 27.3 the access was lost with an update: the notes for 0.8.3 record that on a MacBook Air with macOS 27.2.1. The [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged each time.
 
 ### Updating to 0.5.0 from an earlier version
 
@@ -198,7 +198,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.8.5.zip
+shasum -a 256 ~/Downloads/RateCue-0.9.0.zip
 ```
 
 Compare the result with the SHA-256 on the release page.

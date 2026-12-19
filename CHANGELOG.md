@@ -2,7 +2,7 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-18
 
 ### Added
 
@@ -12,7 +12,9 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
   - **Where it shows.** **Up Next** adds `; Music set aside 96 kHz / 24-bit` to an item Music set a better stream aside for, with the option on or off. The status line and the session log say when the device is set for such a stream, when Music stepped up, and when the wait ran out. `decoder-status` gives `setAside` for the item playing and for the one that is next, and `parserVersion` 11.
   - `config set --midi-switch-step-up on|off`, and `midiSwitchStepUp` in `ratecue_get_settings` and `ratecue_set_preference`. Turning it on in the menu asks for a confirmation.
 
-  Not covered: the option has not run on any device, so no write for a stream set aside has been made or heard. The reading of Music's record has been checked against the item above, whose two records are in the tests as logged, and against the 18 records Music logged for audio items between 9:11 and 10:42 that morning: that item's was the only one with a stream set aside. How often Music sets a stream aside and then does not step up is not known. A log helper installed by an earlier version does not ask Music's log for this record, and the option does nothing through it: run `log-helper install` again.
+  Not covered: no write for a stream set aside has been made or heard. A build of this source ran with the option on from 11:28 AM that day, on the same Mac. Music chose a stream for 49 tracks before it was paused at 4:32 PM and set none aside, so the option had nothing to act on. The reading of Music's record has been checked against the item above, whose two records are in the tests as logged, and against the 18 records Music logged for audio items between 9:11 and 10:42 that morning: that item's was the only one with a stream set aside. How often Music sets a stream aside and then does not step up is not known. A log helper installed by an earlier version does not ask Music's log for this record, and the option does nothing through it: run `log-helper install` again.
+
+  The download is signed as 0.8.4 and 0.8.5 are, with the `RateCue Local Development` identity, so an update from either leaves the signature as it was.
 - [How Apple Music behaves](MUSIC-BEHAVIOR.md): what RateCue has seen Music do, in one page, arranged by Music's behavior and not by how RateCue works. Each section gives the observations with their dates and counts, what RateCue does about them, and where the developer guide and the tests have the rest. It ends with what was seen once or never explained, and what was never looked at. Nothing in the app changes.
 
 ## [0.8.5] - 2026-12-15
@@ -321,6 +323,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.9.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.0
 [0.8.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.5
 [0.8.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.4
 [0.8.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.3
