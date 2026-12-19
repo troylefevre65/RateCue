@@ -155,7 +155,7 @@ public struct FilePlayerTracker: Sendable {
             if queues.count > Self.queueCapacity { queues.removeFirst(queues.count - Self.queueCapacity) }
             return false
         case .queued, .queuedLossy, .prebuffered, .prebufferedLossy, .orderedRendering, .reported,
-             .skipRequested, .backRequested:
+             .skipRequested, .backRequested, .streamChosen:
             return false
         }
     }

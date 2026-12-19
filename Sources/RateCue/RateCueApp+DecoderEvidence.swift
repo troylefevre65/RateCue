@@ -104,6 +104,8 @@ extension RateCueApp {
             case .skipRequested, .backRequested: break
             // The file player's records, which `filePlayerTracker` took above.
             case .fileReported, .filePipelineCreated, .audioQueueBuilt: break
+            // How Music chose the item's stream. The tracker keeps it; it starts nothing.
+            case .streamChosen: break
             // Video items order rendering every few seconds; the tracker sets those records aside.
             case .prebuffered, .prebufferedLossy, .orderedRendering, .reported:
                 // The item Music holds ready behind the one playing starts nothing by reporting.
@@ -280,11 +282,15 @@ extension RateCueApp {
             )
         }
         logEvidenceStatus = evidence.statusText(time: time)
-        // The report time, not the moment Music's scripting interface caught up, bounds a switch.
+        // The report time, not the moment Music's scripting interface caught up, bounds a switch. So
+        // does the end of a wait for a stream Music set aside: the device was kept at that stream's
+        // format until then.
+        var boundary = now - max(0, Date().timeIntervalSince(evidence.since))
+        if stepUpSettled == evidence.lifecycle, let released = stepUpReleasedAt { boundary = max(boundary, released) }
         considerMIDISetupSwitch(
             rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
-            boundary: now - max(0, Date().timeIntervalSince(evidence.since)),
-            trackID: trackID, observedSample: previous, trackRate: reportedRate
+            boundary: boundary, trackID: trackID, observedSample: previous, trackRate: reportedRate,
+            lifecycle: evidence.lifecycle
         )
     }
 

@@ -304,7 +304,7 @@ not an access control.
 | Monitor Music, Auto Switch, Show Rate, Show Depth | `config set` | `ratecue_set_preference` (opt-in) |
 | Developer Mode | `config set --developer-mode` | Read with `ratecue_get_settings`. Set at the Mac only: it is the condition for the StreamWatch tools. |
 | MIDI Setup Switcher | `config set --midi-setup-switcher` | `ratecue_set_preference` (opt-in) |
-| Match Bit Depth, Pause Music While the Device Switches | `config set --midi-match-bit-depth`, `--midi-switch-pause` | `ratecue_set_preference` (opt-in) |
+| Match Bit Depth, Pause Music While the Device Switches, Switch for the Stream Music Steps Up To | `config set --midi-match-bit-depth`, `--midi-switch-pause`, `--midi-switch-step-up` | `ratecue_set_preference` (opt-in) |
 | Switch Ahead of Track Change | `config set --midi-switch-ahead` | `ratecue_set_switch_ahead` (opt-in) |
 | Keep Alerts Off the Output Device | `config set --keep-alerts-off-output` | `ratecue_set_preference` (opt-in). `ratecue_get_format` reports `alertsOnOutputDevice`. |
 | Presentation Mode | `config set --presentation-mode` | Read with `ratecue_get_settings` and `ratecue_get_format`. Set by a person only: the specification requires their confirmation. |

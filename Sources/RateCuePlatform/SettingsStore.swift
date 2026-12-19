@@ -21,6 +21,9 @@ public struct RateCueSettings: Encodable, Equatable, Sendable {
     public var midiSetupPredictiveLeadMilliseconds: Int?
     /// Pauses Music while a write made ahead of the track change takes effect, and starts it again after.
     public var midiSetupPauseDuringSwitch = false
+    /// Sets the device for the better stream Music set aside when it started a track in a lesser one,
+    /// so that the device does not change format inside the track when Music steps up.
+    public var midiSetupSwitchForStepUp = false
     /// Asks GitHub once a day whether a newer release is published. Off, RateCue asks only when told to.
     public var automaticUpdateCheck = false
     /// Keeps the display awake, and the screen saver away, while Music is playing.
@@ -63,6 +66,7 @@ public enum SettingEdit: Sendable {
     case midiSetupMatchBitDepth(Bool)
     case midiSetupPredictiveLead(Int?)
     case midiSetupPauseDuringSwitch(Bool)
+    case midiSetupSwitchForStepUp(Bool)
     case automaticUpdateCheck(Bool)
     case presentationMode(Bool)
     case keepAlertsOffOutput(Bool)
@@ -133,8 +137,8 @@ public struct SettingsStore: Sendable {
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
                     "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification",
                     "developerMode", "midiSetupSwitcher", "midiSetupMatchBitDepth", "midiSetupPredictiveLeadMs",
-                    "midiSetupPauseDuringSwitch", "automaticUpdateCheck", "presentationMode",
-                    "keepAlertsOffOutput"]
+                    "midiSetupPauseDuringSwitch", "midiSetupSwitchForStepUp", "automaticUpdateCheck",
+                    "presentationMode", "keepAlertsOffOutput"]
         let values = CFPreferencesCopyMultiple(keys as CFArray, domain as CFString,
                                                kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
         var settings = RateCueSettings()
@@ -157,6 +161,7 @@ public struct SettingsStore: Sendable {
         settings.midiSetupPredictiveLeadMilliseconds = (values["midiSetupPredictiveLeadMs"] as? Int)
             .flatMap { (0...1_000).contains($0) ? $0 : nil }
         settings.midiSetupPauseDuringSwitch = values["midiSetupPauseDuringSwitch"] as? Bool ?? false
+        settings.midiSetupSwitchForStepUp = values["midiSetupSwitchForStepUp"] as? Bool ?? false
         settings.automaticUpdateCheck = values["automaticUpdateCheck"] as? Bool ?? false
         settings.presentationMode = values["presentationMode"] as? Bool ?? false
         settings.keepAlertsOffOutput = values["keepAlertsOffOutput"] as? Bool ?? true
@@ -195,6 +200,7 @@ public struct SettingsStore: Sendable {
             case let .midiSetupPredictiveLead(milliseconds):
                 set("midiSetupPredictiveLeadMs", milliseconds.map { max(0, min(1_000, $0)) })
             case let .midiSetupPauseDuringSwitch(on): set("midiSetupPauseDuringSwitch", on)
+            case let .midiSetupSwitchForStepUp(on): set("midiSetupSwitchForStepUp", on)
             case let .automaticUpdateCheck(on): set("automaticUpdateCheck", on)
             case let .presentationMode(on): set("presentationMode", on)
             case let .keepAlertsOffOutput(on): set("keepAlertsOffOutput", on)

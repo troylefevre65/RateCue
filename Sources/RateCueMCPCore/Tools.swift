@@ -16,7 +16,7 @@ public enum MCPToolset {
     /// that could turn it on could meet that condition for itself.
     private static let preferences = [
         "monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "midiSetupSwitcher",
-        "midiMatchBitDepth", "midiSwitchPause", "keepAlertsOffOutput"
+        "midiMatchBitDepth", "midiSwitchPause", "midiSwitchStepUp", "keepAlertsOffOutput"
     ]
     private static let commands = AppExchange.Action.playback.arguments!
 
@@ -47,6 +47,7 @@ public enum MCPToolset {
             "midiMatchBitDepth": value.midiSetupMatchBitDepth,
             "midiSwitchAheadMilliseconds": value.midiSetupPredictiveLeadMilliseconds as Any? ?? null,
             "midiSwitchPause": value.midiSetupPauseDuringSwitch,
+            "midiSwitchStepUp": value.midiSetupSwitchForStepUp,
             "automaticUpdateCheck": value.automaticUpdateCheck,
             "presentationMode": value.presentationMode,
             "keepAlertsOffOutput": value.keepAlertsOffOutput,
@@ -336,6 +337,7 @@ public enum MCPToolset {
                 case "midiSetupSwitcher": .midiSetupSwitcher(on)
                 case "midiMatchBitDepth": .midiSetupMatchBitDepth(on)
                 case "midiSwitchPause": .midiSetupPauseDuringSwitch(on)
+                case "midiSwitchStepUp": .midiSetupSwitchForStepUp(on)
                 case "keepAlertsOffOutput": .keepAlertsOffOutput(on)
                 default: throw AppExchange.Failure.failed
                 }

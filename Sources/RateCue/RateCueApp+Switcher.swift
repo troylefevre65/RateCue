@@ -6,17 +6,31 @@ import RateCuePolicy
 // The MIDI Setup Switcher: when the device's format is written, and the writes Switch Ahead makes
 // before a track boundary, on a skip and on a step back.
 extension RateCueApp {
+    /// `lifecycle` is the item a decoder report is of. With Switch for the Stream Music Steps Up To, an
+    /// item that began in a lesser stream than the best Music listed for it is given the device format
+    /// of the best one, for as long as `StepUpWait` allows.
     func considerMIDISetupSwitch(
-        rate: Int, depth: Int?, source: MIDISetupEvidenceSource, boundary: TimeInterval,
-        trackID: String, observedSample: PlaybackSample?, trackRate: Int? = nil
+        rate reportedRate: Int, depth reportedDepth: Int?, source: MIDISetupEvidenceSource, boundary: TimeInterval,
+        trackID: String, observedSample: PlaybackSample?, trackRate: Int? = nil, lifecycle: String? = nil
     ) {
-        let attempt = MIDISetupAttempt(epoch: epoch, rate: rate, depth: depth)
         // While a predicted write stands, the device is deliberately ahead of the track that is ending.
         guard predictiveSwitch?.endingTrackID != trackID else { return }
-        guard settings.midiSetupSwitcher, midiSetupAttempt != attempt,
+        guard settings.midiSetupSwitcher,
               let sample = observedSample, sample.format == nil,
               let pid = previousMusicPID,
               let preferred = sample.preferredOutput(uid: preferredUID) else { return }
+        let wait = source == .decoder
+            ? lifecycle.flatMap {
+                stepUpWait(for: $0, rate: reportedRate, depth: reportedDepth, device: preferred, trackID: trackID)
+            }
+            : nil
+        let rate = wait?.rate ?? reportedRate
+        let depth = wait.map { Optional($0.depth) } ?? reportedDepth
+        // Music's track rate is that of the stream the item began in, not of the one the device is given.
+        let trackRate = wait == nil ? trackRate : trackRate ?? reportedRate
+        let began = FormatText.format(rate: reportedRate, depth: reportedDepth)
+        let attempt = MIDISetupAttempt(epoch: epoch, rate: rate, depth: depth)
+        guard midiSetupAttempt != attempt else { return }
         guard midiSetupSwitchTask == nil else {
             // A write is in flight. Weigh this evidence again once it settles.
             appliedDecoderEvidence = nil
@@ -50,7 +64,10 @@ extension RateCueApp {
         case .alreadyAligned:
             midiSetupAttempt = attempt
             let device = deviceFormatText(preferred)
-            if predictiveSwitch != nil || preparedLifecycle.map({ $0 == appliedDecoderEvidence?.lifecycle }) == true {
+            if let wait {
+                stepUpWait = wait
+                report("Device is at \(device) for the stream Music set aside; the track began at \(began).")
+            } else if predictiveSwitch != nil || preparedLifecycle.map({ $0 == appliedDecoderEvidence?.lifecycle }) == true {
                 report("Device set to \(device) ahead of the track change.")
             } else if midiSetupWritten?.trackID == trackID {
                 report("Device set to \(device).")
@@ -71,15 +88,27 @@ extension RateCueApp {
         midiSetupAttempt = attempt
         startMIDISetupSwitch(
             request, candidate: candidate, device: preferred, pid: pid,
-            status: "Switching to \(request.summary) from \(source.rawValue) evidence…"
+            status: wait == nil
+                ? "Switching to \(request.summary) from \(source.rawValue) evidence…"
+                : "Switching to \(request.summary) for the stream Music set aside; the track began at \(began)…"
         ) { [weak self] outcome in
             guard let self, self.epoch == candidate.epoch,
                   self.previous?.playback?.trackID == candidate.trackID else { return }
             if outcome.disposition == .submitted, outcome.warning == nil {
                 self.midiSetupWritten = (candidate.trackID, request.summary)
-                self.midiSetupStatus = "Device set to \(request.summary)."
+                self.midiSetupStatus = wait == nil
+                    ? "Device set to \(request.summary)."
+                    : "Device set to \(request.summary) for the stream Music set aside."
+                if let wait, self.stepUpSettled != wait.lifecycle { self.stepUpWait = wait }
             } else {
                 self.midiSetupStatus = outcome.warning ?? "Switch did not complete."
+                if let wait {
+                    // The device did not take that format. The decoder's report is followed from here,
+                    // and is not held to this attempt.
+                    self.stepUpSettled = wait.lifecycle
+                    self.stepUpReleasedAt = nil
+                    if self.midiSetupAttempt == attempt { self.midiSetupAttempt = nil }
+                }
             }
             self.appendLog("MIDI Setup Switcher: \(self.midiSetupStatus!)")
             if let sample = outcome.verifiedSample {
@@ -266,8 +295,15 @@ extension RateCueApp {
         // occasion each time: an item that needed no write on one skip may need one on the next, and a
         // write in flight or standing is already refused by `commandWriteContext`.
         if command == nil { predictiveAttemptLifecycle = upcoming.lifecycle }
+        // With Switch for the Stream Music Steps Up To, an item Music will start in a lesser stream than
+        // the best it listed is prepared for the best one.
+        let wait = stepUpWait(
+            for: upcoming.lifecycle, rate: upcoming.rate, depth: upcoming.depth, device: preferred, since: boundary
+        )
+        let rate = wait?.rate ?? upcoming.rate
+        let depth = wait?.depth ?? upcoming.depth
         let candidate = MIDISetupSwitchCandidate(
-            epoch: epoch, trackID: trackID, rate: upcoming.rate, depth: upcoming.depth, source: .prebuffer,
+            epoch: epoch, trackID: trackID, rate: rate, depth: depth, source: .prebuffer,
             playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
         )
         let decision = MIDISetupSwitcher.decide(
@@ -281,11 +317,18 @@ extension RateCueApp {
         let early = Int(((boundary - now) * 1_000).rounded())
         var timing = MenuDiagnosticsSnapshot.PredictedSwitch(
             decidedAt: Date(), leadMilliseconds: leadMilliseconds,
-            predictedRateHz: upcoming.rate, predictedBitDepth: upcoming.depth,
+            predictedRateHz: rate, predictedBitDepth: depth,
             deviceRateHzBefore: previousRate, deviceBitDepthBefore: preferred.physicalFormat?.bitDepth,
             sampleAgeMilliseconds: MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: sample.at, to: now),
             predictedBoundaryMilliseconds: early
         )
+        if wait != nil {
+            timing.startsAtRateHz = upcoming.rate
+            timing.startsAtBitDepth = upcoming.depth
+        }
+        // Said in the session log, so that a device set above the format the track begins in is explained.
+        let setAside = wait == nil ? ""
+            : " (the stream Music set aside; the track begins at \(FormatText.format(rate: upcoming.rate, depth: upcoming.depth)))"
         let status: String
         timing.commandOrigin = command?.origin.rawValue
         // The log names no sender. A command its window did not log reached Music from somewhere else.
@@ -293,14 +336,14 @@ extension RateCueApp {
         switch command {
         case let (.skip, at, _)?:
             timing.skipMilliseconds = MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: now, to: at)
-            status = "Preparing \(request.summary) for the track skipped to, "
+            status = "Preparing \(request.summary)\(setAside) for the track skipped to, "
                 + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the skip\(from)…"
         case let (.back, at, _)?:
             timing.backMilliseconds = MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: now, to: at)
-            status = "Preparing \(request.summary) for the track gone back to, "
+            status = "Preparing \(request.summary)\(setAside) for the track gone back to, "
                 + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the step back\(from)…"
         case nil:
-            status = "Preparing \(request.summary) for the next track, \(early) ms before its predicted start…"
+            status = "Preparing \(request.summary)\(setAside) for the next track, \(early) ms before its predicted start…"
         }
         predictedSwitchRecord = PredictedSwitchRecord(timing: timing, lifecycle: lifecycle, decidedUptime: now)
         // Music answers nothing between a skip or a step back and the start of the item it goes to: asked
@@ -323,6 +366,7 @@ extension RateCueApp {
                     previousRate: previousRate, previousDepth: preferred.physicalFormat?.bitDepth,
                     summary: request.summary
                 )
+                if let wait, self.stepUpSettled != wait.lifecycle { self.stepUpWait = wait }
                 self.midiSetupStatus = "Prepared \(request.summary) ahead of the next track; awaiting its decoder report."
             } else {
                 self.midiSetupStatus = "Predicted switch did not complete: "
@@ -371,6 +415,7 @@ extension RateCueApp {
         guard farFromEnd || now > pending.boundary + 4 else { return }
         predictiveSwitch = nil
         settlePredictedSwitch("trackChangeDidNotHappen")
+        if stepUpWait?.lifecycle == pending.lifecycle { stepUpWait = nil }
         guard let pid = previousMusicPID, let preferred = sample.preferredOutput(uid: preferredUID) else { return }
         let candidate = MIDISetupSwitchCandidate(
             epoch: epoch, trackID: trackID, rate: pending.previousRate, depth: pending.previousDepth,
@@ -413,11 +458,113 @@ extension RateCueApp {
         logPredictedSwitchTiming()
     }
 
+    /// A write made for a stream Music set aside is confirmed by the track beginning in the stream
+    /// Music chose for it, as well as by its beginning in the one written.
     private func predictedOutcome(
         of report: DecoderLifecycleTracker.Stamp, for timing: MenuDiagnosticsSnapshot.PredictedSwitch
     ) -> String {
-        report.rate == timing.predictedRateHz && report.depth == timing.predictedBitDepth
-            ? "confirmed" : "differentFormat"
+        let written = report.rate == timing.predictedRateHz && report.depth == timing.predictedBitDepth
+        let expected = timing.startsAtRateHz.map { report.rate == $0 && report.depth == timing.startsAtBitDepth } ?? false
+        return written || expected ? "confirmed" : "differentFormat"
+    }
+
+    /// The wait that gives an item the device format of the stream Music set aside for it: the one
+    /// under way for the item, or a new one when Music's log says it set aside a better stream than
+    /// the one of `rate` and `depth`, which the item begins in. Nil with the option off, for an item
+    /// whose wait has ended, when the device cannot take the format, and once the wait would be over.
+    /// `since` is when the item is expected to begin, for one that has not: otherwise the wait runs
+    /// from its first decoder report.
+    private func stepUpWait(
+        for lifecycle: String, rate: Int, depth: Int?, device: OutputDevice, since: TimeInterval? = nil,
+        trackID: String? = nil
+    ) -> StepUpWait? {
+        guard settings.midiSetupSwitchForStepUp, stepUpSettled != lifecycle else { return nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        if var wait = stepUpWait, wait.lifecycle == lifecycle {
+            guard wait.began(rate: rate, depth: depth), now - wait.since <= StepUpWait.maximumWait else { return nil }
+            if let trackID { wait.trackID = trackID }
+            return wait
+        }
+        guard let aside = decoderTracker.setAside(for: lifecycle), aside.chosenRate == rate, aside.chosenDepth == depth,
+              device.supports(aside.rate) else { return nil }
+        let began = since ?? decoderTracker.firstReport(of: lifecycle).map {
+            now - max(0, Date().timeIntervalSince($0.at))
+        } ?? now
+        guard now - began <= StepUpWait.maximumWait else { return nil }
+        return StepUpWait(
+            lifecycle: lifecycle, rate: aside.rate, depth: aside.depth, startedRate: aside.chosenRate,
+            startedDepth: aside.chosenDepth, since: began, trackID: trackID
+        )
+    }
+
+    /// The option, and while a wait is under way, what the device is set for.
+    var stepUpDiagnosticText: String {
+        guard settings.midiSetupSwitchForStepUp else { return "off" }
+        guard let wait = stepUpWait else { return "on" }
+        return "on; device set for \(FormatText.format(rate: wait.rate, depth: wait.depth)), which Music set aside "
+            + "for an item it begins at \(FormatText.format(rate: wait.startedRate, depth: wait.startedDepth))"
+    }
+
+    /// Ends the wait for a stream Music set aside: Music stepped up to it, the item went to another
+    /// stream, another track took its place, or the wait ran out and the device follows the decoder.
+    func resolveStepUpWait() {
+        guard let wait = stepUpWait else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let item = decoderTracker.lifecycles.first { $0.tag == wait.lifecycle }
+        let report = item?.lastReport
+        let target = FormatText.format(rate: wait.rate, depth: wait.depth)
+        func end(releasing: Bool, _ status: String?) {
+            stepUpWait = nil
+            stepUpSettled = wait.lifecycle
+            stepUpReleasedAt = releasing ? now : nil
+            // Released, the device is set from the decoder's report, which is weighed again for that.
+            if releasing { appliedDecoderEvidence = nil }
+            guard let status else { return }
+            midiSetupStatus = status
+            appendLog("MIDI Setup Switcher: \(status)")
+            updateButton()
+        }
+        guard settings.midiSetupSwitcher, settings.midiSetupSwitchForStepUp, automation else {
+            end(releasing: report != nil, nil)
+            return
+        }
+        if let confirmed = wait.trackID {
+            // Once the item is known to be a track's, another track showing, or another item reporting
+            // for the track, ends the wait without a word: that item's own report decides.
+            let showing = previous?.playback?.trackID
+            let playing = appliedDecoderEvidence?.lifecycle
+            if (showing != nil && showing != confirmed) || (playing != nil && playing != wait.lifecycle) {
+                stepUpWait = nil
+                return
+            }
+        }
+        switch wait.state(reportedRate: report?.rate, reportedDepth: report?.depth, now: now) {
+        case .waiting:
+            return
+        case .arrived:
+            let seconds = item?.firstReport.flatMap { first in report.map { $0.at.timeIntervalSince(first.at) } } ?? 0
+            end(
+                releasing: false,
+                seconds < 0.05
+                    ? "The track began at \(target), the stream Music had set aside."
+                    : "Music stepped up to \(target) \(String(format: "%.1f", seconds)) s into the track; "
+                        + "the device was already set for it."
+            )
+        case .overtaken:
+            // The item went to a stream that is neither. Its report is applied as any other.
+            end(releasing: false, nil)
+        case .expired:
+            // An item that never began to play leaves nothing to put right.
+            guard report != nil else {
+                stepUpWait = nil
+                return
+            }
+            end(
+                releasing: true,
+                "Music did not step up to \(target) within \(Int(StepUpWait.maximumWait)) s; "
+                    + "the device follows the decoder."
+            )
+        }
     }
 
     /// Closes the timing record of a predicted write that is still open.

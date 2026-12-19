@@ -333,6 +333,7 @@ writes to the unified log for each queue item, through one long-running
 | Decoder report | At the audible boundary, and again on resume, restart or a change of rendition | The rendered rate and bit depth. Shown in green once it agrees with the variant above and with Music's track rate |
 | Skip command | When Music is told to skip to the next item, about 200 ms before that item starts | Nothing about a format: the moment to write the format already queued for the next item, with **Switch Ahead of Track Change** on |
 | Step back command | When Music is told to go back, before it restarts the item playing or queues the item before it | Nothing about a format: the variant selection that follows it within a second is for the item about to play |
+| Stream choice | A millisecond before a variant selection: as Music prepares an item, and again when it switches the item to another stream | The stream chosen and, when Music set a better lossless stream aside to start the item sooner, that stream (**Up Next**, "Music set aside"). See "Switching for the stream Music steps up to" under [MIDI Setup Switcher](#midi-setup-switcher) |
 
 A decoder report belongs to the track Music's scripting interface shows when
 the item's first report coincides with that track's estimated start, or when
@@ -429,7 +430,7 @@ or switching path.
 
 ### The parser
 
-The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 9. The stream is started with this predicate and nothing wider:
+The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 11. The stream is started with this predicate and nothing wider:
 
 ```
 process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
@@ -438,6 +439,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
     OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog"
     OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio"
     OR eventMessage CONTAINS "Creating AudioQueue with format"
+    OR eventMessage CONTAINS "fasb_log: ["
     OR eventMessage == "play> cmd> skipNext command"
     OR eventMessage == "play> cmd> goBack command"
     OR eventMessage == "play> mpc> cmd> skipNext"
@@ -1531,6 +1533,123 @@ snapshot, so the record is kept whenever a row is saved after the write
 settles, which is usual in the seconds after a track change but not certain
 until the collector saves a row when `predictedSwitch` changes.
 
+**Switching for the stream Music steps up to.** Off by default, and it does
+not need Switch Ahead:
+
+```sh
+"$ratecue" config set --midi-switch-step-up on
+```
+
+Music does not always start an item in the best stream it lists for it. When
+its own estimate of the connection is low as it prepares the item, it chooses
+a lesser stream that will start sooner, and switches to the best one once the
+item is playing and it has measured the connection. The decoder then reports
+a new rate inside the track, the switcher follows it, and the device changes
+format while music plays. With this option the device is given the format of
+the better stream when the track starts, and is already there when Music
+steps up.
+
+What Music logs. When it chooses a stream for an item it writes one long
+record, in pieces of about a kilobyte, each headed `<<HLS-FASB>> fasb_log:
+[0x761ca3ea00:I/VZU.01]` with the address of its selector and the item's
+tag. The record lists the filters Music applied, each with the streams it let
+through, then the streams on offer and the one left:
+
+```
+    Hw==      5 ->  5: |--> Leaf: [PassthroughFilter <MonitorPassThoughFilter: 0x…> priority: 601 Total Alternate 5]
+    HQ==      5 ->  4: |--> Leaf: [FigSimpleAlternateFilter <StartupScore:0x…> priority:555 AudioOnly hasAudioScore]
+    HQ==      4 ->  4: |--> Leaf: [FigSimpleAlternateFilter <HighestRankingScore:0x…> priority:460]
+    BA==      4 ->  1: |--> Leaf: [FigSimpleAlternateFilter <FinalSelectionHighestBitRate:0x…> priority:200]
+  …
+    <FigAlternate( 1):[0x…] [Peak/Avg 3343118/3236423] [AudioOnly] [AudioGroup audio-alac-stereo-96000-24] [alac] [StableID …]>
+    <FigAlternate( 2):[0x…] [Peak/Avg 1892549/1793886] [AudioOnly] [AudioGroup audio-alac-stereo-48000-24] [alac] [StableID …]>
+```
+
+The first field of a filter line is the set of streams it let through:
+base64 of a number whose bit *n* stands for `FigAlternate( n)`, least
+significant byte first. The record says so itself. `Hw==` is all five
+streams, `HQ==` is all but stream 1, and `BA==` is stream 2 alone. Here
+`StartupScore` removed stream 1, the 96 kHz one, and the last filter kept the
+highest bit rate of what was left. Every field is one Music logs as public.
+The record is not documented by Apple.
+
+How RateCue reads it. `StreamChoiceAssembler` in
+[`StreamStepUp.swift`](Sources/RateCuePlatform/StreamStepUp.swift) puts the
+pieces together, from the one holding `<FigAlternateSelectionBoss:` to the
+one ending `LOG COMPLETE`, and reads a record that leaves one stream of an
+audio item. The stream Music is expected to go to is the one with the highest
+peak bit rate among those `StartupScore` was given, because that is what the
+last filter keeps once nothing is removed. It counts as set aside only when
+`StartupScore` removed it, the count beside each filter agrees with its
+streams, every stream the filter was given is in the list, and the stream is
+lossless at a rate no lower than the one chosen. The record names the item by
+its tag alone, so the tracker keeps the reading beside its items, and gives
+it for an item only when the record was logged no more than a second before
+the item's first record: Music logs it a millisecond before the selection
+that makes the item, and uses a tag again over time. When Music switches the
+item, it logs the record again with no `StartupScore` filter and only the
+stream it went to, and the tracker then holds nothing set aside.
+
+What the switcher does with it. For an item whose chosen stream is the one it
+is about to play or has just reported, the format written is that of the
+stream set aside: in the write Switch Ahead makes before the item, and in the
+write made from the item's first decoder report. The guards and deadlines of
+those writes are unchanged. When the device already has that format, nothing
+is written. From then on `StepUpWait` holds the item. While the decoder
+reports the stream the item began in, the device stays where it is for up to
+45 seconds from the item's start. When the decoder reports the stream set
+aside, the wait ends and nothing is written. When it reports any other
+stream, the wait ends and that report is applied as any other. When the 45
+seconds run out, RateCue writes the format the decoder reports, under a
+deadline that runs from that moment: a change inside the track. An item is
+waited for once. The 45 seconds are from StreamWatch's record of the Mac mini
+between Nov 27 and Dec 18, 2026: for the ten tracks that reached 88.2 kHz or
+more by stepping up, the decoder reported the full rate 8.0 to 35.4 seconds
+into the track, and within 18.5 seconds for nine.
+
+Where it shows. **Up Next** adds `; Music set aside 96 kHz / 24-bit`, with
+the option on or off. The session log has `Preparing 96 kHz / 24-bit (the
+stream Music set aside; the track begins at 48 kHz / 24-bit) for the next
+track…`, or `Switching to 96 kHz / 24-bit for the stream Music set aside; the
+track began at 48 kHz / 24-bit…` for a write made from the decoder report,
+then `Music stepped up to 96 kHz / 24-bit 13.4 s into the track; the device
+was already set for it.` or `Music did not step up to 96 kHz / 24-bit within
+45 s; the device follows the decoder.` While the wait lasts the status line
+reads `Device is at 96 kHz / 24-bit for the stream Music set aside; track is
+48 kHz / 24-bit`. The snapshot's `predictedSwitch` gains `startsAtRateHz` and
+`startsAtBitDepth` for such a write, and its outcome is `confirmed` when the
+track begins in either stream. **Copy Diagnostics** has the line **Switch for
+the stream Music steps up to**. The display is not affected.
+
+What was seen, on a Mac mini with macOS 27.3 on Dec 18, 2026. Music prepared
+the item `I/VZU.01` at 10:26:39 AM, 56 seconds after playback resumed from a
+14-minute pause, and logged its estimate of the connection as 8,051 kbps. It
+chose 48 kHz / 24-bit as above. The track began at 10:30:36. At 10:30:41,
+5.3 seconds in, Music logged `Try to switch up` with 83 Mbit/s measured, and
+`starting switch up` from the 48 kHz stream to the 96 kHz one. Its decoder
+reported 96 kHz at 10:30:49, 13.4 seconds in, and RateCue changed the device
+half a second later, which the listener heard. The second track after a pause
+of 2 h 40 min had stepped up the same way at 9:11 AM, with the device changed
+about 13 seconds in. Music's record of preparing that item was not in the log
+when it was read at 10:45. Both of the first item's records are in
+[`StreamChoiceFixtures.swift`](Tests/RateCueTests/StreamChoiceFixtures.swift)
+as logged.
+
+What has been checked, and what has not. The parser was run over a capture
+of Music's log from 9:07 to 10:45 that morning, about 1,500 lines. It gave 18
+records for audio items, one with a stream set aside, and nothing for the
+records of video items, which Music logs for animated artwork. The
+tests hold the reading, the tracker's keeping of it and the wait
+([`StreamStepUpTests.swift`](Tests/RateCueTests/StreamStepUpTests.swift)).
+The option has not run on any device: no write for a stream set aside has
+been made, and the part of it that lives in the app, which chooses the format
+and ends the wait, has no test. The rule for which stream Music goes to rests
+on one item. How often Music sets a stream aside and does not step up is not
+known. An account that reads Music's records through the
+[log helper](#the-log-helper) needs the helper installed again, since the
+helper asks the log for the records named when it was installed: `log-helper
+install`.
+
 **What the session of December 4, 2026 found.** Six things, in the order
 they came up. The detail of each is in the paragraphs above.
 
@@ -1628,6 +1747,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `config set --midi-switch-pause on\|off` | Beta: pause Music while that early write takes effect, and start it again afterwards (default off). |
+| `config set --midi-switch-step-up on\|off` | Beta: when Music starts a track in a lesser stream than the best it listed, set the device for the best one at the start of the track (default off). |
 | `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
 | `config set --presentation-mode on\|off` | Keep the display awake, and the screen saver away, while Music is playing (default off). It needs `--monitor-music on`. |
 | `config set --keep-alerts-off-output on\|off` | When macOS plays alerts and sound effects through the device chosen with `--device`, send them to the Mac's built-in output (default on). See [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device). |
@@ -1647,7 +1767,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
 | `log-helper [status\|install\|remove]` | The [log helper](#the-log-helper), for an account that is not an administrator. `status` returns JSON: `installed`, `feedTrusted`, `daemon`, `accountIsAdministrator`, `source` (`systemLog` or `helper`), `lastWriteAt` and `feedPath`. `install` and `remove` ask macOS for an administrator's name and password, or run as they are when the command is run as root. |
 | `log-helper script <install\|remove>` | Print exactly what `install` or `remove` runs as root. |
-| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
+| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported. The report and the next format each carry `setAside` when Music set a better stream aside for the item: its rate and depth, and those of the stream chosen. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
 | `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device: the track's rate and kind as Music gives them, with `kindSaysLossy` when the kind names a codec. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
