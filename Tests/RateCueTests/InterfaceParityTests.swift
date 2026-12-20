@@ -85,22 +85,85 @@ struct InterfaceParityTests {
         }
     }
 
-    @Test func everyMenuActionHasACommand() throws {
-        let source = try Self.menuSource
-        let pattern = try NSRegularExpression(pattern: #"#selector\((\w+)(?:\(_:\))?\)"#)
-        var actions = Set(pattern.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap {
-            Range($0.range(at: 1), in: source).map { String(source[$0]) }
-        })
-        // Not a menu item: the observer through which the CLI and the MCP helper reach the app.
-        #expect(actions.remove("handleAppRequest") != nil)
-        #expect(actions.count > 40)
+    /// Every action the source names for a menu item, by its handler's name.
+    private static var menuActions: Set<String> {
+        get throws {
+            let source = try menuSource
+            let pattern = try NSRegularExpression(pattern: #"#selector\((\w+)(?:\(_:\))?\)"#)
+            let found = pattern.matches(in: source, range: NSRange(source.startIndex..., in: source))
+            var actions = Set(found.compactMap { Range($0.range(at: 1), in: source).map { String(source[$0]) } })
+            // Not a menu item: the observer through which the CLI and the MCP helper reach the app.
+            #expect(actions.remove("handleAppRequest") != nil)
+            #expect(actions.count > 40)
+            return actions
+        }
+    }
 
+    @Test func everyMenuActionHasACommand() throws {
+        let actions = try Self.menuActions
         let listed = Set(Self.commandForMenuAction.keys)
         #expect(actions.subtracting(listed).sorted() == [], "menu actions with no command listed for them")
         #expect(listed.subtracting(actions).sorted() == [], "commands listed for menu actions that are gone")
         for (action, command) in Self.commandForMenuAction {
             #expect(RateCueCLI.usage.contains(command), "\(action): '\(command)' is not in RateCue --help")
         }
+    }
+
+    // MARK: - Something to read on every row of the menu
+
+    @Test func everyMenuActionHasAToolTip() throws {
+        let actions = try Self.menuActions
+        let listed = Set(MenuToolTips.actions.keys)
+        #expect(actions.subtracting(listed).sorted() == [], "menu actions with no tooltip")
+        #expect(listed.subtracting(actions).sorted() == [], "tooltips for menu actions that are gone")
+        // AppKit names a handler that takes the menu item with a colon.
+        #expect(MenuToolTips.action("selectDevice:") == MenuToolTips.actions["selectDevice"])
+        #expect(MenuToolTips.action("quit") == MenuToolTips.actions["quit"])
+        #expect(MenuToolTips.action("noSuchAction") == nil)
+    }
+
+    @Test func everyMenuRowIsAddedWithAToolTip() throws {
+        // The menu makes its rows in two places: the helper for a row that starts something, which takes
+        // the text by the action, and the helper for a row that shows something, which is handed one.
+        // A row made anywhere else would have nothing to show when the pointer rests on it.
+        let source = try Self.menuSource
+        #expect(source.components(separatedBy: "NSMenuItem(").count - 1 == 2)
+        #expect(source.contains("row.toolTip = MenuToolTips.action(NSStringFromSelector(action))"))
+        #expect(source.contains("row.toolTip = toolTip"))
+        #expect(!source.contains("action: Selector? = nil"), "a row can be added with neither action nor text")
+    }
+
+    @Test func everyToolTipReadsAsSentences() {
+        let texts = MenuToolTips.actions.map { (name: $0.key, text: $0.value) }
+            + MenuToolTips.Line.allCases.map { (name: "\($0)", text: $0.text) }
+        #expect(texts.count > 80)
+        for (name, text) in texts {
+            #expect(text.hasSuffix("."), "\(name) does not end as a sentence")
+            #expect(text.first?.isUppercase == true || text.hasPrefix("macOS"), "\(name) does not start as one")
+            #expect(text == text.trimmingCharacters(in: .whitespacesAndNewlines), "\(name)")
+            #expect(!text.contains("\n") && !text.contains("  "), "\(name) has a line break or a double space")
+            #expect((15...420).contains(text.count), "\(name) has \(text.count) characters")
+        }
+    }
+
+    @Test func toolTipsThatSayHowThingsStand() throws {
+        // The wait is said in the tooltip as the switcher has it.
+        let stepUp = try #require(MenuToolTips.actions["toggleSwitchForStepUp"])
+        #expect(stepUp.contains("\(Int(StepUpWait.maximumWait)) seconds in"))
+        // A device's row keeps its identifier, which was all it showed before.
+        let device = MenuToolTips.device(uid: "AppleUSBAudioEngine:Schiit:Eitr:1")
+        #expect(device.hasPrefix("Makes this the device RateCue shows and sets."))
+        #expect(device.hasSuffix(" Identifier: AppleUSBAudioEngine:Schiit:Eitr:1"))
+        // A row with a state says it after what the row is for, and says nothing more without one.
+        let presentation = try #require(MenuToolTips.actions["togglePresentationMode"])
+        #expect(MenuToolTips.action("togglePresentationMode", now: nil) == presentation)
+        #expect(MenuToolTips.action("togglePresentationMode", now: "") == presentation)
+        #expect(
+            MenuToolTips.action("togglePresentationMode", now: "keeping the display awake")
+                == presentation + " Now: keeping the display awake."
+        )
+        #expect(MenuToolTips.action("toggleLogin", now: "ready.")?.hasSuffix(" Now: ready.") == true)
+        #expect(MenuToolTips.action("noSuchAction", now: "ready") == nil)
     }
 
     @Test func aChosenMenuItemThatOnlyReadsStatusSaysWhatItFound() throws {

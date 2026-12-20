@@ -2,6 +2,18 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- **Something to read on every row of the menu.** Rest the pointer on a row and it says what the row shows, or what choosing it does. Until now only a few rows did: some of the warnings, the devices, **Keep Alerts Off the Output Device**, **Log Helper…**, and the processor and memory lines. The options under **MIDI Setup Switcher** had nothing, **Switch for the Stream Music Steps Up To** among them.
+  - A row that is dimmed keeps its text.
+  - **Keep Alerts Off the Output Device**, **Presentation Mode** and **Launch at Login** say what they are for and then how things stand. **Presentation Mode** used to have a text only while it was on.
+  - A device under **Select Output Device** says what choosing it does, and still gives its identifier.
+  - The texts are in [`MenuToolTips.swift`](Sources/RateCuePlatform/MenuToolTips.swift). A test fails when a menu item is added without one, and the menu's code can no longer add a row without a text.
+
+  Not covered: the new texts have not been seen on screen. The app builds with them and the tests pass.
+
 ## [0.9.0] - 2026-12-18
 
 ### Added

@@ -15,59 +15,63 @@ extension RateCueApp {
         menu.removeAllItems()
 
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        append(version.map { "RateCue \($0)" } ?? "RateCue")
-        append("Track Format: \(display.text())")
-        append("Evidence: \(display.certainty.rawValue)")
+        append(version.map { "RateCue \($0)" } ?? "RateCue", line: .version)
+        append("Track Format: \(display.text())", line: .trackFormat)
+        append("Evidence: \(display.certainty.rawValue)", line: .evidence)
         append(
             "Detection: rate "
                 + (rateDetectionMilliseconds.map { "\($0) ms" } ?? "—")
                 + "; depth "
-                + (depthDetectionMilliseconds.map { "\($0) ms" } ?? "—")
+                + (depthDetectionMilliseconds.map { "\($0) ms" } ?? "—"),
+            line: .detection
         )
         if automation, sample?.playback?.state == .playing, let upNext = upNextText() {
-            append("Up Next: \(upNext)")
+            append("Up Next: \(upNext)", line: .upNext)
         }
-        append("Status: \(status(sample: sample))")
+        append("Status: \(status(sample: sample))", line: .status)
         // Not a warning: the format shown is right. It says why a track with a lossless stream has no bit depth.
         if display.dolbyAtmos {
-            append(DolbyAtmosNote.menuTitle, action: #selector(showDolbyAtmosNote)).toolTip = DolbyAtmosNote.toolTip
+            append(DolbyAtmosNote.menuTitle, action: #selector(showDolbyAtmosNote))
         }
         // Both lines are warnings for a listener who has RateCue set the device, and show only then.
         if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showOtherSwitcherWarning))
         }
         if let title = MusicVolume.menuTitle(for: musicVolume, rateCueSwitches: rateCueSwitches) {
-            append(title, action: #selector(showMusicVolumeWarning)).toolTip = MusicVolume.toolTip
+            append(title, action: #selector(showMusicVolumeWarning))
         }
         if logHelperNotRunning {
             append(MusicLogHelper.notRunningMenuTitle, action: #selector(showLogHelper)).toolTip =
                 MusicLogHelper.notRunningToolTip
         }
         if logAccessRefused {
-            append(MusicLogAccess.menuTitle, action: #selector(showLogAccessOptions)).toolTip = MusicLogAccess.toolTip
+            append(MusicLogAccess.menuTitle, action: #selector(showLogAccessOptions))
         }
-        append("Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")))
+        append(
+            "Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")),
+            line: .preferredDevice
+        )
         let active = sample?.activeOutputs ?? []
-        append("Active Output: " + (active.isEmpty ? "Unconfirmed" : active.map(\.name).joined(separator: ", ")))
+        append(
+            "Active Output: " + (active.isEmpty ? "Unconfirmed" : active.map(\.name).joined(separator: ", ")),
+            line: .activeOutput
+        )
         menu.addItem(.separator())
 
         let devices = NSMenu(title: "Select Output Device")
         for device in sample?.outputs ?? [] {
-            let entry = NSMenuItem(title: device.name, action: #selector(selectDevice(_:)), keyEquivalent: "")
-            entry.target = self
+            let entry = append(device.name, action: #selector(selectDevice(_:)), to: devices)
             entry.representedObject = device.uid
             entry.state = device.uid == preferredUID ? .on : .off
-            entry.toolTip = device.uid
-            devices.addItem(entry)
+            entry.toolTip = MenuToolTips.device(uid: device.uid)
         }
         if devices.items.isEmpty {
-            devices.addItem(NSMenuItem(title: "No output devices", action: nil, keyEquivalent: ""))
+            append("No output devices", line: .noOutputDevices, to: devices)
         }
-        append("Select Output Device").submenu = devices
+        append("Select Output Device", line: .selectOutputDevice).submenu = devices
         let keepAlertsOff = append("Keep Alerts Off the Output Device", action: #selector(toggleKeepAlertsOffOutput))
         keepAlertsOff.state = settings.keepAlertsOffOutput ? .on : .off
-        keepAlertsOff.toolTip = "When macOS plays alerts and sound effects through the device chosen above, "
-            + "RateCue sends them to this Mac's built-in output. Now: " + alertsStatusText() + "."
+        keepAlertsOff.toolTip = MenuToolTips.action("toggleKeepAlertsOffOutput", now: alertsStatusText())
         append("Monitor Apple Music", action: #selector(toggleAutomation)).state = automation ? .on : .off
         let canAutoSwitch = !qualifiedConfigurations.isEmpty
         if canAutoSwitch {
@@ -99,7 +103,7 @@ extension RateCueApp {
                 "Pause Music While the Device Switches (Beta)",
                 action: #selector(togglePauseDuringSwitch), to: predictive
             ).state = settings.midiSetupPauseDuringSwitch ? .on : .off
-            let parent = append("Switch Ahead of Track Change (Beta)")
+            let parent = append("Switch Ahead of Track Change (Beta)", line: .switchAhead)
             parent.indentationLevel = 1
             parent.submenu = predictive
             let stepUp = append(
@@ -112,7 +116,7 @@ extension RateCueApp {
         let displayOptions = NSMenu(title: "Display Options")
         append("Show Sample Rate", action: #selector(toggleRate), to: displayOptions).state = showRate ? .on : .off
         append("Show Bit Depth", action: #selector(toggleDepth), to: displayOptions).state = showDepth ? .on : .off
-        append("Display Options").submenu = displayOptions
+        append("Display Options", line: .displayOptions).submenu = displayOptions
         menu.addItem(.separator())
 
         let musicEvidence = NSMenu(title: "Music Evidence")
@@ -123,44 +127,34 @@ extension RateCueApp {
         let panelAvailable = panelTask == nil && automaticPanelTask == nil
         append(
             "Read Open Music Lossless Panel…",
-            action: panelAvailable ? #selector(readMusicFormatPanel) : nil, to: musicEvidence
+            action: #selector(readMusicFormatPanel), enabled: panelAvailable, to: musicEvidence
         )
         append(
             panelAvailable ? "Read Fresh Music Lossless Panel…" : "Reading Music Lossless Panel…",
-            action: panelAvailable ? #selector(readFreshMusicFormatPanel) : nil, to: musicEvidence
+            action: #selector(readFreshMusicFormatPanel), enabled: panelAvailable, to: musicEvidence
         )
         musicEvidence.addItem(.separator())
         append("Accessibility Access…", action: #selector(showAccessibilityAccess), to: musicEvidence)
-        append("Log Helper…", action: #selector(showLogHelper), to: musicEvidence).toolTip = MusicLogHelper.menuToolTip
-        append("Music Evidence").submenu = musicEvidence
+        append("Log Helper…", action: #selector(showLogHelper), to: musicEvidence)
+        append("Music Evidence", line: .musicEvidence).submenu = musicEvidence
 
         let verification = NSMenu(title: "Verification")
-        verification.addItem(NSMenuItem(
-            title: profile == nil ? "No calibrated profile for the preferred device" : verifier.description,
-            action: nil, keyEquivalent: ""
-        ))
+        append(
+            profile == nil ? "No calibrated profile for the preferred device" : verifier.description,
+            line: .verificationProfile, to: verification
+        )
         if let profile {
             if profile.camera?.isValid == true {
-                let camera = NSMenuItem(
-                    title: "Verify DAC LEDs with Camera", action: #selector(toggleCamera), keyEquivalent: ""
-                )
-                camera.target = self
-                camera.state = defaults.bool(forKey: "cameraVerification") ? .on : .off
-                verification.addItem(camera)
+                append("Verify DAC LEDs with Camera", action: #selector(toggleCamera), to: verification)
+                    .state = defaults.bool(forKey: "cameraVerification") ? .on : .off
             }
             if profile.microphone?.isValid == true {
-                let relay = NSMenuItem(
-                    title: "Confirm DAC Relay with Microphone", action: #selector(toggleRelay), keyEquivalent: ""
-                )
-                relay.target = self
-                relay.state = defaults.bool(forKey: "relayVerification") ? .on : .off
-                verification.addItem(relay)
+                append("Confirm DAC Relay with Microphone", action: #selector(toggleRelay), to: verification)
+                    .state = defaults.bool(forKey: "relayVerification") ? .on : .off
             }
         }
-        verification.addItem(NSMenuItem(
-            title: "Digital sample integrity not established", action: nil, keyEquivalent: ""
-        ))
-        append("Verification").submenu = verification
+        append("Digital sample integrity not established", line: .sampleIntegrity, to: verification)
+        append("Verification", line: .verification).submenu = verification
 
         let diagnostics = NSMenu(title: "Advanced Diagnostics")
         if let resolution = depthResolution(for: sample) {
@@ -170,16 +164,16 @@ extension RateCueApp {
             let prior = resolution.usedHighRatePrior ? "; high-rate prior" : ""
             append(
                 "Bit-depth: 16-bit \(resolution.posterior16)% / 24-bit \(resolution.posterior24)%",
-                to: diagnostics
+                line: .depthEstimate, to: diagnostics
             )
             append(
                 "Correlation: \(resolution.evidenceAvailable ? "evidence" : "prior only")"
                     + " (\(candidate); \(sources)\(prior))",
-                to: diagnostics
+                line: .depthCorrelation, to: diagnostics
             )
             append(
                 "Depth prior: 16-bit \(resolution.prior16)% / 24-bit \(resolution.prior24)%",
-                to: diagnostics
+                line: .depthPrior, to: diagnostics
             )
             for contribution in resolution.contributions {
                 let candidate = contribution.candidate.map { "\($0.rawValue)-bit" } ?? "unknown"
@@ -188,40 +182,42 @@ extension RateCueApp {
                 append(
                     "Influence: \(contribution.source) → \(candidate), "
                         + "\(contribution.strength), LR \(ratio), log-odds \(odds)",
-                    to: diagnostics
+                    line: .depthInfluence, to: diagnostics
                 )
             }
         } else {
-            append("Bit-depth: 50% / 50% (no current playback context)", to: diagnostics)
+            append("Bit-depth: 50% / 50% (no current playback context)", line: .depthEstimate, to: diagnostics)
         }
         if settings.autoReadMusicPanel, let automaticPanelStatus {
-            append("Automatic depth: \(automaticPanelStatus)", to: diagnostics)
+            append("Automatic depth: \(automaticPanelStatus)", line: .automaticDepth, to: diagnostics)
         }
         append(
             "MIDI Setup Switcher: \(settings.midiSetupSwitcher ? "on" : "off")"
                 + (midiSetupStatus.map { "; \($0)" } ?? ""),
-            to: diagnostics
+            line: .switcherStatus, to: diagnostics
         )
-        append("Preferred Device Format: \(deviceFormatText(preferred))", to: diagnostics)
+        append(
+            "Preferred Device Format: \(deviceFormatText(preferred))", line: .preferredDeviceFormat, to: diagnostics
+        )
         if let preferred, let rate = sample?.playback?.reportedRate {
             let depths = preferred.bitDepths(at: rate)
             append(
                 "Device bit depths at \(FormatText.rate(rate)): "
                     + (depths.isEmpty ? "not switchable" : depths.map(FormatText.depth).joined(separator: ", ")),
-                to: diagnostics
+                line: .deviceBitDepths, to: diagnostics
             )
         }
-        append("Decoder feed: \(decoderFeedDescription)", to: diagnostics)
+        append("Decoder feed: \(decoderFeedDescription)", line: .decoderFeed, to: diagnostics)
         if let upNext = upNextText() {
-            append("Up Next: \(upNext)", to: diagnostics)
+            append("Up Next: \(upNext)", line: .upNext, to: diagnostics)
         }
         if let sample, sample.message != status(sample: sample) {
-            append("Music: \(sample.message)", to: diagnostics)
+            append("Music: \(sample.message)", line: .musicMessage, to: diagnostics)
         }
         if let resources = resourceMeter.report {
             diagnostics.addItem(.separator())
-            append(resources.processorLine, to: diagnostics).toolTip = resources.explanation
-            append(resources.memoryLine, to: diagnostics).toolTip = resources.explanation
+            append(resources.processorLine, toolTip: resources.explanation, to: diagnostics)
+            append(resources.memoryLine, toolTip: resources.explanation, to: diagnostics)
         }
         diagnostics.addItem(.separator())
         append("Logs…", action: #selector(showLogs), to: diagnostics)
@@ -247,7 +243,7 @@ extension RateCueApp {
         developer.addItem(.separator())
         if settings.developerMode {
             if let snapshot = developerStatus {
-                for line in snapshot.statusLines { append(line, to: developer) }
+                for line in snapshot.statusLines { append(line, line: .developerStatus, to: developer) }
                 developer.addItem(.separator())
                 append(
                     snapshot.collector.running ? "Stop Collector" : "Start Collector",
@@ -259,21 +255,23 @@ extension RateCueApp {
                     action: #selector(toggleDeveloperAgent), to: developer
                 )
                 append("Restart Agent", action: #selector(restartDeveloperAgent), to: developer)
-                append("Agent Model", to: developer).submenu = agentModelMenu()
+                append("Agent Model", line: .agentModel, to: developer).submenu = agentModelMenu()
                 append("Check Model Endpoint", action: #selector(checkDeveloperModel), to: developer)
                 append("Open StreamWatch Report", action: #selector(openDeveloperReport), to: developer)
                 append("Copy Developer Status", action: #selector(copyDeveloperStatus), to: developer)
                 append("Refresh Status", action: #selector(refreshDeveloperStatusNow), to: developer)
             } else {
-                append("Checking StreamWatch services…", to: developer)
+                append("Checking StreamWatch services…", line: .developerChecking, to: developer)
                 refreshDeveloperStatus(check: .localOnly)
             }
         } else {
-            append("Enable Developer Mode to show and control StreamWatch services.", to: developer)
+            append(
+                "Enable Developer Mode to show and control StreamWatch services.", line: .developerOff, to: developer
+            )
         }
         diagnostics.addItem(.separator())
-        append("Developer Mode…", to: diagnostics).submenu = developer
-        append("Advanced Diagnostics").submenu = diagnostics
+        append("Developer Mode…", line: .developerMode, to: diagnostics).submenu = developer
+        append("Advanced Diagnostics", line: .advancedDiagnostics).submenu = diagnostics
         menu.addItem(.separator())
 
         append("About RateCue…", action: #selector(showAbout))
@@ -281,7 +279,7 @@ extension RateCueApp {
             append(UpdateCheck.menuTitle(for: release), action: #selector(showAvailableUpdate))
         }
         if updateCheckInFlight {
-            append("Checking for Updates…")
+            append("Checking for Updates…", line: .checkingForUpdates)
         } else {
             append("Check for Updates…", action: #selector(checkForUpdates))
         }
@@ -294,21 +292,46 @@ extension RateCueApp {
             "Presentation Mode (Keep Display Awake While Music Plays)", action: #selector(togglePresentationMode)
         )
         presentation.state = settings.presentationMode ? .on : .off
-        presentation.toolTip = !settings.presentationMode ? nil
-            : !automation ? "Waiting for Monitor Apple Music to be turned on."
-            : displayWake.isHeld ? "Keeping the display awake." : "Music is not playing."
+        presentation.toolTip = MenuToolTips.action(
+            "togglePresentationMode",
+            now: !settings.presentationMode ? nil
+                : !automation ? "waiting for Monitor Apple Music to be turned on"
+                : displayWake.isHeld ? "keeping the display awake" : "Music is not playing"
+        )
         let login = SMAppService.mainApp.status
-        append("Launch at Login", action: #selector(toggleLogin)).state =
-            login == .enabled ? .on : login == .requiresApproval ? .mixed : .off
+        let loginItem = append("Launch at Login", action: #selector(toggleLogin))
+        loginItem.state = login == .enabled ? .on : login == .requiresApproval ? .mixed : .off
+        loginItem.toolTip = MenuToolTips.action(
+            "toggleLogin",
+            now: login == .requiresApproval ? "macOS is waiting for your approval under Login Items" : nil
+        )
         append("Quit RateCue", action: #selector(quit), key: "q")
     }
 
+    /// A row that starts something. What it shows when the pointer rests on it is the text `MenuToolTips`
+    /// has for the action, which a row that is not enabled keeps.
     @discardableResult
     func append(
-        _ title: String, action: Selector? = nil, key: String = "", to targetMenu: NSMenu? = nil
+        _ title: String, action: Selector, enabled: Bool = true, key: String = "", to targetMenu: NSMenu? = nil
     ) -> NSMenuItem {
-        let row = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        let row = NSMenuItem(title: title, action: enabled ? action : nil, keyEquivalent: key)
         row.target = self
+        row.toolTip = MenuToolTips.action(NSStringFromSelector(action))
+        (targetMenu ?? menu).addItem(row)
+        return row
+    }
+
+    /// A row that only shows something, or opens a submenu.
+    @discardableResult
+    func append(_ title: String, line: MenuToolTips.Line, to targetMenu: NSMenu? = nil) -> NSMenuItem {
+        append(title, toolTip: line.text, to: targetMenu)
+    }
+
+    /// A row that shows something whose explanation is worked out where its text is.
+    @discardableResult
+    func append(_ title: String, toolTip: String, to targetMenu: NSMenu? = nil) -> NSMenuItem {
+        let row = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        row.toolTip = toolTip
         (targetMenu ?? menu).addItem(row)
         return row
     }
