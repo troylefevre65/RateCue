@@ -39,7 +39,7 @@ extension RateCueApp {
         let state = developerModels
         let profiles = state?.profiles ?? []
         if profiles.isEmpty {
-            append(state == nil ? "Reading saved models…" : "No saved models", to: models)
+            append(state == nil ? "Reading saved models…" : "No saved models", line: .savedModels, to: models)
         }
         for profile in profiles {
             let place = profile.reach == .internet ? "hosted, \(profile.host ?? "internet")" : profile.reach.label
@@ -62,8 +62,8 @@ extension RateCueApp {
                     .representedObject = profile.id
             }
         }
-        append("Edit Model", to: models).submenu = edit
-        if remove.numberOfItems > 0 { append("Remove Model", to: models).submenu = remove }
+        append("Edit Model", line: .editModel, to: models).submenu = edit
+        if remove.numberOfItems > 0 { append("Remove Model", line: .removeModel, to: models).submenu = remove }
         return models
     }
 

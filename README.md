@@ -186,7 +186,7 @@ sh Scripts/check.sh
 
 This runs the tests, then builds and verifies `dist/RateCue.app`. Quit the old app before opening the rebuilt bundle. [Build, test and package](DEVELOPER-ENGINEER.md#build-test-and-package) covers signing, packaging a release, and building without replacing a running app.
 
-Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the menu bar. Handle the macOS Automation prompt if shown. Select a preferred output under **Select Output Device**; RateCue remembers its UID but does not change the system output route. If macOS is playing alerts and sound effects through that device, RateCue sends them to the Mac's built-in output: see [Keep alerts off your DAC](#keep-alerts-off-your-dac). For local-file source-format evidence, open **Advanced Diagnostics** and choose **Choose Authorized Local Audio**.
+Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the menu bar. Handle the macOS Automation prompt if shown. Rest the pointer on any row of the menu for a sentence on what it shows or does. Select a preferred output under **Select Output Device**; RateCue remembers its UID but does not change the system output route. If macOS is playing alerts and sound effects through that device, RateCue sends them to the Mac's built-in output: see [Keep alerts off your DAC](#keep-alerts-off-your-dac). For local-file source-format evidence, open **Advanced Diagnostics** and choose **Choose Authorized Local Audio**.
 
 ## For developers and engineers
 
