@@ -357,8 +357,7 @@ extension RateCueApp {
         let format = FormatText.format(rate: upcoming.rate, depth: upcoming.depth)
         // A better stream Music set aside for the item, which it is expected to switch to some
         // seconds into the track. Shown whether or not the device is set for it.
-        let setAside = decoderTracker.setAside(for: upcoming.lifecycle)
-            .flatMap { $0.chosenRate == upcoming.rate && $0.chosenDepth == upcoming.depth ? $0 : nil }
+        let setAside = decoderTracker.setAside(forUpcoming: upcoming)
             .map { "; Music set aside \(FormatText.format(rate: $0.rate, depth: $0.depth))" } ?? ""
         return switch (upcoming.stage, upcoming.changesCurrentItem) {
         case (.prebuffered, true): "\(format) (this track, buffering)"

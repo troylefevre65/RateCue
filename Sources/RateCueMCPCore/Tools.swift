@@ -61,7 +61,7 @@ public enum MCPToolset {
     public static func format(reader: @escaping MCPServer.Reader) -> MCPTool {
         MCPTool(
             name: "ratecue_get_format",
-            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, whether a lossy stream is Dolby Atmos, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, or that it is a Dolby Atmos stream, the device's format, whether macOS plays alerts and sound effects through that device, Music's own volume, which turns the audio down when it is below 100, whether RateCue is set to change the device's format itself, which is when it warns of a reduced volume or another rate switcher, and whether a confirmation rests on a stream label kept from an earlier run of RateCue. An estimate is unverified.",
+            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, whether a lossy stream is Dolby Atmos, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, with the better stream Music set aside for it when it set one aside, or that it is a Dolby Atmos stream, the device's format, in stepUpWait the stream the device is being kept at while Music plays a lesser one and is expected to switch to it, which is when the device and the track differ on purpose, whether macOS plays alerts and sound effects through that device, Music's own volume, which turns the audio down when it is below 100, whether RateCue is set to change the device's format itself, which is when it warns of a reduced volume or another rate switcher, and whether a confirmation rests on a stream label kept from an earlier run of RateCue. An estimate is unverified.",
             outputSchema: FormatOutput.schema
         ) { _, cancelled in try FormatOutput.make(reader(cancelled)) }
     }
@@ -75,12 +75,13 @@ public enum MCPToolset {
     ) -> MCPTool {
         MCPTool(
             name: "ratecue_get_app_info",
-            description: "Read RateCue's version, the version of a newer release when a check for updates found one, whether Launch at Login is on, and whether the app has Accessibility access. Makes no network request.",
+            description: "Read RateCue's version, the version of a newer release when a check for updates found one, whether Launch at Login is on, whether the app has Accessibility access, and in musicAccessWithheld whether macOS refused its last read of Music's window all the same, as macOS does while its question about RateCue and Music is unanswered. Makes no network request.",
             outputSchema: object([
                 "version": ["type": "string", "pattern": "^[0-9]+(\\.[0-9]+){0,3}$"],
                 "availableUpdateVersion": ["type": ["string", "null"], "pattern": "^[0-9]+(\\.[0-9]+){0,3}$"],
                 "launchAtLogin": ["enum": loginStates],
-                "accessibilityAccess": ["type": "boolean"]
+                "accessibilityAccess": ["type": "boolean"],
+                "musicAccessWithheld": ["type": ["boolean", "null"]]
             ]),
             timeout: 6
         ) { _, cancelled in
@@ -91,10 +92,16 @@ public enum MCPToolset {
             guard update == nil || update.flatMap(plain) != nil,
                   let login = (try exchange(.loginItem, "status", 2) as? [String: Any])?["status"] as? String,
                   loginStates.contains(login),
-                  let access = flag((try exchange(.diagnostics, nil, 2) as? [String: Any])?["accessibilityAccess"])
+                  let diagnostics = try exchange(.diagnostics, nil, 2) as? [String: Any],
+                  let access = flag(diagnostics["accessibilityAccess"])
             else { throw AppExchange.Failure.invalidResponse }
+            // An app from before 0.8.5 does not say whether a read was refused. That is null here, and
+            // not taken as false.
+            let withheld = diagnostics["musicAccessWithheld"]
+            guard withheld == nil || flag(withheld) != nil else { throw AppExchange.Failure.invalidResponse }
             return ["version": own, "availableUpdateVersion": update as Any? ?? null,
-                    "launchAtLogin": login, "accessibilityAccess": access]
+                    "launchAtLogin": login, "accessibilityAccess": access,
+                    "musicAccessWithheld": flag(withheld) as Any? ?? null]
         }
     }
 

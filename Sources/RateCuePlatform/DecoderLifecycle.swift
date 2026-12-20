@@ -714,6 +714,16 @@ public struct DecoderLifecycleTracker: Sendable {
         return SetAside(rate: rate, depth: depth, chosenRate: chosenRate, chosenDepth: chosenDepth, at: choice.at)
     }
 
+    /// The better stream Music set aside for what plays next, when what is next is the lesser stream
+    /// Music chose in its place. It is what the **Up Next** line names after `Music set aside`, and what
+    /// `menu-status` gives with `upcoming`. Nil for a change of rendition that the item now playing is
+    /// buffering: that is Music taking up a stream, not setting one aside.
+    public func setAside(forUpcoming upcoming: Upcoming) -> SetAside? {
+        guard upcoming.stage == .queued || !upcoming.changesCurrentItem else { return nil }
+        return setAside(for: upcoming.lifecycle)
+            .flatMap { $0.chosenRate == upcoming.rate && $0.chosenDepth == upcoming.depth ? $0 : nil }
+    }
+
     /// The item's own name within a tag: `I/VZU.01` of `<0x7619992000|I/VZU.01>`.
     static func itemName(of tag: String) -> String? {
         guard tag.hasSuffix(">"), let bar = tag.lastIndex(of: "|") else { return nil }
