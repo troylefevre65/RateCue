@@ -27,6 +27,8 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - **`RateCue --help` says what every command and option does.** Six options of `config set` had nothing beside them: `--device`, `--local-audio` and `--clear-local-audio`, `--monitor-music`, `--auto-switch`, `--show-rate` and `--show-depth`. So did `developer model add` and `--compare-pcm`. A test now fails when a line of `--help` names a command or an option and does not say what it does.
 - The table of menu actions and their commands moved from the tests to [`MenuCommands.swift`](Sources/RateCuePlatform/MenuCommands.swift), where `menu-tooltips` reads it. The test that holds the menu to it is as it was.
 
+Seen since the release. On Dec 20, 2026, the 0.9.1 download replaced 0.9.0 on a Mac mini with macOS 27.3, and the Accessibility access was kept. The two share a signature, and Music was paused. RateCue reported the access as enabled at its first reading, with nothing given again. Music was read without a new Automation prompt, and the settings were kept. The system log was read at the time. macOS answered no for the entry it made for 0.8.3, which no build since has matched, and yes for its record under `kTCCServiceAccessibilityPerTarget`. No panel read has been seen with 0.9.1. [INSTALL.md](INSTALL.md#updating) lists the updates seen on macOS 27.3, and the [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged.
+
 ## [0.9.0] - 2026-12-18
 
 ### Added
