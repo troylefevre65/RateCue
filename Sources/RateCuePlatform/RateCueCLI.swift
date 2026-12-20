@@ -13,10 +13,17 @@ public enum RateCueCLI {
       devices                                      List Core Audio outputs as JSON.
       config show                                  Read RateCue preferences as JSON.
       config set [options]                         Update RateCue preferences.
-        --device <uid|exact-name|none>
+        --device <uid|exact-name|none>         The device RateCue shows and sets. It does not change where
+                                               Music plays.
         --local-audio <file-or-folder> | --clear-local-audio
-        --monitor-music <on|off>
-        --auto-switch <on|off>
+                                               Let RateCue read the header of that file, or of the files in
+                                               that folder, so that a local lossless track is confirmed
+                                               from the file itself; or stop reading them.
+        --monitor-music <on|off>               Follow the track Music is playing and show its format
+                                               (default off). The switching options need it on.
+        --auto-switch <on|off>                 Set the device's sample rate when the rate read from the
+                                               header of an authorized local file differs from it
+                                               (default off). It does not set the bit depth.
         --midi-setup-switcher <on|off>         Beta: switch the selected device before the track-start deadline.
         --midi-match-bit-depth <on|off>        Let that switcher also set the device's output bit depth (default on).
         --midi-switch-ahead <off|0...1000>     Beta: write the next track's buffered format this many
@@ -26,8 +33,8 @@ public enum RateCueCLI {
         --midi-switch-step-up <on|off>         Beta: when Music starts a track in a lesser stream than
                                                the best it listed, set the device for the best one at
                                                the start of the track (default off).
-        --show-rate <on|off>
-        --show-depth <on|off>
+        --show-rate <on|off>                   Show the sample rate in the menu bar (default on).
+        --show-depth <on|off>                  Show the bit depth in the menu bar (default on).
         --automatic-update-check <on|off>      Ask GitHub once a day whether a newer release is published
                                                (default off).
         --presentation-mode <on|off>           Keep the display awake, and the screen saver away, while
@@ -42,6 +49,8 @@ public enum RateCueCLI {
       authorize-music                              Request Music Automation access explicitly.
       status                                       Read a fresh Music and device snapshot as JSON.
       menu-status                                  Read the running menu app's latest diagnostics.
+      menu-tooltips                                Print what each row of the menu says when the pointer rests
+                                                    on it, with the command that does the same, as JSON.
       check-for-updates                            Ask GitHub for the newest release and compare it with this
                                                     version. Installs nothing.
       assess-first-track <trace.json> [--deadline-ms <N>] [--timeline]
@@ -65,6 +74,7 @@ public enum RateCueCLI {
                                                     model. Exit code 0 means ready.
       developer model list                         List the models saved for the StreamWatch agent.
       developer model add --name <name> --url <endpoint> --model <id> [options]
+                                                    Save a model for the StreamWatch agent.
         --key-stdin                                Read the API key from standard input, never from an argument.
         --anthropic-login                          Sign in with the Anthropic CLI's login ('ant auth login'); no key is stored.
         --disable-thinking <on|off>                For local servers that accept that chat-template option.
@@ -101,6 +111,7 @@ public enum RateCueCLI {
       --make-qualification-kit <new-folder>        Generate and validate the fixture kit.
       --make-fixtures <new-folder>                  Generate the short fixture set.
       --compare-pcm <reference> <candidate> [--offset-frames <N>]
+                                                    Compare complete stereo sample windows of two files offline.
       --diagnose                                   Print a human-readable output-device list.
 
     Run the executable without arguments to open RateCue. Status and check do not start Music,
@@ -341,6 +352,9 @@ public enum RateCueCLI {
                     throw CommandError("Menu diagnostics are stale or no longer belong to a running RateCue app.", exitCode: 1)
                 }
                 try printJSON(snapshot, dateEncodingStrategy: .iso8601)
+            case "menu-tooltips":
+                try requireArgumentCount(args, 1)
+                try printJSON(MenuCommands.Report())
             case "check-for-updates":
                 try requireArgumentCount(args, 1)
                 switch UpdateCheck.run(currentVersion: try AppInformation().version) {

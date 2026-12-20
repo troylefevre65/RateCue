@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 @testable import RateCuePlatform
 import Foundation
+import RateCueMCPCore
 import Testing
 
 /// Switch for the Stream Music Steps Up To: the record Music logs when it chooses a stream, what the
@@ -309,5 +310,142 @@ struct StreamStepUpTests {
         )
         #expect(decoded == timing)
         #expect(decoded.startsAtRateHz == 48_000)
+    }
+
+    // MARK: - menu-status and the MCP helper
+
+    @Test func whatIsNextNamesTheStreamSetAsideOnlyWhenItIsTheLesserStreamThatIsNext() throws {
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest(Self.chosen(0, 48_000, 24, setAside: (96_000, 24)))
+        tracker.ingest(Self.queued(0.001, 48_000, 24))
+        func next(
+            _ stage: DecoderLifecycleTracker.Upcoming.Stage, _ rate: Int = 48_000, _ depth: Int = 24,
+            changesCurrentItem: Bool = false, item: String = Self.item
+        ) -> DecoderLifecycleTracker.Upcoming {
+            .init(
+                stage: stage, lifecycle: item, rate: rate, depth: depth, since: Self.at(1),
+                changesCurrentItem: changesCurrentItem
+            )
+        }
+        // As the tracker gives it, and for the item once Music buffers it: the Up Next line names it.
+        let queued = try #require(tracker.upcoming(now: Self.at(1)))
+        #expect(tracker.setAside(forUpcoming: queued)?.rate == 96_000)
+        #expect(tracker.setAside(forUpcoming: next(.prebuffered))?.depth == 24)
+        #expect(tracker.setAside(forUpcoming: next(.queued, changesCurrentItem: true)) != nil)
+        // Not when what is next is another stream than the one Music chose in its place, such as the
+        // stream set aside itself, nor for another item.
+        #expect(tracker.setAside(forUpcoming: next(.prebuffered, 96_000, 24)) == nil)
+        #expect(tracker.setAside(forUpcoming: next(.prebuffered, 48_000, 16)) == nil)
+        #expect(tracker.setAside(forUpcoming: next(.queued, item: "<0x7619992000|I/QRS.01>")) == nil)
+        // Not for a change of rendition the item now playing is buffering: that is the step up.
+        #expect(tracker.setAside(forUpcoming: next(.prebuffered, changesCurrentItem: true)) == nil)
+    }
+
+    private func snapshot(
+        upcoming: MenuDiagnosticsSnapshot.Upcoming? = nil, stepUpWait: MenuDiagnosticsSnapshot.StepUp? = nil,
+        rate: Int = 48_000, deviceRate: Int = 96_000
+    ) -> MenuDiagnosticsSnapshot {
+        MenuDiagnosticsSnapshot(
+            snapshotAt: Date(timeIntervalSince1970: 1_800_000_000), processIdentifier: 123,
+            menuTitle: "48 kHz / 24-bit", certainty: "Decoder confirmed", correlationScore: 0,
+            correlatedDepth: nil, correlationConflict: false, usedHighRatePrior: false,
+            correlationProvenance: [], playbackState: "playing", automaticPanelStatus: nil,
+            upcoming: upcoming, deviceRateHz: deviceRate, deviceBitDepth: 24,
+            displayRateHz: rate, displayBitDepth: 24, displayLossy: false, certaintyLevel: "decoderConfirmed",
+            switchesDevice: true, stepUpWait: stepUpWait
+        )
+    }
+
+    @Test func menuStatusSaysWhenTheDeviceIsHeldForAStreamSetAsideAndReadsSnapshotsWrittenBeforeIt() throws {
+        // The wait as the switcher holds it is what the snapshot gives.
+        let wait = StepUpWait(
+            lifecycle: Self.item, rate: 96_000, depth: 24, startedRate: 48_000, startedDepth: 24, since: 100
+        )
+        let held = MenuDiagnosticsSnapshot.StepUp(wait)
+        #expect(held == .init(rateHz: 96_000, bitDepth: 24, startsAtRateHz: 48_000, startsAtBitDepth: 24))
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = MenuDiagnosticsStore(directory: directory)
+        let next = MenuDiagnosticsSnapshot.Upcoming(
+            stage: "prebuffered", rateHz: 48_000, bitDepth: 24, changesCurrentItem: false,
+            setAside: .init(rateHz: 96_000, bitDepth: 24)
+        )
+        try store.write(snapshot(upcoming: next, stepUpWait: held))
+        let read = try store.read()
+        #expect(read.upcoming?.setAside == .init(rateHz: 96_000, bitDepth: 24))
+        #expect(read.stepUpWait == held)
+        let written = try #require(String(data: Data(contentsOf: store.url), encoding: .utf8))
+        #expect(written.contains("\"stepUpWait\"") && written.contains("\"startsAtRateHz\""))
+
+        // Nothing set aside and no wait: neither is written, as in a snapshot from an earlier build.
+        try store.write(snapshot(
+            upcoming: .init(stage: "queued", rateHz: 44_100, bitDepth: 16, changesCurrentItem: false)
+        ))
+        let plain = try store.read()
+        #expect(plain.upcoming?.rateHz == 44_100)
+        #expect(plain.upcoming?.setAside == nil)
+        #expect(plain.stepUpWait == nil)
+        let json = try #require(String(data: Data(contentsOf: store.url), encoding: .utf8))
+        #expect(!json.contains("setAside") && !json.contains("stepUpWait"))
+    }
+
+    @Test func theFormatToolSaysWhenTheDeviceIsAheadOfTheTrackOnPurpose() throws {
+        // The track plays at 48 kHz into a device at 96 kHz. The wait is what says that is meant.
+        let value = try FormatOutput.make(snapshot(
+            upcoming: .init(
+                stage: "queued", rateHz: 44_100, bitDepth: 16, changesCurrentItem: false,
+                setAside: .init(rateHz: 44_100, bitDepth: 24)
+            ),
+            stepUpWait: .init(rateHz: 96_000, bitDepth: 24, startsAtRateHz: 48_000, startsAtBitDepth: 24)
+        ))
+        #expect(value["sourceRateHz"] as? Int == 48_000)
+        #expect(value["deviceRateHz"] as? Int == 96_000)
+        let wait = try #require(value["stepUpWait"] as? [String: Int])
+        #expect(wait == ["rateHz": 96_000, "bitDepth": 24, "startsAtRateHz": 48_000, "startsAtBitDepth": 24])
+        // What is next, with the stream Music set aside for it: here the same rate at a greater depth.
+        let next = try #require(value["upcoming"] as? [String: Any])
+        #expect(next["rateHz"] as? Int == 44_100)
+        #expect(next["setAside"] as? [String: Int] == ["rateHz": 44_100, "bitDepth": 24])
+
+        // No wait, and nothing set aside for what is next: each is null.
+        let plain = try FormatOutput.make(snapshot(
+            upcoming: .init(stage: "prebuffered", rateHz: 96_000, bitDepth: 24, changesCurrentItem: false),
+            rate: 96_000
+        ))
+        #expect(plain["stepUpWait"] is NSNull)
+        #expect((plain["upcoming"] as? [String: Any])?["setAside"] is NSNull)
+        #expect(try FormatOutput.make(snapshot())["upcoming"] is NSNull)
+
+        // Every key is in the schema, for the tool's output and for what is next.
+        let required = try #require(FormatOutput.schema["required"] as? [String])
+        #expect(Set(required) == Set(value.keys))
+        let properties = try #require(FormatOutput.schema["properties"] as? [String: Any])
+        let upcoming = try #require(properties["upcoming"] as? [String: Any])
+        #expect(Set(try #require(upcoming["required"] as? [String])) == Set(next.keys))
+        let waitSchema = try #require(properties["stepUpWait"] as? [String: Any])
+        #expect(Set(try #require(waitSchema["required"] as? [String])) == Set(wait.keys))
+    }
+
+    @Test func theFormatToolRefusesAStreamSetAsideThatIsNoBetterThanTheOneChosen() {
+        func next(_ rate: Int, _ depth: Int) -> MenuDiagnosticsSnapshot.Upcoming {
+            .init(
+                stage: "prebuffered", rateHz: 48_000, bitDepth: 24, changesCurrentItem: false,
+                setAside: .init(rateHz: rate, bitDepth: depth)
+            )
+        }
+        let refused = [
+            // The same stream, a lesser one, and a rate or depth no stream has.
+            snapshot(upcoming: next(48_000, 24)), snapshot(upcoming: next(44_100, 24)),
+            snapshot(upcoming: next(48_000, 16)), snapshot(upcoming: next(0, 24)),
+            snapshot(upcoming: next(96_000, 64)),
+            snapshot(stepUpWait: .init(rateHz: 48_000, bitDepth: 24, startsAtRateHz: 48_000, startsAtBitDepth: 24)),
+            snapshot(stepUpWait: .init(rateHz: 48_000, bitDepth: 24, startsAtRateHz: 96_000, startsAtBitDepth: 24)),
+            snapshot(stepUpWait: .init(rateHz: 96_000, bitDepth: 24, startsAtRateHz: -1, startsAtBitDepth: 24)),
+            snapshot(stepUpWait: .init(rateHz: 9_600_000, bitDepth: 24, startsAtRateHz: 48_000, startsAtBitDepth: 24))
+        ]
+        for value in refused {
+            #expect(throws: SnapshotError.self) { _ = try FormatOutput.make(value) }
+        }
     }
 }

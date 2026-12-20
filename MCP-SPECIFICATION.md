@@ -297,6 +297,8 @@ not an access control.
 | Music's digital volume, and the warning while it is below full scale and RateCue switches | `musicVolume` in `menu-status` and in `status` | `ratecue_get_format` reports `musicVolume`. Read only: nothing sets Music's volume. |
 | Fresh Music and device observation | `status`, `devices` | CLI only: device identifiers |
 | Music's decoder lifecycles | `decoder-status` | CLI only: it probes the log |
+| A better stream Music set aside for the next track, as **Up Next** names it after `Music set aside` | `setAside` in `upcoming` in `menu-status`; `setAside` in `decoder-status` | `ratecue_get_format` reports `setAside` in `upcoming` |
+| The device kept at the format of a stream Music set aside, while RateCue waits for Music to step up to it: when the device and the track differ on purpose | `stepUpWait` in `menu-status`; the **Switch for the stream Music steps up to** line in `app diagnostics` | `ratecue_get_format` reports `stepUpWait`. The option itself is set with `ratecue_set_preference`. |
 | Stream labels kept between runs: whether the confirmation on display rests on one, how many items do, and whether they also say what is next | `labelFromEarlierRun` and `keptStreamLabels` in `menu-status`; the **Kept stream labels** line in `app diagnostics` | `ratecue_get_format` reports `labelFromEarlierRun` and `keptStreamLabels`. Nothing sets or clears them: the file is written and read back by the app. |
 | The log helper's service, for an account that reads Music's records through the helper: whether it is running | `logHelper` in `menu-status`; `log-helper status`; the **Log helper** line in `app diagnostics` | `ratecue_get_format` reports `logHelper`. No tool installs, removes, starts or stops the helper: that takes an administrator, at the Mac. |
 | Qualification snapshot | `app qualification-snapshot` | `ratecue_get_qualification_snapshot` (typed subset) |
@@ -327,14 +329,23 @@ not an access control.
 | Quit | `app quit` | CLI only: the helper cannot start the app again |
 | About | `--version` | `ratecue_get_app_info` (the version) |
 | Credits, Help | `--credits`, `--help` | CLI only: free-form text |
-| Accessibility and Automation access | `app diagnostics` reports Accessibility; `authorize-music` requests Automation | `ratecue_get_app_info` reports Accessibility. Granting stays with the user. |
+| What each row of the menu says when the pointer rests on it, with the command that does the same | `menu-tooltips` | CLI only: free-form text |
+| Accessibility and Automation access | `app diagnostics` reports Accessibility in `accessibilityAccess`, and in `musicAccessWithheld` whether macOS refused the last read of Music's window all the same; `authorize-music` requests Automation | `ratecue_get_app_info` reports `accessibilityAccess` and `musicAccessWithheld`. Granting stays with the user. |
 | Source and route check, fixtures, guarded rate-write trial | `check`, `test-fixture`, `test-switch` | CLI only: hardware writes are never offered to a model |
 | MCP helper itself | `Scripts/mcp-call.py [--control] list \| <tool> [json]` | — |
 | Local model host and evaluation | `Scripts/local-agent.py`, `Scripts/evaluate-agent.py` | — |
 
 **The rule is tested.** `InterfaceParityTests` reads the menu's source, and
-fails when a menu item has no command listed for it or when a listed command
-is missing from `RateCue --help`. A menu item must also tell the person who
+fails when a menu item has no command listed for it in `MenuCommands`, or when
+a listed command is missing from `RateCue --help`. It also fails when a line of
+`--help` names a command or an option and does not say what it does.
+`menu-tooltips` prints that table, with what each row of the menu says.
+
+The test reads the actions a menu item starts. It does not read what the menu
+shows, so a state that only a line of the menu or of the session log gives can
+go without a typed field, as the wait for a stream Music set aside does in
+0.9.0. A new line of the menu needs its value in a command's output, and in a
+tool's, looked for by hand. A menu item must also tell the person who
 chose it what it did. A setting shows its new state in the menu. An item that
 only reads or checks something, such as **Check Model Endpoint**, shows what it
 found when the read ends, because the menu has closed by then.
@@ -465,9 +476,10 @@ The tool returns that, from the snapshot's typed fields and nothing else:
 | `sourceRateHz`, `sourceBitDepth`, `lossy` | `displayRateHz` (1 to 768,000), `displayBitDepth` (1 to 32), `displayLossy`. A lossy rendition has a rate and no depth. |
 | `dolbyAtmos` | `displayDolbyAtmos`. True when the lossy rendition on display is a Dolby Atmos stream by Music's decoder records, and the menu bar reads `Dolby Atmos` where it would read `lossy`. `lossy` is true with it. False for every other display, and from a build that does not write the field. True without `lossy`, or with a certainty other than `decoderConfirmed` or `decoderReported`, is refused. |
 | `certainty`, `confirmed`, `estimate` | `certaintyLevel`, one of `verified`, `decoderConfirmed`, `decoderReported`, `panelSnapshot`, `correlated`, `trackKind`, `filePlayer`, `estimated`, `unknown`. `confirmed` is the green display, `estimate` the amber one, and `unknown` is neither and has no format. |
-| `upcoming` | The next track's format as Music buffered or queued it: stage `prebuffered` or `queued`, rate, depth. Null when there is none. |
+| `upcoming` | The next track's format as Music buffered or queued it: stage `prebuffered` or `queued`, rate, depth. Null when there is none. Its `setAside` is the better stream Music set aside for that track when it chose the lesser one to start it sooner, as `rateHz` and `bitDepth`: what **Up Next** gives after `Music set aside`. Null when Music set none aside, and from a build that does not write it. A stream that is not better than the one beside it, by rate or at the same rate by depth, is refused. |
 | `upcomingDolbyAtmos` | `prebuffered` or `queued` when what Music buffered or queued next is a Dolby Atmos stream. Its label gives no rate and it has no bit depth, so `upcoming` is null with it. Null otherwise. Any other word, or a value beside an `upcoming`, is refused. |
 | `deviceRateHz`, `deviceBitDepth`, `decoderFeed` | The preferred device's format, and `off`, `live` or `retrying` for the feed of decoder records. |
+| `stepUpWait` | Given while **Switch for the Stream Music Steps Up To** keeps the device at the format of a stream Music set aside and RateCue waits for Music to step up to it: `rateHz` and `bitDepth` of that stream, which the device is set for, and `startsAtRateHz` and `startsAtBitDepth` of the lesser stream the track begins in. While it is given, `deviceRateHz` above `sourceRateHz` is meant and is not a fault. It ends when Music steps up, when the track goes to another stream, or 45 seconds into the track, after which the device follows the decoder. Null at every other time, and from a build that does not write it. A stream that is not better than the one the track begins in is refused. |
 | `displayKeptAwake`, `otherRateSwitchers` | Presentation Mode holding the display awake, and which known rate switchers are running. A name outside the known list is refused. |
 | `alertsOnOutputDevice` | True when macOS plays alerts and sound effects through the preferred device, false when it plays them through another. Null when no preferred device is connected or macOS did not say. No device is named. |
 | `musicVolume` | Music's own volume, 0 to 100, as RateCue last read it. It is a digital volume: below 100 Music makes every sample smaller before the audio reaches the device. Null when Music is not being read or has not answered. A value outside 0 to 100 is refused. |
@@ -488,6 +500,16 @@ an estimate: `confirmed` is false for every level except `verified` and
 of a newer release when a check the app made found one, the Launch at Login
 state and whether the app has Accessibility access. It makes no network
 request and changes nothing.
+
+`accessibilityAccess` is what macOS reports. On macOS 27.3, with Music at
+**Ask First** for RateCue, macOS reports the access as given and still refuses
+RateCue's reads of Music's window until its question is answered.
+`musicAccessWithheld` is true when the app's last panel read was refused that
+way, and false when it was not, or when none has been made. It is from the last read: the app sends
+Music nothing to find out, so it can stay true for some minutes after the
+question is answered. It is null when the running app is older than 0.8.5 and
+does not say. Until this field, the tool gave `accessibilityAccess` alone, and
+an assistant would be told the access was on while every read was refused.
 
 ## Protocol and lifecycle
 

@@ -26,16 +26,58 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
 
     /// What Music's decoder records say it will render next. Unverified, like every decoder record.
     public struct Upcoming: Codable, Equatable, Sendable {
+        /// A better stream Music set aside when it chose the stream it starts the item in. Music is
+        /// expected to switch the item to it some seconds after the item begins to play.
+        public struct SetAside: Codable, Equatable, Sendable {
+            public let rateHz: Int
+            public let bitDepth: Int
+
+            public init(rateHz: Int, bitDepth: Int) {
+                self.rateHz = rateHz
+                self.bitDepth = bitDepth
+            }
+        }
+
         public let stage: String
         public let rateHz: Int
         public let bitDepth: Int
         public let changesCurrentItem: Bool
+        /// What the **Up Next** line gives after `Music set aside`. Absent when Music set no stream
+        /// aside for the item, and in snapshots written by earlier builds.
+        public let setAside: SetAside?
 
-        public init(stage: String, rateHz: Int, bitDepth: Int, changesCurrentItem: Bool) {
+        public init(stage: String, rateHz: Int, bitDepth: Int, changesCurrentItem: Bool, setAside: SetAside? = nil) {
             self.stage = stage
             self.rateHz = rateHz
             self.bitDepth = bitDepth
             self.changesCurrentItem = changesCurrentItem
+            self.setAside = setAside
+        }
+    }
+
+    /// The device kept at the format of a stream Music set aside for an item, while RateCue waits for
+    /// Music to switch the item to it. With Switch for the Stream Music Steps Up To, the device and the
+    /// track differ on purpose for that time, and this is what says so as values.
+    public struct StepUp: Codable, Equatable, Sendable {
+        /// The stream Music set aside, which the device is set for.
+        public let rateHz: Int
+        public let bitDepth: Int
+        /// The lesser stream the item begins in, which Music's decoder reports until Music steps up.
+        public let startsAtRateHz: Int
+        public let startsAtBitDepth: Int
+
+        public init(rateHz: Int, bitDepth: Int, startsAtRateHz: Int, startsAtBitDepth: Int) {
+            self.rateHz = rateHz
+            self.bitDepth = bitDepth
+            self.startsAtRateHz = startsAtRateHz
+            self.startsAtBitDepth = startsAtBitDepth
+        }
+
+        public init(_ wait: StepUpWait) {
+            self.init(
+                rateHz: wait.rate, bitDepth: wait.depth, startsAtRateHz: wait.startedRate,
+                startsAtBitDepth: wait.startedDepth
+            )
         }
     }
 
@@ -248,6 +290,11 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// `prebuffered` or `queued` when what Music is expected to render next is a Dolby Atmos stream.
     /// `upcoming` is then absent: such a stream's label gives no rate, and it has no bit depth.
     public let upcomingDolbyAtmos: String?
+    /// Present while Switch for the Stream Music Steps Up To keeps the device at the format of a stream
+    /// Music set aside, and RateCue waits for Music to step up to it: from the write made for the item
+    /// until Music steps up, the item goes elsewhere, or the wait runs out. `deviceRateHz` and
+    /// `displayRateHz` can differ for that time without anything being wrong. Absent otherwise.
+    public let stepUpWait: StepUp?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -266,7 +313,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil,
         filePlayerCodec: String? = nil, musicVolume: Int? = nil, switchesDevice: Bool? = nil,
         labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil, logHelper: String? = nil,
-        displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil
+        displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil, stepUpWait: StepUp? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -317,6 +364,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.logHelper = logHelper
         self.displayDolbyAtmos = displayDolbyAtmos
         self.upcomingDolbyAtmos = upcomingDolbyAtmos
+        self.stepUpWait = stepUpWait
     }
 }
 

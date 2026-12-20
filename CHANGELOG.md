@@ -13,6 +13,19 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
   - The texts are in [`MenuToolTips.swift`](Sources/RateCuePlatform/MenuToolTips.swift). A test fails when a menu item is added without one, and the menu's code can no longer add a row without a text.
 
   Not covered: the new texts have not been seen on screen. The app builds with them and the tests pass.
+- **The wait for a stream Music set aside, as values.** With **Switch for the Stream Music Steps Up To** on, RateCue can keep the device at the format of a stream Music has not yet switched to, for up to 45 seconds of a track. In 0.9.0 that is said in words alone: the status line, the session log, and `midiSetupStatus` in `menu-status`. The MCP tool `ratecue_get_format` passes on no free text, so an assistant would read a 48 kHz track on a 96 kHz device with nothing to say it is meant.
+  - `menu-status` now gives `stepUpWait` for as long as the wait lasts: `rateHz` and `bitDepth` of the stream the device is set for, and `startsAtRateHz` and `startsAtBitDepth` of the stream the track began in. It is absent at every other time.
+  - `upcoming` in `menu-status` gives `setAside`, the better stream Music set aside for the next track, whenever **Up Next** names one.
+  - `ratecue_get_format` returns both, and refuses a stream set aside that is no better than the one beside it.
+- **`menu-tooltips`**, a command that prints what each row of the menu says when the pointer rests on it, as JSON. A row that starts something comes with the command that does the same. It needs no running app.
+
+  Not covered: `stepUpWait` and `setAside` have not been seen in a snapshot the app wrote, because Music has set no stream aside on the one Mac where the option is on. The tests hold what is written for a wait and for a stream set aside, and what the tool returns and refuses.
+
+### Changed
+
+- **`ratecue_get_app_info` says when macOS refused the last read of Music.** It gave `accessibilityAccess` alone, which is what macOS reports. On macOS 27.3 macOS can report the access as given and still refuse every read of Music's window, while its question about RateCue and Music is unanswered. An assistant would then be told the access is on. The tool now also gives `musicAccessWithheld`, as `app diagnostics` has since 0.8.5. It is null when the running app is older than that and does not say.
+- **`RateCue --help` says what every command and option does.** Six options of `config set` had nothing beside them: `--device`, `--local-audio` and `--clear-local-audio`, `--monitor-music`, `--auto-switch`, `--show-rate` and `--show-depth`. So did `developer model add` and `--compare-pcm`. A test now fails when a line of `--help` names a command or an option and does not say what it does.
+- The table of menu actions and their commands moved from the tests to [`MenuCommands.swift`](Sources/RateCuePlatform/MenuCommands.swift), where `menu-tooltips` reads it. The test that holds the menu to it is as it was.
 
 ## [0.9.0] - 2026-12-18
 

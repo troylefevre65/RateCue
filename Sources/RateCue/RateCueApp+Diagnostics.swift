@@ -120,10 +120,14 @@ extension RateCueApp {
                 case .retrying: "retrying"
                 }
             }(),
-            upcoming: decoderTracker.upcoming(now: Date()).map {
+            upcoming: decoderTracker.upcoming(now: Date()).map { upcoming in
                 MenuDiagnosticsSnapshot.Upcoming(
-                    stage: $0.stage.rawValue, rateHz: $0.rate, bitDepth: $0.depth,
-                    changesCurrentItem: $0.changesCurrentItem
+                    stage: upcoming.stage.rawValue, rateHz: upcoming.rate, bitDepth: upcoming.depth,
+                    changesCurrentItem: upcoming.changesCurrentItem,
+                    // What the Up Next line says after "Music set aside".
+                    setAside: decoderTracker.setAside(forUpcoming: upcoming).map {
+                        .init(rateHz: $0.rate, bitDepth: $0.depth)
+                    }
                 )
             },
             deviceRateHz: previousDevice?.nominalRate,
@@ -150,8 +154,14 @@ extension RateCueApp {
             keptStreamLabels: keptLabelsReport,
             logHelper: decoderFeedUsesHelper ? logHelperWatch.daemon.map { $0.isRunning ? "running" : "notRunning" } : nil,
             displayDolbyAtmos: display.dolbyAtmos,
-            upcomingDolbyAtmos: decoderTracker.upcomingDolbyAtmos(now: Date())?.stage.rawValue
+            upcomingDolbyAtmos: decoderTracker.upcomingDolbyAtmos(now: Date())?.stage.rawValue,
+            // The device is ahead of the track on purpose while this wait is under way.
+            stepUpWait: stepUpWait.map { MenuDiagnosticsSnapshot.StepUp($0) }
         )
+        let stepUpSignature = "\(snapshot.upcoming?.setAside.map { "\($0.rateHz):\($0.bitDepth)" } ?? "")|"
+            + (snapshot.stepUpWait.map {
+                "\($0.rateHz):\($0.bitDepth):\($0.startsAtRateHz):\($0.startsAtBitDepth)|"
+            } ?? "|")
         let dolbyAtmosSignature = "\(snapshot.displayDolbyAtmos ?? false)|\(snapshot.upcomingDolbyAtmos ?? "")|"
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
@@ -168,6 +178,7 @@ extension RateCueApp {
             + "\(rateCueSwitches)|\(snapshot.labelFromEarlierRun ?? false)|"
             + "\(snapshot.keptStreamLabels.map { "\($0.items):\($0.use)" } ?? "")|\(snapshot.logHelper ?? "")|"
             + dolbyAtmosSignature
+            + stepUpSignature
             + "\(snapshot.predictedSwitch.map { "\($0.decidedAt.timeIntervalSince1970):\($0.timingText)" } ?? "")|"
             + "\(snapshot.contributions.map { "\($0.source):\($0.candidate ?? 0):\($0.logOddsContribution)" }.joined(separator: ","))"
         guard signature != lastMenuDiagnosticsSignature || now - lastMenuDiagnosticsWriteAt >= 2 else { return }

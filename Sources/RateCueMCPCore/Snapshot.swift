@@ -154,8 +154,14 @@ public enum FormatOutput {
               s.decoderFeed.map(feeds.contains) ?? true,
               s.logHelper.map(["running", "notRunning"].contains) ?? true,
               s.upcomingDolbyAtmos.map(stages.contains) ?? true,
-              s.upcoming.map({
-                  stages.contains($0.stage) && rates.contains($0.rateHz) && depths.contains($0.bitDepth)
+              s.upcoming.map({ next in
+                  stages.contains(next.stage) && rates.contains(next.rateHz) && depths.contains(next.bitDepth)
+                      && (next.setAside.map {
+                          better($0.rateHz, $0.bitDepth, than: next.rateHz, next.bitDepth)
+                      } ?? true)
+              }) ?? true,
+              s.stepUpWait.map({
+                  better($0.rateHz, $0.bitDepth, than: $0.startsAtRateHz, $0.startsAtBitDepth)
               }) ?? true,
               (s.otherRateSwitchers ?? []).count <= 8,
               (s.otherRateSwitchers ?? []).allSatisfy(OtherRateSwitchers.knownNames.contains),
@@ -183,7 +189,10 @@ public enum FormatOutput {
 
         let upcoming: Any = s.upcoming.map {
             ["stage": $0.stage, "rateHz": $0.rateHz, "bitDepth": $0.bitDepth,
-             "changesCurrentItem": $0.changesCurrentItem] as [String: Any]
+             "changesCurrentItem": $0.changesCurrentItem,
+             "setAside": $0.setAside.map {
+                 ["rateHz": $0.rateHz, "bitDepth": $0.bitDepth] as [String: Any]
+             } ?? null] as [String: Any]
         } ?? null
         return [
             "snapshotAt": ISO8601DateFormatter().string(from: s.snapshotAt),
@@ -197,6 +206,11 @@ public enum FormatOutput {
             "upcomingDolbyAtmos": s.upcomingDolbyAtmos as Any? ?? null,
             "deviceRateHz": s.deviceRateHz as Any? ?? null,
             "deviceBitDepth": s.deviceBitDepth as Any? ?? null,
+            // While this is given, the device is ahead of the track on purpose.
+            "stepUpWait": s.stepUpWait.map {
+                ["rateHz": $0.rateHz, "bitDepth": $0.bitDepth, "startsAtRateHz": $0.startsAtRateHz,
+                 "startsAtBitDepth": $0.startsAtBitDepth] as [String: Any]
+            } ?? null,
             "decoderFeed": s.decoderFeed as Any? ?? null,
             "displayKeptAwake": s.displayKeptAwake as Any? ?? null,
             "otherRateSwitchers": s.otherRateSwitchers ?? [],
@@ -215,16 +229,37 @@ public enum FormatOutput {
         ]
     }
 
+    /// A stream Music set aside is a better one than the stream it chose in its place: a higher rate,
+    /// or the same rate at a greater depth.
+    private static func better(_ rate: Int, _ depth: Int, than lesserRate: Int, _ lesserDepth: Int) -> Bool {
+        rates.contains(rate) && depths.contains(depth) && rates.contains(lesserRate) && depths.contains(lesserDepth)
+            && (rate > lesserRate || (rate == lesserRate && depth > lesserDepth))
+    }
+
     public static var schema: [String: Any] {
         let rate: [String: Any] = ["type": ["integer", "null"], "minimum": 1, "maximum": 768_000]
         let depth: [String: Any] = ["type": ["integer", "null"], "minimum": 1, "maximum": 32]
         let boolean: [String: Any] = ["type": "boolean"]
+        let streamRate: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 768_000]
+        let streamDepth: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 32]
+        let setAside: [String: Any] = [
+            "type": ["object", "null"], "additionalProperties": false, "required": ["bitDepth", "rateHz"],
+            "properties": ["rateHz": streamRate, "bitDepth": streamDepth]
+        ]
         let upcoming: [String: Any] = [
             "type": ["object", "null"], "additionalProperties": false,
-            "required": ["bitDepth", "changesCurrentItem", "rateHz", "stage"],
+            "required": ["bitDepth", "changesCurrentItem", "rateHz", "setAside", "stage"],
             "properties": [
-                "stage": ["enum": stages], "rateHz": ["type": "integer", "minimum": 1, "maximum": 768_000],
-                "bitDepth": ["type": "integer", "minimum": 1, "maximum": 32], "changesCurrentItem": boolean
+                "stage": ["enum": stages], "rateHz": streamRate, "bitDepth": streamDepth,
+                "changesCurrentItem": boolean, "setAside": setAside
+            ]
+        ]
+        let stepUpWait: [String: Any] = [
+            "type": ["object", "null"], "additionalProperties": false,
+            "required": ["bitDepth", "rateHz", "startsAtBitDepth", "startsAtRateHz"],
+            "properties": [
+                "rateHz": streamRate, "bitDepth": streamDepth,
+                "startsAtRateHz": streamRate, "startsAtBitDepth": streamDepth
             ]
         ]
         let keptStreamLabels: [String: Any] = [
@@ -241,7 +276,7 @@ public enum FormatOutput {
             "upcomingDolbyAtmos": ["enum": stages + [null] as [Any]],
             "certainty": ["enum": FormatDisplay.Certainty.allCases.map(\.level)],
             "confirmed": boolean, "estimate": boolean, "upcoming": upcoming,
-            "deviceRateHz": rate, "deviceBitDepth": depth,
+            "deviceRateHz": rate, "deviceBitDepth": depth, "stepUpWait": stepUpWait,
             "decoderFeed": ["enum": feeds + [null] as [Any]],
             "displayKeptAwake": ["type": ["boolean", "null"]],
             "otherRateSwitchers": [

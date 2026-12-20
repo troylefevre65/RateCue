@@ -252,6 +252,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/HardwareVerification.swift`](Sources/RateCuePlatform/HardwareVerification.swift) | Optional camera and microphone sensors for a calibrated DAC profile. No profile is packaged. |
 | [`Sources/RateCuePlatform/MenuDiagnostics.swift`](Sources/RateCuePlatform/MenuDiagnostics.swift), [`AppExchange.swift`](Sources/RateCuePlatform/AppExchange.swift) | The `menu-status.json` snapshot and the request and response channel. |
 | [`Sources/RateCuePlatform/MenuToolTips.swift`](Sources/RateCuePlatform/MenuToolTips.swift) | What each row of the menu shows when the pointer rests on it: by the action's name for a row that starts something, and by a `Line` for a row that shows something or opens a submenu. |
+| [`Sources/RateCuePlatform/MenuCommands.swift`](Sources/RateCuePlatform/MenuCommands.swift) | The command that does what each menu action does, as `RateCue --help` writes it, and what `menu-tooltips` prints. |
 | [`Sources/RateCuePlatform/FirstTrackDiagnostics.swift`](Sources/RateCuePlatform/FirstTrackDiagnostics.swift) | The first-track trace recorder, its assessment and timeline. |
 | [`Sources/RateCuePlatform/SettingsStore.swift`](Sources/RateCuePlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/RateCuePlatform/AppInformation.swift) | Preferences, in the `org.ratecue.RateCue` domain; version and build. |
 | [`Sources/RateCuePlatform/UpdateCheck.swift`](Sources/RateCuePlatform/UpdateCheck.swift) | The check for a newer release: the request to GitHub, version comparison, the daily schedule and the wording of the result. |
@@ -278,7 +279,9 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 - **State stays in `main.swift`.** Swift allows a stored property only in the class's own declaration, so every one is declared there. The other files are extensions and hold methods and computed properties.
 - **A member is `private` unless another file uses it.** Swift has no access level for "this class, in any file", so a member that two files share is visible to the whole app target. Keep a new member `private` until a second file needs it.
 - **A new file is named `RateCueApp+<Concern>.swift`.** [`InterfaceParityTests`](Tests/RateCueTests/InterfaceParityTests.swift) finds the menu's actions in `main.swift` and in the files so named. A menu item added in a file named otherwise is not checked for a command or for a tooltip.
+- **A menu item needs a command.** Its handler gets a line in `MenuCommands.actions`, with the command as `--help` writes it. The test fails when a handler has no line there, and when a line names a command that `--help` does not have.
 - **A menu item needs a tooltip.** A row that starts something gets its text from `MenuToolTips.actions`, by the name of its handler, and the same test fails when a handler has no line there. A row that only shows something names a `MenuToolTips.Line`, or passes the text itself when it is worked out with the row's own. The rows are made in the `append` helpers and nowhere else, which the test also holds.
+- **A line of the menu that shows a state needs a field.** The test reads the actions and not what the rows show. A state that a row or the session log gives in words, and no command gives as a value, is one an assistant cannot read: the MCP tools pass on no free text. The wait for a stream Music set aside is such a state in 0.9.0. Look for the field by hand when a row is added, and give the MCP tool the same.
 
 ## How RateCue reads Music
 
@@ -584,7 +587,7 @@ When it is not set, the alert that says access is enabled adds, from 27.3, that 
 
 The alert and the diagnostics send Music nothing. A message from there could make macOS ask again, when the listener only asked what RateCue knows. So the state is as old as the last read. On Dec 15 the last refused read was at 3:16:57 PM, the question was answered at 3:17:52 PM, and the next panel read was at 3:22:07 PM. A build with this change would have said *withheld* for the four minutes between the answer and that read, with the time of the read it went by.
 
-`ratecue_get_app_info` is unchanged. Its `accessibilityAccess` is what macOS reports, and it says nothing of a refused read.
+`ratecue_get_app_info` gave `accessibilityAccess` alone in 0.8.5 and 0.9.0, which is what macOS reports, and said nothing of a refused read. It now also gives `musicAccessWithheld`, the same value as `app diagnostics` has. It is null when the running app is older than 0.8.5 and does not say.
 
 Not seen: any of this text in the app. On the Mac where macOS asked, Music has been at **Always** since 3:19 PM on Dec 15, and macOS refuses nothing there. 0.8.5 has run there since 4:16 PM that day, with `musicAccessWithheld` false at each reading. The tests hold the classification, the reader's handling of a refusal at each step, and the texts for both sides of 27.3. Whether macOS gives `-25211` after **Not Now**, or on a later day before it asks again, is not known. The one-line text says *may be waiting* for that reason.
 
@@ -1623,6 +1626,23 @@ reads `Device is at 96 kHz / 24-bit for the stream Music set aside; track is
 track begins in either stream. **Copy Diagnostics** has the line **Switch for
 the stream Music steps up to**. The display is not affected.
 
+The same as values, for a script or an assistant. `menu-status` gives
+`setAside` in `upcoming`, with `rateHz` and `bitDepth`, whenever **Up Next**
+names a stream set aside. It gives `stepUpWait` for as long as the wait lasts:
+`rateHz` and `bitDepth` of the stream the device is set for, and
+`startsAtRateHz` and `startsAtBitDepth` of the stream the track began in. The
+MCP tool `ratecue_get_format` returns both. Until they were added, the wait
+was given in words alone: the status line, the session log and
+`midiSetupStatus` in `menu-status`. `ratecue_get_format` passes on no free
+text, so it gave a 48 kHz track on a 96 kHz device with nothing to say that
+was meant. `stepUpWait` is there from the write made for the item, which can
+be up to a second before the track begins, and for that second the track on
+display is still the one before.
+
+```sh
+"$ratecue" menu-status | jq '{track: .displayRateHz, device: .deviceRateHz, stepUpWait, next: .upcoming}'
+```
+
 What was seen, on a Mac mini with macOS 27.3 on Dec 18, 2026. Music prepared
 the item `I/VZU.01` at 10:26:39 AM, 56 seconds after playback resumed from a
 14-minute pause, and logged its estimate of the connection as 8,051 kbps. It
@@ -1746,7 +1766,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | Command | Purpose and effects |
 | --- | --- |
 | `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON, and marks the Mac's built-in output (`builtIn`) and the device macOS plays alerts and sound effects through (`playsAlerts`). Neither changes audio settings. |
-| `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The beta panel option is set in the menu. |
+| `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The beta panel option is set in the menu. `--help` says what each option does. |
 | `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
@@ -1759,6 +1779,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
 | `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. Both carry `musicVolume`, [Music's own volume](#musics-digital-volume), read at that moment. |
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, automatic-panel status, and the timing of the last predicted switch (`predictedSwitch`) from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
+| `menu-tooltips` | Print, as JSON, what each row of the menu says when the pointer rests on it. `actions` has one entry for each thing a menu item can start: `action`, the name of its handler, `command`, the command that does the same as `--help` writes it, and `toolTip`. `rows` has one for each row that shows something or opens a submenu: `row` and `toolTip`. The texts are as they are written. A row that also says how things stand, or gives a device's identifier, adds that in the menu. It needs no running app and reads nothing. |
 | `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
 | `developer control <collector\|agent> <start\|stop\|restart>` | Start, stop or restart an already-installed user StreamWatch LaunchAgent. Requires Developer Mode. |
 | `developer report [--open]` | Say where the StreamWatch report is, whether it can be read and how old it is, as JSON. `--open` opens it, as **Open StreamWatch Report** does, and returns 1 when it cannot. |
@@ -1779,7 +1800,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher and about Music's volume are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher and about Music's volume are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -1789,8 +1810,11 @@ Every menu function has a CLI entry point, so scripts and test harnesses never
 need the menu or the clipboard. The rule is tested:
 [`InterfaceParityTests`](Tests/RateCueTests/InterfaceParityTests.swift) reads the
 menu's source, and fails when a menu item has no command listed for it or when
-a listed command is missing from `RateCue --help`. Commands that need the
-running app talk to it over a local request/response channel:
+a listed command is missing from `RateCue --help`. It also fails when a line
+of `--help` names a command or an option and does not say what it does.
+`menu-tooltips` prints each menu action with its command and with what the
+menu says of it. Commands that need the running app talk to it over a local
+request/response channel:
 
 ```sh
 "$ratecue" app diagnostics             # the Copy Diagnostics text, plus access state
@@ -2483,8 +2507,10 @@ By default the helper offers seven read-only tools:
 
 - `ratecue_get_format`: the format on display (rate, depth or lossy, and
   whether a lossy stream is Dolby Atmos), its certainty level and whether it is
-  confirmed or an estimate, the next track's buffered or queued format, or that
-  it is a Dolby Atmos stream, the device's format, which other rate switchers
+  confirmed or an estimate, the next track's buffered or queued format, with a
+  better stream Music set aside for it, or that it is a Dolby Atmos stream, the
+  device's format, the stream the device is kept at while RateCue waits for
+  Music to step up to it (`stepUpWait`), which other rate switchers
   are running, Music's own volume, whether RateCue is set to change the device
   itself, whether a confirmation rests on a stream label kept from an earlier
   run, and RateCue's processor and memory use.
@@ -2493,8 +2519,9 @@ By default the helper offers seven read-only tools:
 - `ratecue_get_settings`: every on/off preference and the Switch Ahead lead;
   device and local-audio choices only as present or absent.
 - `ratecue_get_app_info`: the version, the version of a newer release when a
-  check the app made found one, the Launch at Login state and whether the app
-  has Accessibility access. It makes no network request.
+  check the app made found one, the Launch at Login state, whether the app
+  has Accessibility access, and whether macOS refused its last read of Music's
+  window all the same (`musicAccessWithheld`). It makes no network request.
 - `ratecue_get_qualification_snapshot`: playback state, displayed source rate
   and depth, preferred device rate.
 - `ratecue_get_first_track_assessment`: delays, facts, rule hypothesis and
@@ -2686,7 +2713,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`AudioChangeMonitorTests.swift`](Tests/RateCueTests/AudioChangeMonitorTests.swift) | Listener bookkeeping and the refresh gate, with a substitute driver. |
 | [`FirstTrackDiagnosticsTests.swift`](Tests/RateCueTests/FirstTrackDiagnosticsTests.swift) | The trace recorder and its assessment. |
 | [`MCPAdapterTests.swift`](Tests/RateCueTests/MCPAdapterTests.swift) | The MCP server and tools. |
-| [`InterfaceParityTests.swift`](Tests/RateCueTests/InterfaceParityTests.swift) | The rule that every menu action has a command: the menu's source is read and each action is checked against `RateCue --help`. The rule that every row of the menu has a tooltip, held the same way. Also the wording of the Developer Mode results, `developer report`, and the MCP tools for the displayed format, the app information and the settings a control tool may change. |
+| [`InterfaceParityTests.swift`](Tests/RateCueTests/InterfaceParityTests.swift) | The rule that every menu action has a command: the menu's source is read and each action is checked against `MenuCommands` and `RateCue --help`. The rule that every row of the menu has a tooltip, held the same way. That every command and option in `--help` says what it does, and what `menu-tooltips` prints. Also the wording of the Developer Mode results, `developer report`, and the MCP tools for the displayed format, the app information and the settings a control tool may change. |
 | [`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition, wording, that it shows only while RateCue switches, and when Auto Switch counts as switching. Both fields in `menu-status`. |
 | [`AlertsOutputTests.swift`](Tests/RateCueTests/AlertsOutputTests.swift) | Keep Alerts Off the Output Device: each case in which alerts are moved or left alone, which built-in output is chosen, the option's default and its `config set` flag, a write refused for a device that is gone, the wording, and the field in `menu-status`. |
 | [`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift) | Music's digital volume: which replies count as a reading, when the warning shows and what it says, the text for the pointer, the session log lines, when Music is asked, and the field in `menu-status` and in `ratecue_get_format`. |

@@ -7,70 +7,6 @@ import Testing
 /// The project rule: every function has a CLI or API entry point, and a menu item tells the person who
 /// chose it what it did. These tests hold the menu, the CLI and the MCP helper to that.
 struct InterfaceParityTests {
-    /// Every action a menu item can start, with the command that does the same without the menu, as it
-    /// is written in `RateCue --help`. A menu item added without a line here fails the first test.
-    private static let commandForMenuAction: [String: String] = [
-        // Status
-        "showOtherSwitcherWarning": "menu-status",
-        "showMusicVolumeWarning": "menu-status",
-        "showDolbyAtmosNote": "menu-status",
-        // Settings
-        "selectDevice": "--device <uid|exact-name|none>",
-        "toggleAutomation": "--monitor-music <on|off>",
-        "toggleAutomatic": "--auto-switch <on|off>",
-        "toggleMIDISetupSwitcher": "--midi-setup-switcher <on|off>",
-        "toggleMIDIMatchBitDepth": "--midi-match-bit-depth <on|off>",
-        "selectPredictiveLead": "--midi-switch-ahead <off|0...1000>",
-        "togglePauseDuringSwitch": "--midi-switch-pause <on|off>",
-        "toggleSwitchForStepUp": "--midi-switch-step-up <on|off>",
-        "toggleRate": "--show-rate <on|off>",
-        "toggleDepth": "--show-depth <on|off>",
-        "toggleAutomaticUpdateCheck": "--automatic-update-check <on|off>",
-        "togglePresentationMode": "--presentation-mode <on|off>",
-        "toggleKeepAlertsOffOutput": "--keep-alerts-off-output <on|off>",
-        "toggleLogin": "app login-item [status|on|off]",
-        // Music evidence. The CLI reads the panel itself; the menu's reading asks a person to confirm it.
-        "toggleAutomaticPanelRead": "--auto-read-panel <on|off>",
-        "readMusicFormatPanel": "probe-format [--panel|--fresh-panel]",
-        "readFreshMusicFormatPanel": "probe-format [--panel|--fresh-panel]",
-        "showAccessibilityAccess": "app diagnostics",
-        "showLogAccessOptions": "log-helper [status|install|remove]",
-        "showLogHelper": "log-helper [status|install|remove]",
-        // Verification
-        "toggleCamera": "--camera-verification <on|off>",
-        "toggleRelay": "--relay-verification <on|off>",
-        // Advanced Diagnostics
-        "showLogs": "app logs",
-        "copyDiagnostics": "app diagnostics",
-        "copyFirstTrackTrace": "first-track-trace export [<output.json>]",
-        "deleteFirstTrackTrace": "first-track-trace stop",
-        "restartFirstTrackTrace": "first-track-trace restart",
-        "showQualificationSnapshot": "app qualification-snapshot",
-        "chooseLocalAudio": "--local-audio <file-or-folder>",
-        "removeFolder": "--clear-local-audio",
-        // Developer Mode
-        "toggleDeveloperMode": "--developer-mode <on|off>",
-        "toggleDeveloperCollector": "developer control <collector|agent> <start|stop|restart>",
-        "restartDeveloperCollector": "developer control <collector|agent> <start|stop|restart>",
-        "toggleDeveloperAgent": "developer control <collector|agent> <start|stop|restart>",
-        "restartDeveloperAgent": "developer control <collector|agent> <start|stop|restart>",
-        "selectDeveloperModel": "developer model use <name>",
-        "addDeveloperModel": "developer model add --name <name>",
-        "editDeveloperModel": "developer model edit <name>",
-        "removeDeveloperModel": "developer model remove <name>",
-        "checkDeveloperModel": "developer model check",
-        "openDeveloperReport": "developer report [--open]",
-        "copyDeveloperStatus": "developer status",
-        "refreshDeveloperStatusNow": "developer status",
-        // The app
-        "showAbout": "--version",
-        "checkForUpdates": "check-for-updates",
-        "showAvailableUpdate": "check-for-updates",
-        "showHelp": "--help",
-        "showCredits": "--credits",
-        "quit": "app quit"
-    ]
-
     /// The source of `RateCueApp`: `main.swift` and each `RateCueApp+….swift` beside it.
     private static var menuSource: String {
         get throws {
@@ -99,14 +35,69 @@ struct InterfaceParityTests {
         }
     }
 
+    /// `MenuCommands.actions` has every action a menu item can start, with the command that does the
+    /// same without the menu, as it is written in `RateCue --help`. A menu item added without a line
+    /// there fails this test.
     @Test func everyMenuActionHasACommand() throws {
         let actions = try Self.menuActions
-        let listed = Set(Self.commandForMenuAction.keys)
+        let listed = Set(MenuCommands.actions.keys)
         #expect(actions.subtracting(listed).sorted() == [], "menu actions with no command listed for them")
         #expect(listed.subtracting(actions).sorted() == [], "commands listed for menu actions that are gone")
-        for (action, command) in Self.commandForMenuAction {
+        for (action, command) in MenuCommands.actions {
             #expect(RateCueCLI.usage.contains(command), "\(action): '\(command)' is not in RateCue --help")
         }
+    }
+
+    @Test func helpSaysWhatEveryCommandAndOptionDoes() {
+        // The menu says something of every row. `--help` is held to the same: a line that names a
+        // command, or an option of the command above it, says what it does on that line or on the
+        // lines that continue it.
+        let lines = RateCueCLI.usage.components(separatedBy: "\n")
+        func indent(_ line: String) -> Int { line.prefix { $0 == " " }.count }
+        var entries = 0
+        for (index, line) in lines.enumerated() where [2, 4].contains(indent(line)) {
+            entries += 1
+            let said = line.range(of: #"\S {2,}\S"#, options: .regularExpression) != nil
+            let next = index + 1 < lines.count ? lines[index + 1] : ""
+            let continued = indent(next) > 4 && !next.trimmingCharacters(in: .whitespaces).isEmpty
+            #expect(said || continued, "'\(line.trimmingCharacters(in: .whitespaces))' is not described")
+        }
+        #expect(entries > 60)
+        // Five of the six options of `config set` that had nothing beside them say it on their own line.
+        // The sixth, for local audio, says it on the lines after.
+        for option in ["--device <uid|exact-name|none>  ", "--monitor-music <on|off>  ", "--auto-switch <on|off>  ",
+                       "--show-rate <on|off>  ", "--show-depth <on|off>  "] {
+            #expect(RateCueCLI.usage.contains(option), "\(option)")
+        }
+    }
+
+    @Test func menuToolTipsCommandGivesEveryRowWithTheCommandThatDoesTheSame() throws {
+        #expect(RateCueCLI.usage.contains("  menu-tooltips  "))
+        let report = MenuCommands.Report()
+        // Every action, in order, each with its text and a command that `--help` lists.
+        #expect(report.actions.map(\.action) == MenuToolTips.actions.keys.sorted())
+        for entry in report.actions {
+            #expect(entry.toolTip == MenuToolTips.actions[entry.action])
+            let command = try #require(entry.command, "\(entry.action) has no command")
+            #expect(RateCueCLI.usage.contains(command))
+        }
+        // Every row that shows something, by its name.
+        #expect(report.rows.count == MenuToolTips.Line.allCases.count)
+        #expect(report.rows.first { $0.row == "upNext" }?.toolTip == MenuToolTips.Line.upNext.text)
+        #expect(Set(report.rows.map(\.row)).count == report.rows.count)
+
+        // As printed: two lists, and nothing but the three fields of an action and the two of a row.
+        let printed = try JSONSerialization.jsonObject(with: JSONEncoder().encode(report))
+        let json = try #require(printed as? [String: Any])
+        #expect(Set(json.keys) == ["actions", "rows"])
+        let actions = try #require(json["actions"] as? [[String: String]])
+        let stepUp = try #require(actions.first { $0["action"] == "toggleSwitchForStepUp" })
+        let stepUpText = try #require(MenuToolTips.actions["toggleSwitchForStepUp"])
+        #expect(stepUp == [
+            "action": "toggleSwitchForStepUp", "command": "--midi-switch-step-up <on|off>", "toolTip": stepUpText
+        ])
+        let rows = try #require(json["rows"] as? [[String: String]])
+        #expect(rows.allSatisfy { Set($0.keys) == ["row", "toolTip"] })
     }
 
     // MARK: - Something to read on every row of the menu
@@ -309,8 +300,12 @@ struct InterfaceParityTests {
 
     private func tools(
         control: Bool = false, snapshot: MenuDiagnosticsSnapshot, store: SettingsStore,
-        version: String = "0.3.0", login: String = "enabled"
+        version: String = "0.3.0", login: String = "enabled", withheld: (any Sendable)? = false
     ) -> [String: MCPTool] {
+        // What the app answers to `app diagnostics`. An app from before 0.8.5 has no `musicAccessWithheld`.
+        var reply: [String: any Sendable] = ["text": "secret diagnostics text", "accessibilityAccess": true]
+        if let withheld { reply["musicAccessWithheld"] = withheld }
+        let diagnostics = reply
         let list = MCPToolset.standard(
             allowControl: control, reader: { _ in snapshot }, settings: store, version: { version },
             exchange: { action, argument, _ in
@@ -318,7 +313,7 @@ struct InterfaceParityTests {
                 case (.loginItem, "status"?): ["status": login]
                 case (.loginItem, "on"?): ["status": "enabled"]
                 case (.loginItem, "off"?): ["status": "notRegistered"]
-                case (.diagnostics, nil): ["text": "secret diagnostics text", "accessibilityAccess": true]
+                case (.diagnostics, nil): diagnostics
                 default: throw AppExchange.Failure.noResponse
                 }
             }
@@ -444,8 +439,31 @@ struct InterfaceParityTests {
             #expect(info["availableUpdateVersion"] as? String == "0.3.1")
             #expect(info["launchAtLogin"] as? String == "enabled")
             #expect(info["accessibilityAccess"] as? Bool == true)
-            #expect(info.count == 4)
+            #expect(info["musicAccessWithheld"] as? Bool == false)
+            #expect(info.count == 5)
             #expect(!String(describing: info).contains("secret"))
+            let infoRequired = try #require(all["ratecue_get_app_info"]?.outputSchema["required"] as? [String])
+            #expect(Set(infoRequired) == Set(info.keys))
+
+            // macOS reports the access as given and refused the last read of Music's window: both are said.
+            let refused = try #require(
+                tools(snapshot: snapshot(), store: store, withheld: true)["ratecue_get_app_info"]
+            ).run([:]) { false }
+            #expect(refused["accessibilityAccess"] as? Bool == true)
+            #expect(refused["musicAccessWithheld"] as? Bool == true)
+            // An app from before 0.8.5 does not say. That is null, and not taken as false.
+            let older = try #require(
+                tools(snapshot: snapshot(), store: store, withheld: nil)["ratecue_get_app_info"]
+            ).run([:]) { false }
+            #expect(older["musicAccessWithheld"] is NSNull)
+            #expect(older.count == 5)
+            // Anything but true or false is not passed on.
+            for odd in ["yes", 1] as [any Sendable] {
+                let tool = try #require(
+                    tools(snapshot: snapshot(), store: store, withheld: odd)["ratecue_get_app_info"]
+                )
+                #expect(throws: (any Error).self) { _ = try tool.run([:]) { false } }
+            }
 
             // No newer release known, and a login item waiting for approval.
             let plain = try #require(tools(snapshot: snapshot(), store: store, login: "requiresApproval")["ratecue_get_app_info"])
