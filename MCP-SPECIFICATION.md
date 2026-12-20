@@ -343,7 +343,7 @@ a listed command is missing from `RateCue --help`. It also fails when a line of
 
 The test reads the actions a menu item starts. It does not read what the menu
 shows, so a state that only a line of the menu or of the session log gives can
-go without a typed field, as the wait for a stream Music set aside does in
+go without a typed field, as the wait for a stream Music set aside did in
 0.9.0. A new line of the menu needs its value in a command's output, and in a
 tool's, looked for by hand. A menu item must also tell the person who
 chose it what it did. A setting shows its new state in the menu. An item that

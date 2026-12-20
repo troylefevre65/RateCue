@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.9.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.9.1 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -281,7 +281,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 - **A new file is named `RateCueApp+<Concern>.swift`.** [`InterfaceParityTests`](Tests/RateCueTests/InterfaceParityTests.swift) finds the menu's actions in `main.swift` and in the files so named. A menu item added in a file named otherwise is not checked for a command or for a tooltip.
 - **A menu item needs a command.** Its handler gets a line in `MenuCommands.actions`, with the command as `--help` writes it. The test fails when a handler has no line there, and when a line names a command that `--help` does not have.
 - **A menu item needs a tooltip.** A row that starts something gets its text from `MenuToolTips.actions`, by the name of its handler, and the same test fails when a handler has no line there. A row that only shows something names a `MenuToolTips.Line`, or passes the text itself when it is worked out with the row's own. The rows are made in the `append` helpers and nowhere else, which the test also holds.
-- **A line of the menu that shows a state needs a field.** The test reads the actions and not what the rows show. A state that a row or the session log gives in words, and no command gives as a value, is one an assistant cannot read: the MCP tools pass on no free text. The wait for a stream Music set aside is such a state in 0.9.0. Look for the field by hand when a row is added, and give the MCP tool the same.
+- **A line of the menu that shows a state needs a field.** The test reads the actions and not what the rows show. A state that a row or the session log gives in words, and no command gives as a value, is one an assistant cannot read: the MCP tools pass on no free text. The wait for a stream Music set aside was such a state in 0.9.0. Look for the field by hand when a row is added, and give the MCP tool the same.
 
 ## How RateCue reads Music
 
@@ -597,7 +597,7 @@ When it is not set, the alert that says access is enabled adds, from 27.3, that 
 
 The alert and the diagnostics send Music nothing. A message from there could make macOS ask again, when the listener only asked what RateCue knows. So the state is as old as the last read. On Dec 15 the last refused read was at 3:16:57 PM, the question was answered at 3:17:52 PM, and the next panel read was at 3:22:07 PM. A build with this change would have said *withheld* for the four minutes between the answer and that read, with the time of the read it went by.
 
-`ratecue_get_app_info` gave `accessibilityAccess` alone in 0.8.5 and 0.9.0, which is what macOS reports, and said nothing of a refused read. It now also gives `musicAccessWithheld`, the same value as `app diagnostics` has. It is null when the running app is older than 0.8.5 and does not say.
+`ratecue_get_app_info` gave `accessibilityAccess` alone in 0.8.5 and 0.9.0, which is what macOS reports, and said nothing of a refused read. Since 0.9.1 it also gives `musicAccessWithheld`, the same value as `app diagnostics` has. It is null when the running app is older than 0.8.5 and does not say.
 
 Not seen: any of this text in the app. On the Mac where macOS asked, Music has been at **Always** since 3:19 PM on Dec 15, and macOS refuses nothing there. 0.8.5 ran there from 4:16 PM that day until Dec 18, and 0.9.0 has since, with `musicAccessWithheld` false at each reading. The tests hold the classification, the reader's handling of a refusal at each step, and the texts for both sides of 27.3. Whether macOS gives `-25211` after **Not Now**, or on a later day before it asks again, is not known. The one-line text says *may be waiting* for that reason.
 
@@ -1641,8 +1641,8 @@ The same as values, for a script or an assistant. `menu-status` gives
 names a stream set aside. It gives `stepUpWait` for as long as the wait lasts:
 `rateHz` and `bitDepth` of the stream the device is set for, and
 `startsAtRateHz` and `startsAtBitDepth` of the stream the track began in. The
-MCP tool `ratecue_get_format` returns both. Until they were added, the wait
-was given in words alone: the status line, the session log and
+MCP tool `ratecue_get_format` returns both. They are new in 0.9.1. In 0.9.0 the
+wait was given in words alone: the status line, the session log and
 `midiSetupStatus` in `menu-status`. `ratecue_get_format` passes on no free
 text, so it gave a 48 kHz track on a 96 kHz device with nothing to say that
 was meant. `stepUpWait` is there from the write made for the item, which can
