@@ -44,14 +44,18 @@ public struct MIDISetupSwitchCandidate: Sendable {
     /// Music's track rate when it is not `rate`: the item changed format after it was confirmed for the
     /// track, and Music's track rate has not followed. Nil when the two agree.
     public let trackRate: Int?
+    /// How long the write may wait before it is made: a write that pauses Music at the track's end
+    /// waits for that moment first. The deadline is that much later.
+    public let writeDelay: TimeInterval
 
     public var deadline: TimeInterval {
-        min(playbackBoundary + source.maximumSwitchAge, observedAt + 0.5)
+        min(playbackBoundary + source.maximumSwitchAge, observedAt + 0.5) + writeDelay
     }
 
     public init(
         epoch: Epoch, trackID: String, rate: Int, depth: Int? = nil, source: MIDISetupEvidenceSource,
-        playbackBoundary: TimeInterval, observedAt: TimeInterval, endpoint: String, trackRate: Int? = nil
+        playbackBoundary: TimeInterval, observedAt: TimeInterval, endpoint: String, trackRate: Int? = nil,
+        writeDelay: TimeInterval = 0
     ) {
         self.epoch = epoch
         self.trackID = trackID
@@ -62,6 +66,7 @@ public struct MIDISetupSwitchCandidate: Sendable {
         self.observedAt = observedAt
         self.endpoint = endpoint
         self.trackRate = trackRate == rate ? nil : trackRate
+        self.writeDelay = max(0, writeDelay)
     }
 }
 
@@ -336,6 +341,9 @@ public enum MIDISetupSwitcher {
         /// means Music was left paused.
         public var pausedAt: TimeInterval? = nil
         public var resumedAt: TimeInterval? = nil
+        /// For a pause aimed at the track's end: how much of the track was left, and whether Music was
+        /// moved to the end before it was started again.
+        public var trackEnd: TrackEndHold.Report? = nil
     }
 
     /// Pauses Music for the length of a write made ahead of playback, so nothing plays while the device
@@ -345,19 +353,41 @@ public enum MIDISetupSwitcher {
         public let pause: () -> Bool
         /// Starts Music again; returns whether it is playing.
         public let resume: () -> Bool
+        /// What a pause aimed at the track's end came to, once `resume` has returned. Nil for a pause
+        /// that was not aimed there.
+        public let report: () -> TrackEndHold.Report?
 
-        public init(pause: @escaping () -> Bool, resume: @escaping () -> Bool) {
+        public init(
+            pause: @escaping () -> Bool, resume: @escaping () -> Bool,
+            report: @escaping () -> TrackEndHold.Report? = { nil }
+        ) {
             self.pause = pause
             self.resume = resume
+            self.report = report
         }
 
-        public static func music(pid: pid_t, device: OutputDevice) -> PlaybackHold {
-            PlaybackHold(
+        /// With `trackEnd`, the pause waits until a tenth of a second of the track is left, and Music
+        /// is moved to the track's end before it is started again: see `TrackEndHold`.
+        public static func music(pid: pid_t, device: OutputDevice, trackEnd: TrackEndHold.Target? = nil) -> PlaybackHold {
+            final class Progress {
+                var pausedAt: TimeInterval?
+                var report: TrackEndHold.Report?
+            }
+            let progress = Progress()
+            return PlaybackHold(
                 pause: {
                     // The write that follows cannot ask a paused Music to be playing, so confirm the route here.
                     guard AudioHardware.musicHasExclusiveOutput(pid: pid, deviceID: device.objectID) else { return false }
+                    if let trackEnd {
+                        _ = TrackEndHold.approach(
+                            finish: trackEnd.finish, position: { try MusicObserver.playerPosition(pid: pid) },
+                            now: { ProcessInfo.processInfo.systemUptime }, sleep: Thread.sleep(forTimeInterval:)
+                        )
+                    }
                     do {
+                        let sentAt = ProcessInfo.processInfo.systemUptime
                         try MusicObserver.send(.pause, pid: pid)
+                        progress.pausedAt = sentAt
                         return true
                     } catch {
                         // Music may have paused without answering in time. Do not leave it that way.
@@ -365,7 +395,13 @@ public enum MIDISetupSwitcher {
                         return false
                     }
                 },
-                resume: { MusicObserver.resumeAfterHold(pid: pid) }
+                resume: {
+                    if let trackEnd, let pausedAt = progress.pausedAt {
+                        progress.report = MusicObserver.settleTrackEnd(trackEnd, pausedAt: pausedAt, pid: pid)
+                    }
+                    return MusicObserver.resumeAfterHold(pid: pid)
+                },
+                report: { progress.report }
             )
         }
     }
@@ -463,6 +499,7 @@ public enum MIDISetupSwitcher {
             // Whatever became of the write, Music is started again.
             outcome.pausedAt = pausedAt
             if hold.resume() { outcome.resumedAt = now() }
+            outcome.trackEnd = hold.report()
         }
         return outcome
     }

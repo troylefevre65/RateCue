@@ -411,11 +411,44 @@ public enum MusicObserver {
         }
     }
 
+    /// Music's player position in the track it has current, in seconds. One Apple Event.
+    static func playerPosition(pid: pid_t) throws -> Double {
+        try get(property("pPos"), pid: pid).doubleValue
+    }
+
+    /// Moves Music to `seconds` in the track it has current: `set player position`. One Apple Event.
+    /// Music takes the value at once and its player follows: it logged a move to a paused track's end
+    /// as complete 58 ms after the command, on December 20, 2026.
+    static func setPlayerPosition(_ seconds: Double, pid: pid_t) throws {
+        let event = Descriptor(eventClass: code("core"), eventID: code("setd"),
+                               targetDescriptor: Descriptor(processIdentifier: pid), returnID: -1, transactionID: 0)
+        event.setParam(try property("pPos"), forKeyword: code("----"))
+        event.setParam(Descriptor(double: seconds), forKeyword: code("data"))
+        let reply = try event.sendEvent(options: [.waitForReply, .neverInteract], timeout: 2)
+        if let error = reply.paramDescriptor(forKeyword: code("errn")), error.int32Value != 0 {
+            throw MusicObservationError.rejected(Int(error.int32Value))
+        }
+    }
+
+    /// Moves a Music that RateCue paused near a track's end to that end, when Music shows that it holds
+    /// the track there: see `TrackEndHold`. `pausedAt` is when the pause was sent.
+    static func settleTrackEnd(_ target: TrackEndHold.Target, pausedAt: TimeInterval, pid: pid_t) -> TrackEndHold.Report {
+        TrackEndHold.settle(
+            finish: target.finish, trackID: target.trackID, pausedAt: pausedAt,
+            nextItemStarted: target.nextItemStarted,
+            state: { try playbackState(pid: pid) },
+            trackID: { try get(property("pPIS", in: property("pTrk")), pid: pid).stringValue },
+            position: { try playerPosition(pid: pid) },
+            move: { try setPlayerPosition($0, pid: pid) },
+            now: { ProcessInfo.processInfo.systemUptime }, sleep: Thread.sleep(forTimeInterval:)
+        )
+    }
+
     /// Starts Music again after RateCue paused it for a device switch. Returns whether Music is playing.
     public static func resumeAfterHold(pid: pid_t) -> Bool {
         resumeAfterHold(
             state: { try playbackState(pid: pid) },
-            position: { try get(property("pPos"), pid: pid).doubleValue },
+            position: { try playerPosition(pid: pid) },
             play: { try send(.play, pid: pid) },
             sleep: Thread.sleep(forTimeInterval:)
         )

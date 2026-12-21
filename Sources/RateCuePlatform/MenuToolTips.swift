@@ -32,10 +32,12 @@ public enum MenuToolTips {
         "toggleMIDIMatchBitDepth": "Sets the device's bit depth along with its sample rate.",
         "selectPredictiveLead": "When the device changes for the next track. Off: once Music's decoder reports the "
             + "new track. Otherwise: this long before the current track is predicted to end, and at once when "
-            + "Music is told to skip or go back.",
-        "togglePauseDuringSwitch": "Pauses Music for a change made just before a track ends, and starts it again "
-            + "when the device reports the new format. Nothing is skipped, and there is a short silence. A change "
-            + "made on a skip or on going back does not pause Music.",
+            + "Music is told to skip or go back. With Pause Music While the Device Switches on, a change made "
+            + "as a track ends is placed by the pause, not by this time.",
+        "togglePauseDuringSwitch": "Pauses Music a tenth of a second before a track ends when the device has to "
+            + "change for the next one, and starts it at the next track when the device reports the new format. "
+            + "Nothing plays while the device changes: there is a silence, and the last tenth of a second of the "
+            + "ending track is not played. A change made on a skip or on going back does not pause Music.",
         "toggleSwitchForStepUp": "When Music starts a track in a lesser stream than the best one it lists, sets "
             + "the device for the best one at the start, so the device does not change when Music switches to it. "
             + "If Music has not switched \(Int(StepUpWait.maximumWait)) seconds in, the device follows the stream "

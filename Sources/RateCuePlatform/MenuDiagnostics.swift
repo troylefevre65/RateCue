@@ -133,6 +133,17 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         /// With Pause Music While the Device Switches: Music paused, and playing again.
         public var pausedMilliseconds: Int?
         public var resumedMilliseconds: Int?
+        /// True for a write whose pause is aimed at the track's end. Such a write is decided
+        /// `TrackEndHold.decisionLead` before the predicted boundary, whatever the Switch Ahead setting.
+        public var pauseAimedAtTrackEnd: Bool?
+        /// For such a pause: how much of the ending track was left when Music stopped, by Music's own
+        /// position. Nil when Music gave no position to go by.
+        public var pausedBeforeEndMilliseconds: Int?
+        /// For such a pause: `movedToEnd` when Music held the ending track near its end and was moved
+        /// to the end, so that what was left was not played; `nextTrackStarted` when the pause was
+        /// applied after the track had ended; `notMoved` when Music did not show the track held near
+        /// its end. In the last two Music was started again where it was.
+        public var pauseOutcome: String?
         /// The write itself: handed to Core Audio, and returned.
         public var writeStartedMilliseconds: Int?
         public var writeReturnedMilliseconds: Int?
@@ -173,6 +184,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
             let completed = result.disposition == .submitted && result.warning == nil
             pausedMilliseconds = offset(result.pausedAt)
             resumedMilliseconds = offset(result.resumedAt)
+            pausedBeforeEndMilliseconds = result.trackEnd?.remainder.map { Int(($0 * 1_000).rounded()) }
+            pauseOutcome = result.trackEnd?.settlement.rawValue
             writeStartedMilliseconds = offset(result.writeStartedAt)
             writeReturnedMilliseconds = offset(result.writeReturnedAt)
             // An unconfirmed readback is only the last poll before the deadline, not a switch time.
@@ -185,7 +198,14 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
             func after(_ value: Int?) -> String { value.map { "\($0 < 0 ? "" : "+")\($0) ms" } ?? "not recorded" }
             let decided = predictedBoundaryMilliseconds >= 0
                 ? "\(predictedBoundaryMilliseconds) ms before" : "\(-predictedBoundaryMilliseconds) ms after"
-            let paused = pausedMilliseconds.map { "Music paused \(after($0)); " } ?? ""
+            let beforeEnd = pausedBeforeEndMilliseconds.map { ", \($0) ms before the track's end," } ?? ""
+            let settled = switch pauseOutcome {
+            case TrackEndHold.Report.Settlement.movedToEnd.rawValue: "\(beforeEnd) and moved to the end"
+            case TrackEndHold.Report.Settlement.nextTrackStarted.rawValue: ", after the next track had started"
+            case TrackEndHold.Report.Settlement.notMoved.rawValue: "\(beforeEnd) and not moved to the end"
+            default: ""
+            }
+            let paused = pausedMilliseconds.map { "Music paused \(after($0))\(settled); " } ?? ""
             let resumed = pausedMilliseconds == nil ? ""
                 : resumedMilliseconds.map { "Music resumed \(after($0)); " } ?? "Music not resumed; "
             let origin = commandOrigin == TransportCommandWatch.Origin.elsewhere.rawValue
@@ -196,6 +216,9 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
             } else if let backMilliseconds {
                 "on a step back\(origin); decided \(-backMilliseconds) ms after Music logged it, "
                     + "\(decided) the expected start, "
+            } else if pauseAimedAtTrackEnd == true {
+                // The Switch Ahead setting does not place such a write.
+                "pause aimed at the track's end; decided \(decided) the predicted boundary "
             } else {
                 "lead setting \(leadMilliseconds) ms; decided \(decided) the predicted boundary "
             }

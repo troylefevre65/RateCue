@@ -58,7 +58,7 @@ extension RateCueApp {
         let prompt = NSAlert()
         prompt.messageText = "Pause Music while the device switches?"
         prompt.informativeText = """
-            With this option, a write made just before a track ends pauses Music first and starts it again when the device reports the new format. Nothing is skipped, but there is a short silence, and Music shows as paused for that moment. A write made when you skip to the next track or go back to the one before does not pause Music.
+            With this option, a write made as a track ends pauses Music first, a tenth of a second before the end of the track, wherever Switch Ahead of Track Change is set. When the device reports the new format, Music is started again at the next track. Nothing plays while the device changes: the silence lasts about a second when the sample rate changes, the last tenth of a second of the ending track is not played, and Music shows as paused for that moment. A write made when you skip to the next track or go back to the one before does not pause Music.
 
             It applies only while Switch Ahead of Track Change is on. If Music does not start again, press Play. If you pause Music yourself in that moment, RateCue will start it again. This option has not been qualified on any hardware.
             """

@@ -28,8 +28,10 @@ public enum RateCueCLI {
         --midi-match-bit-depth <on|off>        Let that switcher also set the device's output bit depth (default on).
         --midi-switch-ahead <off|0...1000>     Beta: write the next track's buffered format this many
                                                milliseconds before the predicted track end.
-        --midi-switch-pause <on|off>           Beta: pause Music while that early write takes effect
-                                               (default off).
+        --midi-switch-pause <on|off>           Beta: pause Music a tenth of a second before the track
+                                               ends for that write, wherever --midi-switch-ahead is set,
+                                               and start it at the next track once the device has
+                                               changed (default off).
         --midi-switch-step-up <on|off>         Beta: when Music starts a track in a lesser stream than
                                                the best it listed, set the device for the best one at
                                                the start of the track (default off).

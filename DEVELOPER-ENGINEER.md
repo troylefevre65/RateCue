@@ -1429,22 +1429,45 @@ skip:
 ```
 
 Without it, Music keeps playing while the device changes format, so whatever
-plays in that time is lost. With it, the switcher pauses Music after the last
-guard has passed, makes the write, and starts Music again as soon as the
-readback shows the new format, or the write fails. Music resumes where it
-stopped, so nothing is skipped; the cost is a short silence, and Music shows
-as paused for that moment. Before pausing, the switcher confirms that Music is
+plays in that time is lost. With it, the write is decided 350 ms before the
+predicted end of the track, whatever the Switch Ahead time is. After the last
+guard has passed, the switcher reads Music's position, waits until 108 ms of
+the track are left, reading the position again as that moment nears, and
+pauses Music, which stops about a tenth of a second before the track's end.
+It makes the write. When the readback shows the new format, or the write
+fails, it moves Music to the end of the track it holds, with
+`set player position`, and starts it: Music then ends that track at once and
+begins the next from its start. What was left of the ending track is not
+played. The cost is that tenth of a second and the silence, and Music shows
+as paused for that moment.
+
+Music is moved only when it shows that it holds the ending track near its
+end. It has to answer paused, with the ending track as its current track,
+and give two positions at least 30 ms apart that agree within 15 ms and lie
+between 10 ms and half a second short of the track's end. And its log must
+have reported no item starting since the write was decided. A pause that
+reaches Music in a track's last moments is applied to the next track, and
+for a quarter of a second Music's answers can still describe the track that
+ended; moved then, the next track would jump or end. When any of this fails,
+Music is started where it is, as it was through 0.9.1. While such a write is
+under way the app asks Music nothing else: Music answers one Apple Event at
+a time, and a question that waits its turn would move the pause. The rules
+are in [`TrackEndHold.swift`](Sources/RateCuePlatform/TrackEndHold.swift),
+and **The pause at the track's end**, below, has what they rest on.
+
+Before pausing, the switcher confirms that Music is
 the only process playing to the device. A paused Music may stop its own
 output, so the write that follows requires only that Music plays nowhere else
 and that no other process plays to the device. Music answers `player state`
 from a value that trails its player, so RateCue first waits for Music to show
 the pause, then sends `play` once and reads the state until Music reports
 playing. Music that was stopped in the meantime is left stopped. RateCue
-cannot tell its own pause from one the listener makes in the same moment and
-will start Music again in that case. If Music does not answer, it stays
-paused, the session log says so, and pressing Play continues. Whether the DAC
-behind the interface has locked to the new rate by the time Music resumes is
-not known.
+cannot tell its own pause from one the listener makes in the track's last
+third of a second, while it waits for the moment to pause, and will start
+Music again in that case, at the next track. If Music does not answer, it
+stays paused, the session log says so, and pressing Play continues. Whether
+the DAC behind the interface has locked to the new rate by the time Music
+resumes is not known.
 
 The option ran four times on the Eitr 2 on Dec 4, 2026, before the change of
 scheduling described below: the first, third, fourth and fifth runs of the
@@ -1467,7 +1490,12 @@ the last one until the next replaces it: the lead setting, the age of the
 playback sample the boundary was predicted from, and, in milliseconds after
 the decision to write, the predicted boundary, the start and the return of the
 write, the first readback that showed the new format, and the next track's
-decoder report, and with the pause option when Music paused and resumed. A
+decoder report, and with the pause option when Music paused and resumed, how
+much of the ending track was left when it stopped
+(`pausedBeforeEndMilliseconds`, by Music's position), and what became of the
+pause (`pauseOutcome`: `movedToEnd`, `nextTrackStarted` or `notMoved`).
+`pauseAimedAtTrackEnd` is true for such a write, which the lead setting does
+not place. A
 write that started after the decoder report landed inside the next track. A
 write made on a skip or a step back also holds when Music logged the command
 and `commandOrigin`: `window` when Music's window logged it, `elsewhere` when
@@ -1537,6 +1565,96 @@ before the restart; the cause is not known. Music was playing again 397 to
 other two. The next track's decoder report came 887 to 931 ms after the
 decision where only the bit depth changed, and 1,195 to 1,284 ms after it
 where the rate changed. The listener described these transitions as smooth.
+
+**The pause at the track's end.** Through 0.9.1 the pause went out as soon as
+the write was decided, the Switch Ahead time before the predicted end, and
+Music was started again where it had stopped. On Dec 20, 2026, on the Mac
+mini with the Eitr 2, with 0.9.1, a 150 ms lead and the pause on, the
+listener heard a stutter at a change from a 96 kHz / 24-bit track to a
+44.1 kHz / 16-bit one, played the change again and heard it again. The first
+of the two tracks runs on to its last sample. Music's log gives the same
+account of both:
+
+| | First time | Played again |
+| --- | --- | --- |
+| Left of the track when the pause was applied | 163 ms | 147 ms |
+| Silence, from the pause until Music's audio ran again | 0.86 s | 0.88 s |
+| What was left then played, for | 0.16 s | 0.16 s |
+| Gap before the next track began | 0.11 s | 0.11 s |
+
+Nothing was logged as an overload or a dropout: Music played what the pause
+had left. All eleven pauses RateCue made that afternoon left 144 to 183 ms of
+the ending track to play after the silence, which lasted 346 to 385 ms where
+only the bit depth changed and 855 to 882 ms where the rate changed. It was
+heard at this change because the track does not end in silence.
+
+What Music does with a pause near a track's end was then measured with a
+harness outside RateCue that sends Music the Apple Events RateCue sends,
+between two 44.1 kHz / 16-bit tracks, so that the device did not change:
+
+- A pause that reached Music about 20 ms before the track's end was applied
+  43 ms later, 23 ms into the next track. Started again, Music went on from
+  0.13 s into that track, so about a tenth of a second of it was skipped. A
+  second pause aimed 20 ms before the end went the same way.
+- Pauses applied 67 and 99 ms before the end held the track.
+- A held track moved to its `finish` with `set player position` stayed
+  paused there. The command returned in 3.4 ms, and Music logged the move as
+  complete 58 ms after the command. On `play` Music ended the track 0.11 s
+  later with under a millisecond of it played, recorded that the item had
+  played to its end, and began the next track from its start about 0.2 s
+  after `play`.
+- Music's answers trail a pause. Asked at once, it took 142 and 180 ms to
+  answer `player state` and said playing, and the first position it gave ran
+  on past the track's end. After a pause that was applied to the next track
+  it still gave the track that had ended, at its end, 145 ms later, and the
+  next track, paused, 70 ms after that. A read of `player position` took
+  about 4 ms, and up to 20 ms in a track's last seconds.
+- `finish` was the end of the track's audio, cut to the millisecond, for both
+  tracks looked at.
+
+The same change of track was then played on a build with the pause at the
+track's end:
+
+```text
+pause aimed at the track's end; decided 382 ms before the predicted boundary
+from a sample 139 ms old; Music paused +323 ms, 88 ms before the track's end,
+and moved to the end; write started +323 ms, returned +335 ms; readback
++552 ms; Music resumed +1326 ms; decoder report +1414 ms; confirmed
+```
+
+By Music's log the pause was applied 83 ms before the track's end. The move
+to the end was asked for 317 ms after the pause, once the readback had shown
+44.1 kHz / 16-bit. Music completed it 575 ms later, a tenth of a second after
+the device's IO ran again, and took `play` at once. The ending track ended
+0.1 s after that with under a millisecond of it played, and the next track
+began from its start 1.10 s after the pause. In the two changes of the table
+it began about 1.14 s after the pause, by way of the silence, the rest of the
+ending track and the gap. So the change takes as long as it did, and is one
+silence.
+
+The listener then played the change once more on that build, from 12 s before
+the first track's end:
+
+```text
+pause aimed at the track's end; decided 368 ms before the predicted boundary
+from a sample 314 ms old; Music paused +311 ms, 93 ms before the track's end,
+and moved to the end; write started +311 ms, returned +324 ms; readback
++516 ms; Music resumed +1267 ms; decoder report +1355 ms; confirmed
+```
+
+Music's log gives the same 93 ms. The move was asked for 308 ms after the
+pause and completed 581 ms later, again a tenth of a second after the
+device's IO ran again, and the next track began from its start 1.06 s after
+the pause.
+
+What is still played of the ending track is the part between `finish`, which
+Music gives in whole milliseconds, and the last sample: a third of a
+millisecond of this track.
+
+Not seen with the pause at the track's end: a change of bit depth alone; a
+pause that came after the track's end, which the tests hold from the
+harness's records; any change of track but this one, played twice; and a
+track whose `finish` is not where its audio ends.
 
 Two limits remain. The record ends at the readback, which is Core Audio
 reporting the new format; when the DAC behind the interface plays again is
@@ -1780,7 +1898,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
-| `config set --midi-switch-pause on\|off` | Beta: pause Music while that early write takes effect, and start it again afterwards (default off). |
+| `config set --midi-switch-pause on\|off` | Beta: pause Music a tenth of a second before the track ends for that write, wherever `--midi-switch-ahead` is set, and start it at the next track once the device has changed (default off). |
 | `config set --midi-switch-step-up on\|off` | Beta: when Music starts a track in a lesser stream than the best it listed, set the device for the best one at the start of the track (default off). |
 | `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
 | `config set --presentation-mode on\|off` | Keep the display awake, and the screen saver away, while Music is playing (default off). It needs `--monitor-music on`. |

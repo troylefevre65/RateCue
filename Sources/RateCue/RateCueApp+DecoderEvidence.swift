@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
+import os
 import RateCuePlatform
 import RateCuePolicy
 
@@ -77,6 +78,11 @@ extension RateCueApp {
         var follow = false
         var skip: (at: Date, origin: TransportCommandWatch.Origin)?
         for event in events {
+            // An item has started. A write that is holding Music at a track's end is told, so that it
+            // does not move Music when its pause came after that end.
+            if event.kind == .reported || event.kind == .fileReported {
+                heldSwitchItemStarted?.withLock { $0 = true }
+            }
             let taken = decoderTracker.ingest(event)
             // A file player report is that player's audible boundary: look at Music now.
             if filePlayerTracker.ingest(event) { look = true }

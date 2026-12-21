@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
+import os
 import RateCuePlatform
 import RateCuePolicy
 import Foundation
@@ -171,6 +172,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var midiSetupSwitchIsPredictive = false
     /// True while a write in flight may have Music paused, so that pause is not read as the listener's.
     var midiSetupSwitchHoldsPlayback = false
+    /// Set while a write holds Music at a track's end: made true when Music's log says an item started.
+    var heldSwitchItemStarted: OSAllocatedUnfairLock<Bool>?
     var midiSetupAttempt: MIDISetupAttempt?
     var midiSetupStatus: String?
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
@@ -305,6 +308,13 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh = Task { [weak self] in
             while let self, !Task.isCancelled {
                 let version = self.audioRefresh.version
+                // A write that holds Music times its pause by Music's position, and reads Music again
+                // before it moves the track to its end. Music answers one question at a time, so it is
+                // asked nothing else until that write is done.
+                if self.midiSetupSwitchHoldsPlayback, self.midiSetupSwitchTask != nil {
+                    await self.audioRefresh.wait(since: version, milliseconds: 100)
+                    continue
+                }
                 await self.tick()
                 self.keepDecoderLabels()
                 self.updatePresentationMode()

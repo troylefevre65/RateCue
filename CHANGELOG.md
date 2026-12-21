@@ -2,6 +2,22 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Fixed
+
+- **With Pause Music While the Device Switches, the end of a track is no longer played after the silence.** RateCue paused Music as soon as it decided to change the device, the **Switch Ahead** time before the track's end, and started it again where it had stopped. So the rest of the track played after the silence, 144 to 183 ms of it over eleven changes on Dec 20, and the next track began a tenth of a second after that. Where one track runs straight on to the next, that was heard as a stutter, and heard again when the change was played again.
+  - Music is now paused a tenth of a second before the track's end, by its own position, wherever **Switch Ahead of Track Change** is set. The change is decided 350 ms before the predicted end, to leave time for that.
+  - Once the device reports the new format, Music is moved to the end of the track it holds and started. It ends that track at once and begins the next from its start. What was left of the ending track is not played.
+  - Music is moved only when it shows that it holds the ending track near its end, and its log has reported no item starting. A pause that reaches Music in a track's last moments is applied to the next track, and Music is then started where it is, as before.
+  - While such a change is under way RateCue asks Music nothing else, so that no other question delays the pause.
+  - The session log and `predictedSwitch` in `menu-status` say where Music stopped and what became of the pause: `pauseAimedAtTrackEnd`, `pausedBeforeEndMilliseconds`, and `pauseOutcome`, which is `movedToEnd`, `nextTrackStarted` or `notMoved`.
+  - The question asked on turning the option on, the texts of the two menu rows, Help and `RateCue --help` describe the pause as it now is.
+
+  Checked on one change of track played twice, the second time by the listener, from 96 kHz / 24-bit to 44.1 kHz / 16-bit on a Mac mini with a Schiit Eitr 2: Music stopped 83 and 93 ms before the track's end, and the next track began from its start 1.10 and 1.06 s later with under a millisecond of the old track in between. With the stutter it had taken about 1.14 s. [The pause at the track's end](DEVELOPER-ENGINEER.md#midi-setup-switcher) has the records.
+
+  Not covered: any other change of track; a change of bit depth alone; a pause that comes after the track's end, in the app itself, where the tests hold what Music answered when that was made to happen from outside RateCue; and what the DAC does.
+
 ## [0.9.1] - 2026-12-20
 
 ### Added
