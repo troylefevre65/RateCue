@@ -2,11 +2,11 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.9.2] - 2026-12-20
 
 ### Fixed
 
-- **With Pause Music While the Device Switches, the end of a track is no longer played after the silence.** RateCue paused Music as soon as it decided to change the device, the **Switch Ahead** time before the track's end, and started it again where it had stopped. So the rest of the track played after the silence, 144 to 183 ms of it over eleven changes on Dec 20, and the next track began a tenth of a second after that. Where one track runs straight on to the next, that was heard as a stutter, and heard again when the change was played again.
+- **With Pause Music While the Device Switches, the end of a track is no longer played after the silence.** RateCue paused Music as soon as it decided to change the device, the **Switch Ahead** time before the track's end, and started it again where it had stopped. So the rest of the track played after the silence, 144 to 183 ms of it over eleven changes on Dec 20, and the next track began a tenth of a second after that. It was heard as a stutter at one change, and heard again when that change was played again. The listener's reading is that it takes two things together: a change of rate or bit depth, and a gapless track, which has sound to its last sample, followed by a track that does not continue it. The records fit that: every one of the eleven changes left its part of the track to play, and between two tracks in one format the device does not change and Music is not paused.
   - Music is now paused a tenth of a second before the track's end, by its own position, wherever **Switch Ahead of Track Change** is set. The change is decided 350 ms before the predicted end, to leave time for that.
   - Once the device reports the new format, Music is moved to the end of the track it holds and started. It ends that track at once and begins the next from its start. What was left of the ending track is not played.
   - Music is moved only when it shows that it holds the ending track near its end, and its log has reported no item starting. A pause that reaches Music in a track's last moments is applied to the next track, and Music is then started where it is, as before.
@@ -368,6 +368,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.9.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.2
 [0.9.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.1
 [0.9.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.0
 [0.8.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.8.5
