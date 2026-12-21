@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.9.1 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.9.2 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -1589,8 +1589,9 @@ Music was started again where it had stopped. On Dec 20, 2026, on the Mac
 mini with the Eitr 2, with 0.9.1, a 150 ms lead and the pause on, the
 listener heard a stutter at a change from a 96 kHz / 24-bit track to a
 44.1 kHz / 16-bit one, played the change again and heard it again. The first
-of the two tracks runs on to its last sample. Music's log gives the same
-account of both:
+of the two tracks is a gapless one: on its album it runs on into the next
+track, so it has sound to its last sample. Here another track followed it.
+Music's log gives the same account of both:
 
 | | First time | Played again |
 | --- | --- | --- |
@@ -1602,8 +1603,15 @@ account of both:
 Nothing was logged as an overload or a dropout: Music played what the pause
 had left. All eleven pauses RateCue made that afternoon left 144 to 183 ms of
 the ending track to play after the silence, which lasted 346 to 385 ms where
-only the bit depth changed and 855 to 882 ms where the rate changed. It was
-heard at this change because the track does not end in silence.
+only the bit depth changed and 855 to 882 ms where the rate changed.
+
+It was reported at this one change. The listener's reading of why is that it
+takes two things together: a change of rate or bit depth, and a gapless track
+followed by a track that does not continue it. The records fit that. Every
+one of the eleven changes left its part of the track to play, and a track
+that ends in silence leaves a part that is silent. Between two tracks in one
+format the device does not change and Music is not paused, so a gapless album
+played through is not touched.
 
 What Music does with a pause near a track's end was then measured with a
 harness outside RateCue that sends Music the Apple Events RateCue sends,
@@ -1629,8 +1637,8 @@ between two 44.1 kHz / 16-bit tracks, so that the device did not change:
 - `finish` was the end of the track's audio, cut to the millisecond, for both
   tracks looked at.
 
-The same change of track was then played on a build with the pause at the
-track's end:
+The same change of track was then played on a build of the source of 0.9.2,
+which has the pause at the track's end:
 
 ```text
 pause aimed at the track's end; decided 382 ms before the predicted boundary
