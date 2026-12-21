@@ -158,7 +158,7 @@ The typed fields of RateCue's status snapshot: playback state, the displayed rat
 | `decoder` | `kind` (`queued`, `queuedLossy`, `prebuffered`, `prebufferedLossy`, `orderedRendering`, `reported`, `skipRequested`, `backRequested`); `lifecycle`; `rateHz`; `bitDepth`; `fromPlayer`; `logOffsetMilliseconds` |
 | `display` | The displayed rate, depth and lossy flag; `certaintyLevel`; `publicationStatus`; correlated depth and posteriors; conflict and evidence flags; `upcoming`; detection times in milliseconds |
 | `device` | `index`; `event` (`formatChanged`, `routeChanged`, `appeared`, `disappeared`); the format after the change |
-| `switch` | `trigger` (`predictedBoundary`, `skip`, `back`, `decoderReport`, `panel`, `qualified`); target and prior formats; `commandOrigin` (`window`, `elsewhere`); every offset of the predicted-switch record, in milliseconds from the decision; `paused`; `outcome`, with the values the status snapshot already defines |
+| `switch` | `trigger` (`predictedBoundary`, `skip`, `back`, `decoderReport`, `panel`, `qualified`); target and prior formats; `commandOrigin` (`window`, `elsewhere`); every offset of the predicted-switch record, in milliseconds from the decision; `paused`, and for a pause aimed at the track's end `pausedBeforeEndMilliseconds` and `pauseOutcome` (`movedToEnd`, `nextTrackStarted`, `notMoved`); `outcome`, with the values the status snapshot already defines |
 | `health` | `component` (`decoderFeed`, `musicEvents`, `panel`, `device`, `recording`); `code` from a fixed list; `count` |
 | `resource` | Processor percentages and memory in bytes, once a minute |
 | `mark` | `kind` (`stutter`, `late`, `wrongFormat`, `silence`, `other`); `from` (`menu`, `cli`) |

@@ -4,7 +4,7 @@ RateCue was built by watching what the Music app does and writing a rule for eac
 
 **What this rests on.**
 
-- Observations made from Nov 27 to Dec 16, 2026, by one listener with one catalog.
+- Observations made from Nov 27 to Dec 20, 2026, by one listener with one catalog.
 - Two Macs. A Mac mini with a Schiit Eitr 2 (macOS 27.2 and 27.2.1, and 27.3 from Dec 14), where an item's decoder report came as the item began to sound. A MacBook Air playing through its own speakers (macOS 27.2.1, Music 1.7.2), where Music ran two players and reported the next item ahead.
 - None of it comes from Apple's documentation. The log records, tags and labels are Music's internals. They are not a published interface, and an update of Music or of macOS may change any of them.
 - Most of the raw logs are gone. macOS kept Music's records for hours, and the log helper keeps its copy for 12 to 24. What remains is the guide's account, with excerpts, and the tests, which hold many records as Music logged them.
@@ -150,11 +150,14 @@ Detail: [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher), under 
 - **Music gives no answer while it changes the track it shows.**
 - **About five seconds into a track, when Music prepares the next item, a look can fail or come back in part.** On Dec 11 a look took 528 ms where its neighbours took about 110, and came back playing, with the track and no sample rate. On Dec 4 the session log noted failed looks about 5 s after several track starts. On Dec 11 a look without a rate came on 3 of the 30 tracks that followed one another in the time the log and the recorder cover (from the message of commit `cf5a54f`). In the session log of Dec 15 (MacBook Air, 0.8.4), 1 of 31 natural track changes had one. That last count is not in the guide.
 - **`player state` trails the player.** About 400 ms after a pause Music still answered playing.
+- **After a pause near a track's end, everything Music answers trails for up to a quarter of a second.** Asked at once, it took 142 and 180 ms to answer `player state` and said playing. The first position it gave ran on past the track's end: 290.874 s of a track that ends at 290.826. After a pause that was applied to the next track, it still gave the track that had ended, at its end, 145 ms later, and the next track, paused, 70 ms after that (four pauses, Dec 20).
+- **A paused Music does not keep `player position` up.** After a step back that Music carried out by moving to the track's start, the position still read 290.735 s five seconds later (once, Dec 20). A position set with `set player position` is given back at once, before the player has moved.
+- **A read of `player position` takes about 4 ms while a track plays.** The median was 4.0 and 4.1 ms over 79 and 70 reads. The longest in a track's last seconds took 18.6 ms, and reads just after a jump took 145 to 334 ms (Dec 20).
 - **Music does not answer while it follows a device's change of format.** That was most of the 369 to 612 ms after a pause at a track change (Dec 4).
 - **The lookup of Music's process can come back empty for one pass while Music plays.** In the first collected records, 143 of 399 tracks showed that interruption.
 - **The volume answers quickly.** Twenty-four reads of `sound volume` had a median of 2.7 ms and a longest of 78 ms.
 
-What RateCue does: it sends each event with a 0.35-second timeout and never lets one raise a prompt. It reads the persistent ID twice and throws away a look that straddles a track change. It holds the reading before through a failed look, and keeps the rate of the look before when a look of the same track comes back without one. A record from Music's log ends a wait and does not spoil a look that is under way.
+What RateCue does: it sends each event with a 0.35-second timeout and never lets one raise a prompt. It reads the persistent ID twice and throws away a look that straddles a track change. It holds the reading before through a failed look, and keeps the rate of the look before when a look of the same track comes back without one. A record from Music's log ends a wait and does not spoil a look that is under way. After its own pause at a track's end it waits 150 ms before it asks Music anything, and goes by a position only when Music answers paused and gives that position twice.
 
 Detail: [Playback state: Apple Events](DEVELOPER-ENGINEER.md#playback-state-apple-events), [A look Music answers in part](DEVELOPER-ENGINEER.md#a-look-music-answers-in-part) and [What ends a wait, and what spoils a look](DEVELOPER-ENGINEER.md#what-ends-a-wait-and-what-spoils-a-look). Tests: `MusicLogEvidenceTests.swift`.
 
@@ -220,10 +223,14 @@ From the Mac mini and the Eitr 2, Dec 4 and 5.
 - **Music seems to hold an item back while the device changes ahead of it.** After a skip with the device written at the command, the item's first report came 567 to 681 ms after the command where only the bit depth changed, and 1,126 to 1,156 ms where the rate changed, against 231 to 296 ms over the 18 skips first measured on Dec 4. That is a reading of the figures, not something tested.
 - **Paused for a switch, Music started again 270 to 366 ms after the pause,** in the three runs made once the write was scheduled as it is now. Two later ones took about 1.05 s.
 - **A paused Music may stop its own output,** and it builds an audio queue again for the ending item.
+- **Paused a little before a track's end and started again, Music plays the rest of the track and then changes track.** Eleven pauses made 144 to 183 ms before the end each left that much to play after the silence, and the next track began about a tenth of a second after the old one ended (Dec 20, release 0.9.1). At a change where the first track runs on to its last sample the listener heard that as a stutter, and heard it again when the change was played again.
+- **A pause in a track's last moments is applied to the next track.** Two pauses that reached Music about 20 ms before the end were applied after the track had ended: the first 43 ms after Music received it, 23 ms into the next track. Started again, Music went on from 0.13 s into that track. Pauses applied 67, 83, 93 and 99 ms before the end held the track (Dec 20).
+- **A paused track moved to its end ends when Music is started.** Moved to its `finish` with `set player position`, the track ended 0.1 s after `play` with under a millisecond of it played, Music recorded that the item had played to its end, and the next track began from its start about 0.2 s after `play`. Music completed the move in 58 ms with the device as it was, and in 575 and 581 ms, a tenth of a second after the device's IO ran again, while the device changed format (one run and two, Dec 20).
+- **`finish` was the end of the track's audio, cut to the millisecond,** for the two tracks looked at: 146.933 and 290.826 s, where Music's log put the last sample at 14105600/96000 and 1282545509/4410000, which are 146.9333 and 290.8266 s. So a track moved to its `finish` has under a millisecond left to play (Dec 20).
 
-What RateCue does: it writes the device at the logged command, or ahead of a predicted boundary, and confirms the write by the next item's decoder report.
+What RateCue does: it writes the device at the logged command, or ahead of a predicted boundary, and confirms the write by the next item's decoder report. With **Pause Music While the Device Switches** it pauses Music a tenth of a second before the track's end, and once the device has changed it moves the held track to its end and starts Music, so that the rest of the old track does not play after the silence. It moves Music only when Music shows that it holds that track near its end.
 
-Detail: [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher). Tests: `TrackTransitionRegressionTests.swift`, `RateCueTests.swift`.
+Detail: [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher), under **Pausing Music while the device switches** and **The pause at the track's end**. Tests: `TrackTransitionRegressionTests.swift`, `RateCueTests.swift`, `TrackEndHoldTests.swift`.
 
 ## 13. macOS between RateCue and Music
 
@@ -237,7 +244,7 @@ Detail: [The log helper](DEVELOPER-ENGINEER.md#the-log-helper) and [Music panel 
 
 ## 14. Seen once, or not explained
 
-The last three are not in the guide. Each says what it rests on.
+The last five are not in the guide. Each says what it rests on.
 
 - **A skip for which Music had the item ready.** Music logged `ordered rendering` for the next item 236 ms before a skip and reported it 101 ms after, where the other skips to a track of another format took over a second. Why is not known (Dec 5).
 - **Two `skipNext` records with no window record,** at 11:25 and 14:07 on Dec 5. What sent them is not known.
@@ -251,6 +258,8 @@ The last three are not in the guide. Each says what it rests on.
 - **A skip that read confirmed and then as an estimate for about a second** (MacBook Air, Dec 15, 0.8.4). From the session log. No recorder was running.
 - **A look that failed with Music stopped.** Error −1712, an Apple Event that timed out, at 3:33 AM on Dec 16. Once, in the session log.
 - **The first track after Music is started.** See [A stream that changes inside a track](#4-a-stream-that-changes-inside-a-track). The listener's report, and one timing.
+- **An item that began 1.3 s after a step back.** RateCue gave up the write it had made on the step back after a second, as for a track change that had not happened, put the device back, and set it again from the decoder's report. Once, on Dec 20, with the step back sent as an Apple Event one second after Music was started. From the session log.
+- **A track that kept no format after RateCue was started.** Music was paused on an item it had made 21 minutes before. RateCue was started, and the track was moved to 20 s before its end and played. Music logged the item's decoder report twice, and RateCue showed no format until the track ended. Once, on Dec 20. From the session log and Music's log, and not explained.
 
 ## 15. Not looked at, or nothing recorded
 

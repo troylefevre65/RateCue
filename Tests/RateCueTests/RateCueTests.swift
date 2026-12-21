@@ -1772,7 +1772,7 @@ struct RateCueTests {
         // Pausing takes 17 ms, the write call 20 ms, the readback 80 ms and starting Music again 50 ms.
         func run(
             _ source: MIDISetupEvidenceSource = .prebuffer, pauses: Bool = true, resumes: Bool = true,
-            status: OSStatus = noErr
+            status: OSStatus = noErr, report: TrackEndHold.Report? = nil
         ) throws -> (outcome: MIDISetupSwitcher.Outcome, events: [String], held: [Bool]) {
             let candidate = MIDISetupSwitchCandidate(
                 epoch: epoch, trackID: "ending", rate: 96_000, depth: 24, source: source,
@@ -1810,10 +1810,11 @@ struct RateCueTests {
                 now: { clock }, sleep: { clock += $0 }, stillEnabled: { true },
                 hold: .init(
                     pause: { events.append("pause"); clock += 0.017; return pauses },
-                    resume: { events.append("resume"); clock += 0.05; return resumes }
+                    resume: { events.append("resume"); clock += 0.05; return resumes },
+                    report: { events.append("report"); return report }
                 )
             )
-            return (outcome, events, held)
+            return (outcome, events.filter { $0 != "report" }, held)
         }
         func record() -> MenuDiagnosticsSnapshot.PredictedSwitch {
             .init(
@@ -1839,6 +1840,17 @@ struct RateCueTests {
             + "from a sample 120 ms old; Music paused +17 ms; write started +17 ms, returned +37 ms; "
             + "readback +117 ms; Music resumed +167 ms; decoder report not recorded; awaitingDecoderReport")
 
+        // A pause aimed at the track's end says what became of it, and any other pause says nothing.
+        #expect(held.outcome.trackEnd == nil)
+        let aimed = try run(report: .init(remainder: 0.088, settlement: .movedToEnd))
+        #expect(aimed.events == ["observe", "pause", "write", "read", "resume"])
+        #expect(aimed.outcome.trackEnd == .init(remainder: 0.088, settlement: .movedToEnd))
+        var moved = record()
+        moved.note(aimed.outcome, decidedUptime: decided)
+        #expect(moved.pausedBeforeEndMilliseconds == 88)
+        #expect(moved.pauseOutcome == "movedToEnd")
+        #expect(moved.timingText.contains("; Music paused +17 ms, 88 ms before the track's end, and moved to the end; "))
+
         // A write Core Audio refuses still lets Music go.
         let refused = try run(status: kAudioHardwareIllegalOperationError)
         #expect(refused.events == ["observe", "pause", "write", "resume"])
@@ -1852,6 +1864,8 @@ struct RateCueTests {
         #expect(unheld.held == [false])
         #expect(unheld.outcome.pausedAt == nil)
         #expect(unheld.outcome.warning == nil)
+        // A pause that was not made is not asked what became of it.
+        #expect(try run(pauses: false, report: .init(remainder: 0.088, settlement: .movedToEnd)).outcome.trackEnd == nil)
 
         // Music that does not start again is reported, not hidden.
         let stuck = try run(resumes: false)

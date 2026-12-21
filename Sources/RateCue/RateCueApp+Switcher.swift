@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
+import os
 import RateCuePlatform
 import RateCuePolicy
 
@@ -124,10 +125,12 @@ extension RateCueApp {
     }
 
     /// Runs one guarded write off the main actor. `completion` runs only if the switcher is still enabled.
-    /// With `lastPlayback`, the check before the write does not ask Music anything.
+    /// With `lastPlayback`, the check before the write does not ask Music anything. With `trackEnd`, a
+    /// write that holds playback pauses Music at the end of that track.
     private func startMIDISetupSwitch(
         _ request: MIDISetupSwitchRequest, candidate: MIDISetupSwitchCandidate, device preferred: OutputDevice,
-        pid: pid_t, status: String, holdPlayback: Bool = false, lastPlayback: Playback? = nil,
+        pid: pid_t, status: String, holdPlayback: Bool = false, trackEnd: TrackEndHold.Target? = nil,
+        lastPlayback: Playback? = nil,
         completion: @escaping @MainActor (MIDISetupSwitcher.Outcome) -> Void
     ) {
         midiSetupSwitchToken += 1
@@ -162,7 +165,7 @@ extension RateCueApp {
                         return current.midiSetupSwitcher && current.monitorMusic
                             && current.preferredOutputUID == preferred.uid
                     },
-                    hold: holdPlayback ? .music(pid: pid, device: preferred) : nil
+                    hold: holdPlayback ? .music(pid: pid, device: preferred, trackEnd: trackEnd) : nil
                 )
             }
             let outcome = await withTaskCancellationHandler {
@@ -175,6 +178,7 @@ extension RateCueApp {
                 midiSetupSwitchTask = nil
                 midiSetupSwitchIsPredictive = false
                 midiSetupSwitchHoldsPlayback = false
+                heldSwitchItemStarted = nil
             }
             if outcome.pausedAt != nil, outcome.resumedAt == nil {
                 appendLog("MIDI Setup Switcher: Music was paused for the switch and did not start again; press Play.")
@@ -204,10 +208,14 @@ extension RateCueApp {
               upcoming.stage == .prebuffered, !upcoming.changesCurrentItem, !upcoming.reported,
               predictiveAttemptLifecycle != upcoming.lifecycle else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        // A write that pauses Music is decided early enough to time the pause to the track's end. The
+        // Switch Ahead setting does not place it.
+        let lead = settings.midiSetupPauseDuringSwitch
+            ? TrackEndHold.decisionLead : Double(leadMilliseconds) / 1_000
         let timing = PredictiveSwitchTiming.evaluate(
             sampleAt: sample.at, position: position, finish: finish,
             prebufferAge: Date().timeIntervalSince(upcoming.since),
-            lead: Double(leadMilliseconds) / 1_000, now: now
+            lead: lead, now: now
         )
         switch timing {
         case .implausible:
@@ -221,7 +229,7 @@ extension RateCueApp {
         case let .fire(boundary):
             startPredictedWrite(
                 of: upcoming, endingTrackID: trackID, sample: sample, preferred: preferred, pid: pid,
-                leadMilliseconds: leadMilliseconds, boundary: boundary, now: now
+                leadMilliseconds: leadMilliseconds, boundary: boundary, now: now, finish: finish
             )
         }
     }
@@ -284,11 +292,14 @@ extension RateCueApp {
 
     /// Starts a write of the format expected for the next item, before that item plays: at the predicted
     /// end of the current track, or, with `command`, when Music was told to skip or to go back. Returns
-    /// whether a write was started; none is needed when the device already has the format.
+    /// whether a write was started; none is needed when the device already has the format. `finish` is
+    /// where Music stops playing the ending track: with Pause Music While the Device Switches, Music is
+    /// paused there.
     @discardableResult
     private func startPredictedWrite(
         of upcoming: DecoderLifecycleTracker.Upcoming, endingTrackID trackID: String, sample: PlaybackSample,
         preferred: OutputDevice, pid: pid_t, leadMilliseconds: Int, boundary: TimeInterval, now: TimeInterval,
+        finish: Double? = nil,
         command: (kind: TransportCommand, at: TimeInterval, origin: TransportCommandWatch.Origin)? = nil
     ) -> Bool {
         // The mark keeps the loop from trying a predicted boundary again on every pass. A command is a new
@@ -302,9 +313,25 @@ extension RateCueApp {
         )
         let rate = wait?.rate ?? upcoming.rate
         let depth = wait?.depth ?? upcoming.depth
+        // Music answers nothing between a skip or a step back and the start of the item it goes to: asked
+        // to pause, it pauses that item a tenth of a second in. Such a write therefore neither pauses Music
+        // nor reads it again.
+        let holdPlayback = command == nil && settings.midiSetupPauseDuringSwitch
+        // The pause is aimed at the track's end, and the write waits for it. Music's log says whether an
+        // item starts meanwhile, which the write asks from its own thread.
+        var trackEnd: TrackEndHold.Target?
+        var itemStarted: OSAllocatedUnfairLock<Bool>?
+        if holdPlayback, let finish {
+            let started = OSAllocatedUnfairLock(initialState: false)
+            itemStarted = started
+            trackEnd = TrackEndHold.Target(
+                trackID: trackID, finish: finish, nextItemStarted: { started.withLock { $0 } }
+            )
+        }
         let candidate = MIDISetupSwitchCandidate(
             epoch: epoch, trackID: trackID, rate: rate, depth: depth, source: .prebuffer,
-            playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
+            playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint,
+            writeDelay: trackEnd == nil ? 0 : TrackEndHold.maximumApproach
         )
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
@@ -326,6 +353,11 @@ extension RateCueApp {
             timing.startsAtRateHz = upcoming.rate
             timing.startsAtBitDepth = upcoming.depth
         }
+        if let itemStarted {
+            timing.pauseAimedAtTrackEnd = true
+            // Any item that starts from here on means the pause came after the track's end.
+            heldSwitchItemStarted = itemStarted
+        }
         // Said in the session log, so that a device set above the format the track begins in is explained.
         let setAside = wait == nil ? ""
             : " (the stream Music set aside; the track begins at \(FormatText.format(rate: upcoming.rate, depth: upcoming.depth)))"
@@ -343,15 +375,13 @@ extension RateCueApp {
             status = "Preparing \(request.summary)\(setAside) for the track gone back to, "
                 + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the step back\(from)…"
         case nil:
-            status = "Preparing \(request.summary)\(setAside) for the next track, \(early) ms before its predicted start…"
+            status = "Preparing \(request.summary)\(setAside) for the next track, \(early) ms before its predicted start"
+                + (trackEnd == nil ? "…" : ", pausing Music at the track's end…")
         }
         predictedSwitchRecord = PredictedSwitchRecord(timing: timing, lifecycle: lifecycle, decidedUptime: now)
-        // Music answers nothing between a skip or a step back and the start of the item it goes to: asked
-        // to pause, it pauses that item a tenth of a second in. Such a write therefore neither pauses Music
-        // nor reads it again.
         startMIDISetupSwitch(
             request, candidate: candidate, device: preferred, pid: pid, status: status,
-            holdPlayback: command == nil && settings.midiSetupPauseDuringSwitch,
+            holdPlayback: holdPlayback, trackEnd: trackEnd,
             lastPlayback: command == nil ? nil : sample.playback
         ) { [weak self] outcome in
             guard let self else { return }
