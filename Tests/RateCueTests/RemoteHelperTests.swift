@@ -621,11 +621,12 @@ struct RemoteHelperTests {
         }
     }
 
-    @Test func theQRCodeReadsBackAsTheLinkAndHasAQuietMargin() async throws {
+    // On the main actor, as the card is: a picture is not handed from one actor to another.
+    @MainActor @Test func theQRCodeReadsBackAsTheLinkAndHasAQuietMargin() throws {
         // As long as a link the helper makes: an address, a port, a code and a certificate's fingerprint.
         let link = "ratecue-remote://pair?h=192.0.2.7&h=198.51.100.23&p=47826&c=123456&f="
             + String(repeating: "0123456789abcdef", count: 4)
-        let image = try #require(await MainActor.run { RemotePairingCard.qrCode(for: link, side: 240) })
+        let image = try #require(RemotePairingCard.qrCode(for: link, side: 240))
         #expect(image.size == NSSize(width: 240, height: 240))
         let picture = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
         // Two pixels to the point, so the modules stay sharp on a display that draws that way.
@@ -670,9 +671,8 @@ struct RemoteHelperTests {
         #expect((right - left + 1) % (module / 7) == 0)
     }
 
-    @Test func textTooLongForACodeMakesNoPicture() async {
-        let image = await MainActor.run { RemotePairingCard.qrCode(for: String(repeating: "a", count: 5000), side: 240) }
-        #expect(image == nil)
+    @MainActor @Test func textTooLongForACodeMakesNoPicture() {
+        #expect(RemotePairingCard.qrCode(for: String(repeating: "a", count: 5000), side: 240) == nil)
     }
 
     // MARK: - The command line
