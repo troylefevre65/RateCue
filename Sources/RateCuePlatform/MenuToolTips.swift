@@ -100,6 +100,16 @@ public enum MenuToolTips {
         "copyDeveloperStatus": "Copies the state of the StreamWatch services to the clipboard, as JSON.",
         "refreshDeveloperStatusNow": "Reads the state of the StreamWatch services again, and says what it found.",
 
+        // RateCue Remote's helper
+        "pairRemoteHandset": "Has the helper open a pairing for one handset, for two minutes, and shows the QR "
+            + "code and the code to type. A paired handset can control Music on this Mac.",
+        "removeRemoteHandset": "Removes this handset from the helper. It can no longer control Music on this "
+            + "Mac until it is paired again.",
+        "toggleRemoteHelper": "Starts or stops the helper that lets a paired handset control Music on this "
+            + "Mac. Stopped here, it starts again at the next login.",
+        "restartRemoteHelper": "Stops the helper and starts it again. Handsets stay paired and connect again "
+            + "by themselves.",
+
         // The app
         "showAbout": "The version of RateCue, with its license and credits.",
         "checkForUpdates": "Asks GitHub now whether a newer release is out. It downloads and installs nothing.",
@@ -142,6 +152,8 @@ public enum MenuToolTips {
         case switcherStatus, preferredDeviceFormat, deviceBitDepths, decoderFeed, musicMessage
         // Developer Mode
         case developerStatus, developerChecking, developerOff
+        // RateCue Remote's helper
+        case remote, remoteStatus, remoteHandset, remoteChecking, remoteNotManaged, remoteProblem, removeHandset
 
         public var text: String {
             switch self {
@@ -226,6 +238,24 @@ public enum MenuToolTips {
                 "RateCue is reading the state of the StreamWatch services."
             case .developerOff:
                 "Turn on Developer Mode (Beta), above, to see the StreamWatch services here."
+            case .remote:
+                "RateCue Remote's helper, which lets a paired handset control Music on this Mac: whether it "
+                    + "runs, its handsets, and pairing another. It is a program of its own, and this row "
+                    + "is here because it is installed."
+            case .remoteStatus:
+                "How the helper stood when this part of the menu was last opened. It is asked again each "
+                    + "time, and the rows change when it has answered."
+            case .remoteHandset:
+                "A handset paired with the helper, and whether it is connected now."
+            case .remoteChecking:
+                "RateCue is asking the helper how it stands."
+            case .remoteNotManaged:
+                "RateCue and the helper do not read each other's answers. It can still be started and "
+                    + "stopped from here."
+            case .remoteProblem:
+                "The helper runs and did not list its handsets. This is what it said."
+            case .removeHandset:
+                "Removes a paired handset. It is asked for before anything is removed."
             }
         }
     }

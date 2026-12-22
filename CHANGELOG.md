@@ -2,6 +2,21 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- **RateCue Remote's helper in the menu.** RateCue Remote is a separate program, not yet released: a helper on the Mac that lets a paired handset on the home network control Music. When that helper's app is installed, the menu has a **RateCue Remote** row. Without it the row is not there, and nothing else in RateCue changes.
+  - The row shows whether the helper runs, its version and port, and the paired handsets with which of them are connected. The helper is asked when the row's submenu is opened, and not each time RateCue's menu is: asked for its handsets, the helper looks at Music.
+  - **Pair a Handset…** has the helper open a pairing and shows it in a window: the QR code a handset reads with its camera, the six-digit code to type instead, and the check number. The window says when a handset has paired, and when the two minutes have run out. Until now a pairing was opened in Terminal.
+  - **Remove Handset** removes a paired handset, after asking. **Stop Helper**, **Start Helper** and **Restart Helper** control the helper's user LaunchAgent with `launchctl`, as Developer Mode does for the StreamWatch services.
+  - `remote status`, `remote handsets`, `remote pair`, `remote forget <handset-id>` and `remote control <start|stop|restart>` do the same from the command line.
+  - The helper stays a program of its own. RateCue runs the helper's own command and reads its JSON answers, and opens no connection itself. A helper too old to answer in JSON is shown as running or stopped and can be started and stopped, and RateCue asks it nothing else. The session log says that the helper was started or stopped and that a handset was paired or removed, and names no handset.
+
+  Checked by tests, with a stand-in for the helper's command and for `launchctl`, and the QR code by reading it back from the picture. `remote status` and `remote handsets` were run against a helper installed on a Mac mini, which is of the older kind: it was shown as running, and `handsets` was refused in words. [RateCue Remote's helper](DEVELOPER-ENGINEER.md#ratecue-remotes-helper) has how it works.
+
+  Not seen: the row and the pairing window in the running app, and a pairing made through RateCue with a helper that answers in JSON and a handset.
+
 ## [0.9.2] - 2026-12-20
 
 ### Fixed

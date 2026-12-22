@@ -272,6 +272,7 @@ extension RateCueApp {
         diagnostics.addItem(.separator())
         append("Developer Mode…", line: .developerMode, to: diagnostics).submenu = developer
         append("Advanced Diagnostics", line: .advancedDiagnostics).submenu = diagnostics
+        appendRemoteHelperMenu()
         menu.addItem(.separator())
 
         append("About RateCue…", action: #selector(showAbout))

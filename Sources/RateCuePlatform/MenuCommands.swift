@@ -62,6 +62,11 @@ public enum MenuCommands {
         "openDeveloperReport": "developer report [--open]",
         "copyDeveloperStatus": "developer status",
         "refreshDeveloperStatusNow": "developer status",
+        // RateCue Remote's helper
+        "pairRemoteHandset": "remote pair",
+        "removeRemoteHandset": "remote forget <handset-id>",
+        "toggleRemoteHelper": "remote control <start|stop|restart>",
+        "restartRemoteHelper": "remote control <start|stop|restart>",
         // The app
         "showAbout": "--version",
         "checkForUpdates": "check-for-updates",

@@ -167,6 +167,15 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var developerModels: StreamWatchModels.State?
     /// The last answer the agent's model endpoint gave. A hosted endpoint is asked only on request.
     var lastModelCheck: StreamWatchDeveloper.LLMSnapshot?
+    /// RateCue Remote's helper, shown in the menu when its app is on this Mac.
+    let remoteHelper = RemoteHelper()
+    var remoteStatus: RemoteHelper.Snapshot?
+    var remoteStatusTask: Task<Void, Never>?
+    /// The helper's submenu as the menu last built it, filled in again when a read ends.
+    var remoteMenu: NSMenu?
+    /// Asks the helper how it stands when its submenu opens. A menu does not keep its delegate alive.
+    lazy var remoteMenuOpening = RemoteMenuOpening { [weak self] in self?.refreshRemoteHelper() }
+    var remotePairingWindow: RemotePairingWindow?
     var midiSetupSwitchTask: Task<Void, Never>?
     var midiSetupSwitchToken = 0
     var midiSetupSwitchIsPredictive = false

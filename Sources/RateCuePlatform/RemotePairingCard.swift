@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import AppKit
+import CoreImage
+
+/// What RateCue shows while the helper has a pairing open: the QR code a handset reads with its
+/// camera, the code that can be typed instead, the check number, and how the pairing stands.
+@MainActor
+public final class RemotePairingCard {
+    public static let width: CGFloat = 340
+    public static let codeSide: CGFloat = 240
+
+    public let view: NSView
+    private let status: NSTextField
+
+    public init(_ pairing: RemoteHelper.Pairing) {
+        var rows: [NSView] = []
+        if let link = pairing.link, let code = Self.qrCode(for: link, side: Self.codeSide) {
+            rows.append(Self.text("With the handset's camera, read this code:"))
+            let picture = NSImageView(image: code)
+            picture.imageScaling = .scaleNone
+            picture.setAccessibilityLabel("The QR code for this pairing")
+            picture.widthAnchor.constraint(equalToConstant: Self.codeSide).isActive = true
+            picture.heightAnchor.constraint(equalToConstant: Self.codeSide).isActive = true
+            rows.append(picture)
+            rows.append(Self.text("Or type this code on the handset:"))
+        } else {
+            rows.append(Self.text("This Mac has no address on a home network, so there is no QR code to read."))
+            rows.append(Self.text("Type this code on the handset:"))
+        }
+        let digits = Self.text(Self.spaced(pairing.code))
+        digits.font = .monospacedDigitSystemFont(ofSize: 28, weight: .semibold)
+        digits.isSelectable = true
+        rows.append(digits)
+        rows.append(Self.text(
+            "A handset that pairs by the typed code shows a check number. It must read: \(pairing.check)"
+        ))
+        status = Self.text(Self.waiting(seconds: pairing.seconds))
+        status.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        rows.append(status)
+
+        let stack = NSStackView(views: rows)
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 12, right: 16)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+        view = stack
+    }
+
+    /// Says how the pairing ended, in the place of the line that said it was waiting.
+    public func show(_ event: RemoteHelper.PairingEvent) {
+        if let text = Self.statusText(for: event) { status.stringValue = text }
+    }
+
+    public var statusText: String { status.stringValue }
+
+    public static func waiting(seconds: Int) -> String {
+        let minutes = max(1, Int((Double(seconds) / 60).rounded()))
+        return "Waiting for a handset. The pairing stays open for \(minutes == 1 ? "a minute" : "\(minutes) minutes")."
+    }
+
+    /// The line for an event that ends a pairing. Nil for the one that opens it.
+    public static func statusText(for event: RemoteHelper.PairingEvent) -> String? {
+        switch event {
+        case .opened: nil
+        case let .paired(_, name): "Paired with \(name.isEmpty ? "a handset" : name)."
+        case .closed: "The pairing closed with no handset paired."
+        case let .failed(problem): problem
+        }
+    }
+
+    /// The six digits in two groups, as a person reads them out.
+    static func spaced(_ code: String) -> String {
+        guard code.count == 6 else { return code }
+        return "\(code.prefix(3)) \(code.suffix(3))"
+    }
+
+    private static func text(_ string: String) -> NSTextField {
+        let field = NSTextField(wrappingLabelWithString: string)
+        field.alignment = .center
+        field.preferredMaxLayoutWidth = width - 32
+        return field
+    }
+
+    /// `text` as a QR code: black on white, `side` points square, with the quiet margin a camera
+    /// needs around it. Nil when no code can be made for the text.
+    public static func qrCode(for text: String, side: CGFloat) -> NSImage? {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(Data(text.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let modules = filter.outputImage, !modules.extent.isEmpty,
+              let code = CIContext().createCGImage(modules, from: modules.extent) else { return nil }
+        // Twice the points, for a display that draws two pixels to the point. The filter's picture has
+        // one pixel to the module, and each is drawn as a whole number of pixels with nothing smoothed.
+        let pixels = Int(side * 2)
+        let margin = 4
+        let scale = pixels / (code.width + 2 * margin)
+        guard scale >= 1, let context = CGContext(
+            data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return nil }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: pixels, height: pixels))
+        context.interpolationQuality = .none
+        let drawn = code.width * scale
+        let origin = (pixels - drawn) / 2
+        context.draw(code, in: CGRect(x: origin, y: origin, width: drawn, height: drawn))
+        guard let image = context.makeImage() else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: side, height: side))
+    }
+}
