@@ -2,13 +2,13 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.9.3] - 2026-12-23
 
 ### Added
 
 - **RateCue Remote's helper in the menu.** RateCue Remote is a separate program, not yet released: a helper on the Mac that lets a paired handset on the home network control Music. When that helper's app is installed, the menu has a **RateCue Remote** row. Without it the row is not there, and nothing else in RateCue changes.
   - The row shows whether the helper runs, its version and port, and the paired handsets with which of them are connected. The helper is asked when the row's submenu is opened, and not each time RateCue's menu is: asked for its handsets, the helper looks at Music.
-  - **Pair a Handset…** has the helper open a pairing and shows it in a window: the QR code a handset reads with its camera, the six-digit code to type instead, and the check number. The window says when a handset has paired, and when the two minutes have run out. Until now a pairing was opened in Terminal.
+  - **Pair a Handset…** has the helper open a pairing and shows it in a window: the QR code a handset reads with its camera, the six-digit code to type instead, and the check number. The window says when a handset has paired, and when the two minutes have run out. Before 0.9.3 a pairing was opened in Terminal.
   - **Remove Handset** removes a paired handset, after asking. **Stop Helper**, **Start Helper** and **Restart Helper** control the helper's user LaunchAgent with `launchctl`, as Developer Mode does for the StreamWatch services.
   - `remote status`, `remote handsets`, `remote pair`, `remote forget <handset-id>` and `remote control <start|stop|restart>` do the same from the command line.
   - The helper stays a program of its own. RateCue runs the helper's own command and reads its JSON answers, and opens no connection itself. A helper too old to answer in JSON is shown as running or stopped and can be started and stopped, and RateCue asks it nothing else. The session log says that the helper was started or stopped and that a handset was paired or removed, and names no handset.
@@ -392,6 +392,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.9.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.3
 [0.9.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.2
 [0.9.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.1
 [0.9.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.0
