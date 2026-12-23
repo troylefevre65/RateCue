@@ -1760,7 +1760,17 @@ it for an item only when the record was logged no more than a second before
 the item's first record: Music logs it a millisecond before the selection
 that makes the item, and uses a tag again over time. When Music switches the
 item, it logs the record again with no `StartupScore` filter and only the
-stream it went to, and the tracker then holds nothing set aside.
+stream it went to. The tracker then holds nothing set aside, unless the stream
+Music went to is a lossless one lesser than the stream set aside: that is a
+step on the way, and what was set aside stands. On Dec 23, 2026 Music took an
+item from `audio-stereo-256` to the 48 kHz lossless stream and then to the
+192 kHz one it had set aside, 1.1 seconds apart. The stream Music chose to
+start the item need not be lossless. Its label then gives no rate, and the
+reading has the stream set aside with no chosen rate and depth. A Dolby Atmos
+stream is not read that way. Once Music has logged its choice of the stream
+set aside, `setAside(for:)` gives nothing, and `stepUpTarget(for:)` still
+gives the stream: the switcher asks the second, because an item's first
+decoder report can be weighed after that record.
 
 What the switcher does with it. For an item whose chosen stream is the one it
 is about to play or has just reported, the format written is that of the
@@ -1768,7 +1778,8 @@ stream set aside: in the write Switch Ahead makes before the item, and in the
 write made from the item's first decoder report. The guards and deadlines of
 those writes are unchanged. When the device already has that format, nothing
 is written. From then on `StepUpWait` holds the item. While the decoder
-reports the stream the item began in, the device stays where it is for up to
+reports the stream the item began in, or a lossless stream between that one
+and the stream set aside, the device stays where it is for up to
 45 seconds from the item's start. When the decoder reports the stream set
 aside, the wait ends and nothing is written. When it reports any other
 stream, the wait ends and that report is applied as any other. When the 45
@@ -1797,7 +1808,9 @@ The same as values, for a script or an assistant. `menu-status` gives
 `setAside` in `upcoming`, with `rateHz` and `bitDepth`, whenever **Up Next**
 names a stream set aside. It gives `stepUpWait` for as long as the wait lasts:
 `rateHz` and `bitDepth` of the stream the device is set for, and
-`startsAtRateHz` and `startsAtBitDepth` of the stream the track began in. The
+`startsAtRateHz` and `startsAtBitDepth` of the stream the track began in.
+`startsAtBitDepth` is absent when that stream is not lossless, and null in the
+tool's answer. The
 MCP tool `ratecue_get_format` returns both. They are new in 0.9.1. In 0.9.0 the
 wait was given in words alone: the status line, the session log and
 `midiSetupStatus` in `menu-status`. `ratecue_get_format` passes on no free

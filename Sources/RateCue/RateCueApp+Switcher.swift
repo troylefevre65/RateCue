@@ -500,7 +500,8 @@ extension RateCueApp {
 
     /// The wait that gives an item the device format of the stream Music set aside for it: the one
     /// under way for the item, or a new one when Music's log says it set aside a better stream than
-    /// the one of `rate` and `depth`, which the item begins in. Nil with the option off, for an item
+    /// the one of `rate` and `depth`, which the item begins in. `depth` is nil for a stream that is
+    /// not lossless. Nil with the option off, for an item
     /// whose wait has ended, when the device cannot take the format, and once the wait would be over.
     /// `since` is when the item is expected to begin, for one that has not: otherwise the wait runs
     /// from its first decoder report.
@@ -511,19 +512,22 @@ extension RateCueApp {
         guard settings.midiSetupSwitchForStepUp, stepUpSettled != lifecycle else { return nil }
         let now = ProcessInfo.processInfo.systemUptime
         if var wait = stepUpWait, wait.lifecycle == lifecycle {
-            guard wait.began(rate: rate, depth: depth), now - wait.since <= StepUpWait.maximumWait else { return nil }
+            guard wait.began(rate: rate, depth: depth) || wait.isOnTheWay(rate: rate, depth: depth),
+                  now - wait.since <= StepUpWait.maximumWait else { return nil }
             if let trackID { wait.trackID = trackID }
             return wait
         }
-        guard let aside = decoderTracker.setAside(for: lifecycle), aside.chosenRate == rate, aside.chosenDepth == depth,
+        // The item plays the stream Music chose to start it, which need not be lossless, or one between
+        // that and the stream set aside.
+        guard let aside = decoderTracker.stepUpTarget(for: lifecycle), aside.leads(fromRate: rate, depth: depth),
               device.supports(aside.rate) else { return nil }
         let began = since ?? decoderTracker.firstReport(of: lifecycle).map {
             now - max(0, Date().timeIntervalSince($0.at))
         } ?? now
         guard now - began <= StepUpWait.maximumWait else { return nil }
         return StepUpWait(
-            lifecycle: lifecycle, rate: aside.rate, depth: aside.depth, startedRate: aside.chosenRate,
-            startedDepth: aside.chosenDepth, since: began, trackID: trackID
+            lifecycle: lifecycle, rate: aside.rate, depth: aside.depth, startedRate: rate,
+            startedDepth: depth, since: began, trackID: trackID
         )
     }
 

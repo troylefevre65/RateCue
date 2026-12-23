@@ -187,9 +187,9 @@ public enum RateCueCLI {
         struct SetAside: Encodable {
             let rateHz: Int
             let bitDepth: Int
-            /// The lesser stream Music chose.
-            let chosenRateHz: Int
-            let chosenBitDepth: Int
+            /// The lesser stream Music chose. Both are absent for a stream that is not lossless.
+            let chosenRateHz: Int?
+            let chosenBitDepth: Int?
             let at: Date
 
             init(_ aside: DecoderLifecycleTracker.SetAside) {

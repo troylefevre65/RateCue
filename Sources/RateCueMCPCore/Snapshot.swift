@@ -209,7 +209,7 @@ public enum FormatOutput {
             // While this is given, the device is ahead of the track on purpose.
             "stepUpWait": s.stepUpWait.map {
                 ["rateHz": $0.rateHz, "bitDepth": $0.bitDepth, "startsAtRateHz": $0.startsAtRateHz,
-                 "startsAtBitDepth": $0.startsAtBitDepth] as [String: Any]
+                 "startsAtBitDepth": $0.startsAtBitDepth as Any? ?? null] as [String: Any]
             } ?? null,
             "decoderFeed": s.decoderFeed as Any? ?? null,
             "displayKeptAwake": s.displayKeptAwake as Any? ?? null,
@@ -231,9 +231,11 @@ public enum FormatOutput {
 
     /// A stream Music set aside is a better one than the stream it chose in its place: a higher rate,
     /// or the same rate at a greater depth.
-    private static func better(_ rate: Int, _ depth: Int, than lesserRate: Int, _ lesserDepth: Int) -> Bool {
-        rates.contains(rate) && depths.contains(depth) && rates.contains(lesserRate) && depths.contains(lesserDepth)
-            && (rate > lesserRate || (rate == lesserRate && depth > lesserDepth))
+    /// `lesserDepth` is nil for a stream that is not lossless: any lossless stream is better than it.
+    private static func better(_ rate: Int, _ depth: Int, than lesserRate: Int, _ lesserDepth: Int?) -> Bool {
+        guard rates.contains(rate), depths.contains(depth), rates.contains(lesserRate) else { return false }
+        guard let lesserDepth else { return true }
+        return depths.contains(lesserDepth) && (rate > lesserRate || (rate == lesserRate && depth > lesserDepth))
     }
 
     public static var schema: [String: Any] {
@@ -259,7 +261,7 @@ public enum FormatOutput {
             "required": ["bitDepth", "rateHz", "startsAtBitDepth", "startsAtRateHz"],
             "properties": [
                 "rateHz": streamRate, "bitDepth": streamDepth,
-                "startsAtRateHz": streamRate, "startsAtBitDepth": streamDepth
+                "startsAtRateHz": streamRate, "startsAtBitDepth": depth
             ]
         ]
         let keptStreamLabels: [String: Any] = [

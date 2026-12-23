@@ -160,7 +160,7 @@ extension RateCueApp {
         )
         let stepUpSignature = "\(snapshot.upcoming?.setAside.map { "\($0.rateHz):\($0.bitDepth)" } ?? "")|"
             + (snapshot.stepUpWait.map {
-                "\($0.rateHz):\($0.bitDepth):\($0.startsAtRateHz):\($0.startsAtBitDepth)|"
+                "\($0.rateHz):\($0.bitDepth):\($0.startsAtRateHz):\($0.startsAtBitDepth ?? 0)|"
             } ?? "|")
         let dolbyAtmosSignature = "\(snapshot.displayDolbyAtmos ?? false)|\(snapshot.upcomingDolbyAtmos ?? "")|"
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
