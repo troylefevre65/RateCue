@@ -261,6 +261,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/ResourceUse.swift`](Sources/RateCuePlatform/ResourceUse.swift) | What RateCue and the processes it started use of the processor and of memory, for **Advanced Diagnostics**. |
 | [`Sources/RateCuePlatform/RateCueCLI.swift`](Sources/RateCuePlatform/RateCueCLI.swift) | Every CLI command. |
 | [`Sources/RateCuePlatform/StreamWatchDeveloper.swift`](Sources/RateCuePlatform/StreamWatchDeveloper.swift), [`StreamWatchModels.swift`](Sources/RateCuePlatform/StreamWatchModels.swift) | Developer Mode: LaunchAgent status and control, saved models, keys in the Keychain. |
+| [`Sources/RateCuePlatform/RemoteHelper.swift`](Sources/RateCuePlatform/RemoteHelper.swift), [`RemotePairingCard.swift`](Sources/RateCuePlatform/RemotePairingCard.swift) | [RateCue Remote's helper](#ratecue-remotes-helper): its status, handsets and pairing through the helper's own command, its LaunchAgent, and what the pairing window shows. |
 | [`Sources/RateCuePlatform/StreamWatchStatusText.swift`](Sources/RateCuePlatform/StreamWatchStatusText.swift) | The wording for StreamWatch status, shared by the Developer Mode menu, its alerts, the session log and the CLI, and where the report is. |
 | [`Sources/RateCue/main.swift`](Sources/RateCue/main.swift) | `RateCueApp`: its state, start-up, the refresh loop, and the wiring between evidence, display and switching. After the class, the dispatch of CLI commands and the start of the app. |
 | [`RateCueApp+Switcher.swift`](Sources/RateCue/RateCueApp+Switcher.swift) | When the MIDI Setup Switcher writes the device's format, and the writes **Switch Ahead of Track Change** makes before a boundary, on a skip and on a step back. |
@@ -269,6 +270,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`RateCueApp+Menu.swift`](Sources/RateCue/RateCueApp+Menu.swift), [`RateCueApp+Options.swift`](Sources/RateCue/RateCueApp+Options.swift) | The menu, built each time it opens; the items that change an option. Each row is added by one of three `append` helpers, and each gives it a tooltip. |
 | [`RateCueApp+Diagnostics.swift`](Sources/RateCue/RateCueApp+Diagnostics.swift) | The first-track trace, the `menu-status.json` snapshot, **Copy Diagnostics**, the log and the qualification snapshot. |
 | [`RateCueApp+DeveloperMode.swift`](Sources/RateCue/RateCueApp+DeveloperMode.swift), [`RateCueApp+Updates.swift`](Sources/RateCue/RateCueApp+Updates.swift), [`RateCueApp+About.swift`](Sources/RateCue/RateCueApp+About.swift) | Developer Mode; the check for a newer release; About, Help and Credits. |
+| [`RateCueApp+Remote.swift`](Sources/RateCue/RateCueApp+Remote.swift), [`RemotePairingWindow.swift`](Sources/RateCue/RemotePairingWindow.swift) | The **RateCue Remote** submenu and the pairing window. |
 | [`Sources/RateCue/ModelEditor.swift`](Sources/RateCue/ModelEditor.swift), [`VerificationMonitor.swift`](Sources/RateCue/VerificationMonitor.swift) | The Add Model form; the sensor monitor. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
 | [`Scripts`](Scripts) | `check.sh` (the full check), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
@@ -1943,6 +1945,11 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `developer model use <name>` | Point the agent at a saved model and restart it if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model models <name>` | List the models that endpoint offers. |
 | `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
+| `remote status` | Read [RateCue Remote's helper](#ratecue-remotes-helper): `installed`, `agentInstalled`, `loaded`, `running`, `pid`, and from the helper itself `version`, `port`, `handsetCount` and `handsets`. `status` has it in the menu's words. `manageable` is false, with a `note` that says why, for a helper whose answers this RateCue does not read. It changes nothing. |
+| `remote handsets` | List the paired handsets: `id`, `name`, `pairedAt` and `connected`. |
+| `remote pair` | Have the helper open a pairing for one handset, for two minutes. Prints `pairing`, with `code`, `check`, `seconds` and `link`, and then how it ended: `paired`, with the handset's `id` and `name`, or `closed`. Exits 0 when a handset paired and 1 when none did. A paired handset can control Music. |
+| `remote forget <handset-id>` | Remove a paired handset. It does not ask first, as the menu does. |
+| `remote control <start\|stop\|restart>` | Start, stop or restart the helper's already-installed user LaunchAgent, and print the status that follows. |
 | `log-helper [status\|install\|remove]` | The [log helper](#the-log-helper), for an account that is not an administrator. `status` returns JSON: `installed`, `feedTrusted`, `daemon`, `accountIsAdministrator`, `source` (`systemLog` or `helper`), `lastWriteAt` and `feedPath`. `install` and `remove` ask macOS for an administrator's name and password, or run as they are when the command is run as root. |
 | `log-helper script <install\|remove>` | Print exactly what `install` or `remove` runs as root. |
 | `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported. The report and the next format each carry `setAside` when Music set a better stream aside for the item: its rate and depth, and those of the stream chosen. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
@@ -2647,6 +2654,34 @@ not expose the configured endpoint URL or local report/database paths in
 status JSON. The feature remains separate from playback detection and
 switching.
 
+## RateCue Remote's helper
+
+RateCue Remote is a separate program, not yet released. Its helper is a background app on the Mac that lets a paired handset on the home network control Music, and it has its own user LaunchAgent, `org.ratecue.remote.helper`. RateCue shows that helper and manages it, and is not needed by it. The **RateCue Remote** row is in the menu when the helper's app is in `~/Applications` or `/Applications`, and otherwise nothing of this is shown or run.
+
+```sh
+"$ratecue" remote status
+"$ratecue" remote control restart
+```
+
+| Menu item | What you see | Command |
+| --- | --- | --- |
+| The status rows | **Helper:** running, with its version and port, or stopped. **Handsets:** how many are paired and how many of those are connected, and then a row for each. The helper is asked when the **RateCue Remote** submenu opens, and not when RateCue's menu does. Until it has answered, the rows are those of the last time. | `remote status`, `remote handsets` |
+| **Pair a Handset…** | A window with the QR code a handset reads with its camera, the six-digit code that can be typed instead, and the check number a handset shows when it pairs by the typed code. The last line says that the window waits, then that a handset paired, with its name, or that the pairing closed. The session log gets `RateCue Remote helper: a handset was paired`. | `remote pair` |
+| **Remove Handset** | A question that names the handset. After **Remove** the handset is no longer in the menu, and the session log gets `RateCue Remote helper: a handset was removed`. | `remote forget <handset-id>` |
+| **Stop Helper**, **Start Helper**, **Restart Helper** | The status rows change, and the session log gets a line such as `RateCue Remote helper: restart requested; now running (0.2.0), port 47826`. A failure shows an alert. | `remote control` |
+
+**How RateCue asks.** It runs the helper's own command, `ratecue-remote-helper`, from inside the helper's app, with `--json`, and reads the one JSON object on each line ([`RemoteHelper.swift`](Sources/RateCuePlatform/RemoteHelper.swift)). That command talks to the helper on this Mac alone. RateCue opens no connection, holds no key of the helper's, and reads none of its files. Start, stop and restart are `launchctl bootstrap`, `kickstart` and `bootout` on the helper's LaunchAgent, as [Developer Mode](#developer-mode) has them for the StreamWatch services. After a start RateCue waits, five seconds at the most, until the helper itself says that it runs. A restart waits for launchd to let the old one go before it loads the new one.
+
+**When RateCue asks.** Asked for its handsets, the helper looks at Music, as it does for a handset that connects. So RateCue asks only when the **RateCue Remote** submenu is opened, after a handset was paired or removed, and for a `remote handsets` command. Opening RateCue's menu runs nothing of the helper's: it looks for the helper's app, and that is all. `status` reads the helper's files and does not reach the helper, and it is the only thing asked after a start, a stop or a restart.
+
+**Which helper RateCue manages.** Every answer carries `interface`, a number the helper raises when a field leaves or changes its meaning. RateCue reads interface 1. A helper built before it answered in JSON prints sentences for `--json` and acts on the rest of the command, so RateCue asks every helper `status` first, and asks nothing more of one that does not answer with an interface it knows. Such a helper is shown as running or stopped by what launchd says, with a row that says it is older, or newer, than RateCue can manage. It can still be started and stopped.
+
+**The pairing window** is an ordinary window and not an alert: the menu bar app goes on with its work behind it. The helper keeps a pairing open for two minutes and for one handset, and has no way to close one early. Closing the window stops RateCue following the pairing and does not end it. The QR code is drawn black on white with a quiet margin in a light or a dark window, at two pixels to the point and a whole number of pixels to the module ([`RemotePairingCard.swift`](Sources/RateCuePlatform/RemotePairingCard.swift)).
+
+**What is kept and logged.** Nothing is kept. The session log has the lines above, and no handset's name or identifier. `menu-status` and the diagnostics carry nothing of the helper. The `remote` commands print the handsets' names and identifiers, so redact their output before sharing it.
+
+Not seen in the running app: the row, and the pairing window with a real pairing in it. The tests hold what the window shows and that the code reads back as the link. The MCP adapter has no tool for the helper: [the table of functions](MCP-SPECIFICATION.md#automation-interface) says why for each.
+
 ## Experimental MCP adapter
 
 The optional separately launched helper is
@@ -2878,6 +2913,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, the warning mark to the left of RateCue's mark and in the bar's text color, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |
 | [`UpdateCheckTests.swift`](Tests/RateCueTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/RateCueTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/RateCueTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
+| [`RemoteHelperTests.swift`](Tests/RateCueTests/RemoteHelperTests.swift) | RateCue Remote's helper, with a stand-in for its command and for `launchctl`: how it is shown running, stopped, started by hand, older and newer than RateCue reads; that nothing but `status` is asked of a helper RateCue cannot manage; start, stop and restart, and what is waited for; a pairing followed from the command's lines to its end, and one that is no longer followed; the texts of the pairing window; the QR code read back from its picture; and what the command line refuses. |
 | [`AppIdentityTests.swift`](Tests/RateCueTests/AppIdentityTests.swift) | The bundle identifier: that `Packaging/Info.plist` carries the one the code checks, that preferences saved under the earlier identifier are copied once, and the log line that says how many were copied. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |
 

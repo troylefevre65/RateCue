@@ -197,7 +197,7 @@ Open RateCue from Finder, start Music, and enable **Monitor Apple Music** in the
 - the Apple Events, log records and Core Audio properties RateCue reads, and the two properties it writes;
 - how a format is confirmed, with the measurements and the bit-depth model;
 - the full command reference and the automation interface;
-- Developer Mode, the experimental MCP adapter and the local agent experiment;
+- Developer Mode, RateCue Remote's helper in the menu, the experimental MCP adapter and the local agent experiment;
 - building, signing, testing and packaging.
 
 ## Troubleshooting
@@ -223,7 +223,7 @@ Use **Advanced Diagnostics → Copy Diagnostics** for a status summary designed 
 
 - [Installing RateCue](INSTALL.md): download, first launch, permissions, updating and uninstalling.
 - [How RateCue compares](COMPARISON.md): what it does differently from LosslessSwitcher and other rate switchers, and where they are ahead.
-- [For developers and engineers](DEVELOPER-ENGINEER.md): the architecture, detection and confirmation in detail, Core Audio reads and writes, the command reference, Developer Mode and the MCP adapter.
+- [For developers and engineers](DEVELOPER-ENGINEER.md): the architecture, detection and confirmation in detail, Core Audio reads and writes, the command reference, Developer Mode, RateCue Remote's helper and the MCP adapter.
 - [How Apple Music behaves](MUSIC-BEHAVIOR.md): what RateCue has seen Music do, in one page: each behavior with its dates and counts, what was seen once or never explained, and what was never looked at.
 - [Specification](SPECIFICATION.md): observable behavior, confidence model, privacy boundaries, and release criteria.
 - [Development and test plan](PLAN.md): CLI cookbook, lab procedures, measured results, and outstanding qualification gates.

@@ -320,6 +320,9 @@ not an access control.
 | StreamWatch report | `developer report [--open]` | `ratecue_get_streamwatch_status` (whether it exists, and its age) |
 | Start, stop or restart collector/agent | `developer control` | `ratecue_streamwatch_control` (Developer Mode and control opt-in required) |
 | Choose, add, edit or remove the StreamWatch agent's model | `developer model list`, `use`, `add`, `edit`, `models`, `remove` | CLI and menu only: endpoints and API keys. Status reports where the model runs (`thisMac`, `localNetwork`, `internet`), never its host or key. |
+| RateCue Remote's helper: whether it runs, and its paired handsets | `remote status`, `remote handsets` | CLI and menu only: the names of the handsets |
+| Pair a handset, remove one | `remote pair`, `remote forget` | A person only: a paired handset controls Music, and the pairing's code is for whoever is at the Mac. |
+| Start, stop or restart RateCue Remote's helper | `remote control` | CLI and menu only |
 | Playback transport | `playback` | `ratecue_playback` (opt-in; routed through the app) |
 | First-track capture: restart, stop | `first-track-trace restart`, `stop` | `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture` (opt-in) |
 | First-track capture: export, wait | `first-track-trace export`, `capture` | CLI only: raw trace |

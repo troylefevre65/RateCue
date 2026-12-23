@@ -90,6 +90,15 @@ public enum RateCueCLI {
                                                     Point the agent at a saved model and restart it.
       developer model models <name>                List the models that endpoint offers.
       developer model remove <name>                Delete a saved model and its key.
+      remote status                                Read RateCue Remote's helper: whether it is installed and
+                                                    running, the handsets paired with it, and whether this
+                                                    RateCue can manage it.
+      remote handsets                              List the handsets paired with the helper.
+      remote pair                                  Have the helper open a pairing for one handset, print its
+                                                    link and code, and wait until a handset pairs or the
+                                                    pairing runs out. Exit code 0 means a handset paired.
+      remote forget <handset-id>                   Remove a paired handset. Its token stops working at once.
+      remote control <start|stop|restart>          Control the helper's user LaunchAgent.
       log-format                                   Read current Music format events from unified logs.
       decoder-status [--last <seconds>]            Read Music's decoder lifecycles from unified logs: what is
                                                     rendering and what is buffered or queued next.
@@ -462,6 +471,8 @@ public enum RateCueCLI {
                 var data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
                 data.append(10)
                 FileHandle.standardOutput.write(data)
+            case "remote":
+                try remoteCommand(Array(args.dropFirst()))
             case "developer":
                 let usage = "Use developer status | control <collector|agent> <start|stop|restart> | report [--open] | "
                     + "model <list|check|add|edit|use|models|remove>."
@@ -673,6 +684,99 @@ public enum RateCueCLI {
             }
             Thread.sleep(forTimeInterval: min(0.2, remaining))
         } while true
+    }
+
+    /// `remote ...`: RateCue Remote's helper, read and managed as the menu does it.
+    static func remoteCommand(_ args: [String], helper: RemoteHelper = RemoteHelper()) throws {
+        let usage = "Use remote status | handsets | pair | forget <handset-id> | control <start|stop|restart>."
+        do {
+            switch (args.first, args.count) {
+            case ("status", 1):
+                try printJSON(RemoteStatusReport(helper.snapshot()))
+            case ("handsets", 1):
+                try printJSON(try helper.handsets())
+            case ("forget", 2):
+                try helper.forget(id: args[1])
+                try printJSON(["removed": args[1]])
+            case ("control", 2):
+                guard let control = RemoteHelper.Control(rawValue: args[1]) else { throw CommandError(usage) }
+                guard helper.isInstalled else { throw RemoteHelper.notInstalled }
+                try printJSON(RemoteStatusReport(try helper.control(control)))
+            case ("pair", 1):
+                try remotePair(try helper.pairing())
+            default:
+                throw CommandError(usage)
+            }
+        } catch let error as RemoteHelper.Error {
+            throw CommandError(error.message, exitCode: 1)
+        }
+    }
+
+    /// What `remote status` and `remote control` print: how the helper stands, in the fields RateCue
+    /// read and in the words the menu has for them, and whether this RateCue can manage it.
+    struct RemoteStatusReport: Encodable {
+        let snapshot: RemoteHelper.Snapshot
+
+        init(_ snapshot: RemoteHelper.Snapshot) { self.snapshot = snapshot }
+
+        private enum Key: String, CodingKey {
+            case status, manageable, note
+        }
+
+        func encode(to encoder: Encoder) throws {
+            try snapshot.encode(to: encoder)
+            var more = encoder.container(keyedBy: Key.self)
+            try more.encode(snapshot.statusText, forKey: .status)
+            try more.encode(snapshot.manageable, forKey: .manageable)
+            try more.encodeIfPresent(snapshot.managementNote, forKey: .note)
+        }
+    }
+
+    /// What `remote pair` prints, once when the pairing opens and once when it ends.
+    private struct RemotePairingReport: Encodable {
+        var pairing: RemoteHelper.Pairing?
+        var paired: [String: String]?
+        var closed: Bool?
+    }
+
+    private static func remotePair(_ session: RemoteHelper.PairingSession) throws {
+        let done = DispatchSemaphore(value: 0)
+        let outcome = PairingOutcome()
+        session.start { event in
+            switch event {
+            case let .opened(pairing): try? printJSON(RemotePairingReport(pairing: pairing))
+            case let .paired(id, name): try? printJSON(RemotePairingReport(paired: ["id": id, "name": name]))
+            case .closed: try? printJSON(RemotePairingReport(closed: true))
+            case .failed: break
+            }
+            if event.ends {
+                outcome.set(event)
+                done.signal()
+            }
+        }
+        done.wait()
+        switch outcome.value {
+        case .paired: return
+        case let .failed(message): throw CommandError(message, exitCode: 1)
+        default: throw CommandError("The pairing closed with no handset paired.", exitCode: 1)
+        }
+    }
+
+    private final class PairingOutcome: @unchecked Sendable {
+        private let lock = NSLock()
+        private var event: RemoteHelper.PairingEvent?
+
+        var value: RemoteHelper.PairingEvent? {
+            lock.lock()
+            defer { lock.unlock() }
+            return event
+        }
+
+        func set(_ new: RemoteHelper.PairingEvent) {
+            lock.lock()
+            event = new
+            lock.unlock()
+        }
     }
 
     /// What `developer model check` prints: the endpoint in use and what a look at it found.
