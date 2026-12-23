@@ -17,6 +17,15 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
   Not seen: the row and the pairing window in the running app, and a pairing made through RateCue with a helper that answers in JSON and a handset.
 
+- **For developers: a release that Apple notarizes.** `Packaging/notarize-release.sh` builds the app signed with a Developer ID, sends it to Apple's notary service, staples Apple's ticket to the app, and writes the archive and its checksum as `Packaging/package-release.sh` does. It takes a Developer ID Application certificate with its private key in the Mac's keychain, and a `notarytool` keychain profile. Both are on one Mac and in no repository. No release has been made with it, and the downloads are not notarized yet.
+  - With a Developer ID, `Packaging/build-app.sh` asks Apple's timestamp server for a secure timestamp, which Apple requires of what it notarizes. Every other build is signed as before and needs no network.
+  - `RATECUE_SIGN_IDENTITY` takes the SHA-1 fingerprint of a certificate as well as an identity's name. The fingerprint tells apart two certificates with one name, as a renewed one and the one before it are.
+  - The script prints neither the signer's name nor the team, and writes neither to a file. Both are in the certificate, and so in every signed copy.
+
+  Checked on a Mac with no Developer ID, where the script stops at its first look into the keychain, before the build. Checked there too by seven runs with stand-ins for `security`, `codesign`, `notarytool`, `stapler` and `spctl`: accepted, refused by Apple, refused by Gatekeeper, no identity, two identities, one of two chosen with a profile that does not sign in, and a named identity that is not a Developer ID. A refusal left no archive. An ordinary build on that Mac was signed ad hoc with the hardened runtime, as before.
+
+  Not run: with a Developer ID, and against Apple's service. The words the script looks for in what `notarytool`, `codesign` and `spctl` answer were written down with no answer of theirs to look at.
+
 ## [0.9.2] - 2026-12-20
 
 ### Fixed

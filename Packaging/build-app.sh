@@ -4,6 +4,7 @@
 # Optional: RATECUE_SIGN_IDENTITY="signing identity" sh Packaging/build-app.sh
 # Build and sign dist/RateCue.app; version and build come from Packaging/Info.plist.
 # The default local identity keeps development permission grants stable across rebuilds.
+# For a release that Apple notarizes, see notarize-release.sh.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -48,7 +49,11 @@ if [ -z "${RATECUE_SIGN_IDENTITY:-}" ] && [ -n "${DAMON_SIGN_IDENTITY:-}" ]; the
     RATECUE_SIGN_IDENTITY=$DAMON_SIGN_IDENTITY
 fi
 sign_identity=${RATECUE_SIGN_IDENTITY:-RateCue Local Development}
-if security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$sign_identity\"" > /dev/null; then
+# An identity is given as codesign takes it: by its name, or by the SHA-1 fingerprint of its certificate.
+# The fingerprint tells apart two certificates with one name, as a renewed one and the one before it are.
+identity_line=$(security find-identity -v -p codesigning 2>/dev/null \
+    | grep -F -e "\"$sign_identity\"" -e ") $sign_identity \"" | head -n 1 || true)
+if [ -n "$identity_line" ]; then
     :
 elif [ -n "${RATECUE_SIGN_IDENTITY:-}" ]; then
     printf 'Missing signing identity "%s".\n' "$sign_identity" >&2
@@ -57,9 +62,16 @@ else
     printf 'Stable signing identity unavailable; falling back to ad-hoc signing. Create RateCue Local Development to preserve permissions.\n' >&2
     sign_identity=-
 fi
-codesign --force --options runtime --sign "$sign_identity" "$app/Contents/MacOS/RateCueMCP"
+# Apple notarizes only code whose signature carries a secure timestamp, which codesign gets from Apple's
+# timestamp server. It is asked for with a Developer ID alone, so that every other build is signed as
+# it was and needs no network.
+set -- --force --options runtime
+case "$identity_line" in
+    *'"Developer ID Application: '*) set -- "$@" --timestamp ;;
+esac
+codesign "$@" --sign "$sign_identity" "$app/Contents/MacOS/RateCueMCP"
 codesign --verify --strict "$app/Contents/MacOS/RateCueMCP"
-codesign --force --options runtime --entitlements Packaging/RateCue.entitlements --sign "$sign_identity" "$app"
+codesign "$@" --entitlements Packaging/RateCue.entitlements --sign "$sign_identity" "$app"
 codesign --verify --strict "$app"
 codesign --verify --strict "$app/Contents/MacOS/RateCueMCP"
 rm -rf "$final_app"
