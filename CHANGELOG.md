@@ -26,6 +26,8 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
   Not run: with a Developer ID, and against Apple's service. The words the script looks for in what `notarytool`, `codesign` and `spctl` answer were written down with no answer of theirs to look at.
 
+Seen since the release. On Dec 23, 2026, the 0.9.3 download replaced 0.9.2 on a Mac mini with macOS 27.3, and the Accessibility access was kept. The two share a signature, and Music was paused. RateCue reported the access as enabled at its first reading, with nothing given again. Music was read without a new Automation prompt, and the settings were kept. The system log was read at the time and has what it had on Dec 20: macOS answered no for the entry it made for 0.8.3, which no build since has matched, and yes for its record under `kTCCServiceAccessibilityPerTarget`. No panel read has been seen with 0.9.3. [INSTALL.md](INSTALL.md#updating) lists the updates seen on macOS 27.3, and the [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged.
+
 ## [0.9.2] - 2026-12-20
 
 ### Fixed
@@ -41,6 +43,8 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
   Checked on one change of track played twice, the second time by the listener, from 96 kHz / 24-bit to 44.1 kHz / 16-bit on a Mac mini with a Schiit Eitr 2: Music stopped 83 and 93 ms before the track's end, and the next track began from its start 1.10 and 1.06 s later with under a millisecond of the old track in between. With the stutter it had taken about 1.14 s. [The pause at the track's end](DEVELOPER-ENGINEER.md#midi-setup-switcher) has the records.
 
   Not covered: any other change of track; a change of bit depth alone; a pause that comes after the track's end, in the app itself, where the tests hold what Music answered when that was made to happen from outside RateCue; and what the DAC does.
+
+Seen since the release. On Dec 21, 2026, the 0.9.2 download replaced 0.9.1 on a Mac mini with macOS 27.3, and the Accessibility access was kept. The two share a signature, and Music was paused. RateCue reported the access as enabled at its first reading, with nothing given again. Music was read without a new Automation prompt, and the settings were kept. The system log was read at the time and gave the two answers it gave on Dec 20. This was written down on Dec 23, from what was read on Dec 21. No panel read has been seen with 0.9.2. [INSTALL.md](INSTALL.md#updating) lists the updates seen on macOS 27.3, and the [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged.
 
 ## [0.9.1] - 2026-12-20
 
