@@ -143,7 +143,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         /// For such a pause: `movedToEnd` when Music held the ending track near its end and was moved
         /// to the end, so that what was left was not played; `nextTrackStarted` when the pause was
         /// applied after the track had ended; `notMoved` when Music did not show the track held near
-        /// its end. In the last two Music was started again where it was.
+        /// its end, or when the end was not the `finish` Music gives for the track. In the last two
+        /// Music was started again where it was.
         public var pauseOutcome: String?
         /// The write itself: handed to Core Audio, and returned.
         public var writeStartedMilliseconds: Int?

@@ -441,7 +441,7 @@ or switching path.
 
 ### The parser
 
-The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 12. The stream is started with this predicate and nothing wider:
+The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 13. The stream is started with this predicate and nothing wider:
 
 ```
 process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
@@ -450,6 +450,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
     OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog"
     OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio"
     OR eventMessage CONTAINS "Creating AudioQueue with format"
+    OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime"
     OR eventMessage CONTAINS "fasb_log: ["
     OR eventMessage == "play> cmd> skipNext command"
     OR eventMessage == "play> cmd> goBack command"
@@ -466,6 +467,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
 | Skip command | The whole message `play> cmd> skipNext command`, which Music's window logs, or `play> mpc> cmd> skipNext`, which its player logs | Only its time, and which of the two records it is. It names no item and carries no track metadata. |
 | Step back command | The whole message `play> cmd> goBack command`, from the window, or `play> mpc> cmd> skipPrevious`, from the player when Music goes to the item before | Only its time and which record it is, likewise. |
 | File player report, file player pipeline and audio queue | `itemfig_ReportAudioPlaybackThroughFigLog`, `itemfig_createRenderTriplesForAudio` and `Creating AudioQueue with format` | What Music's file player says about an item it plays. See [A catalog track Music plays as a file](#a-catalog-track-music-plays-as-a-file). They are kept apart from the items of the streaming player. |
+| File player's scheduled end | `bossScheduleReachedEndCallbackForTime` | The item's tag alone, `I/XXX.NN`, and `endTime = N`, the position in the item at which the file player stops playing it. A record with `endTime = nan` is no end. See [The end of a track the file player plays](#the-end-of-a-track-the-file-player-plays). |
 
 - **The lifecycle tag** identifies one play of one queue item in this run of Music. It is not a track identifier, which is why a record has to be tied to a track by time.
 - **Bounds.** A rate outside 8,000–768,000 Hz is rejected. The lossless depths are 16, 20, 24 and 32. A report with any other depth, in practice zero, is a lossy rendition: the rate stands and the depth is unknown. A video item has no audio group, and a lossless group the parser does not recognize is unknown, not lossy.
@@ -512,6 +514,8 @@ Where RateCue reads is decided by `MusicLogAccess.source()` each time the feed s
 - A service that is not running puts **⚠ The Log Helper Is Not Running…** in the menu, a line in the session log, `logHelper` `notRunning` in `menu-status`, and ends the stretch the kept stream labels count as followed. A service that runs again, or runs as another process than before, was away in between: RateCue says so in the session log and restarts the feed, so that the feed's "live since" is the start of an unbroken stretch.
 
 `logHelper` is `running` or `notRunning` in `menu-status` and in the MCP tool `ratecue_get_format` while RateCue reads through the helper. It is absent from `menu-status`, and null in the tool, for an account that reads the system log itself. Of this, the running app has shown `running` and the service's process identifier. A stopped service has been put only to the watch in the tests, since stopping the real one takes an administrator: the menu line, the log lines and the restart of the feed have not been seen in the running app.
+
+**A helper installed by an earlier release relays that release's records.** The predicate is written into the daemon's property list when the helper is installed, and the daemon runs with it until the helper is installed again. A record the parser has learned since does not reach such an account: the scheduled end of a file player's item, which version 13 reads, is the latest. `log-helper install` installs the helper again, and so do **Remove Log Helper…** and then **Install Log Helper…** in the menu. RateCue does not compare the installed predicate with its own, so nothing says that the helper is the older one. What an older helper costs is in the section for each record. `decoder-status` shows whether this one arrives: `latestFilePlayerReport` has `scheduledEndSeconds` when it does. No helper has been installed again for this record.
 
 The names, for a script or an administrator: the property list is `/Library/LaunchDaemons/org.ratecue.logfeed.plist`, and `launchctl print system/org.ratecue.logfeed` shows the service. `RateCue log-helper script install` and `script remove` print what is run.
 
@@ -758,7 +762,7 @@ The rule is the one for disagreeing cues: **the best information is shown as an 
 - **Where it ranks.** Below everything else: a confirmed format, an unconfirmed decoder report, a panel snapshot and the model's estimate all outrank it. If Music streams a track of such a kind after all and logs a decoder report, the report is what is shown.
 - **Where it shows.** The session log has one line, `Track kind: AAC audio file; shown as lossy, an estimate from Music's description of the file`. **Copy Diagnostics** has the same as **Track kind**, and `menu-status` carries Music's own text, `AAC audio file`, as `trackKind`. `probe-format` prints the kind for any playing track.
 
-**MIDI Setup Switcher** does not act on it. It acts on a decoder report or a fresh panel reading, and such a track has neither, so the device stays at the format of the track before.
+**MIDI Setup Switcher** does not act on it. It acts on a decoder report or a fresh panel reading, and such a track has neither, so the device stays at the format of the track before. What the switcher does at the end of such a track, for the track that follows, is in [The end of a track the file player plays](#the-end-of-a-track-the-file-player-plays).
 
 **What has been checked, and what has not.** The kinds in the table were read from Music on Dec 5, 2026, and `probe-format` from this build printed `Apple Music AAC audio file` for a catalog track that was playing. The classification, the display and its rank are tested ([`TrackKindTests.swift`](Tests/RateCueTests/TrackKindTests.swift)). A matched file and an MP3 were not in the library to read.
 
@@ -787,13 +791,13 @@ The three, as Music logged them for that track, with pointers shortened:
 So such a track now reads `≈44.1 kHz / lossy`, with the certainty **Music's file player report, unverified** (`filePlayer` in `menu-status`).
 
 - **How the three are joined** (`FilePlayerTracker` in [`FilePlayerReport.swift`](Sources/RateCuePlatform/FilePlayerReport.swift)). The report names the item and the codec. The pipeline record names the same item and a pipeline. The audio queue with that pipeline's label, logged within a second of the pipeline record, gives the rate, and it is taken only if it names the codec the item reported. Music uses a label again over time: the streaming player had an `RP/NC.01` of its own hours earlier. That is why the queue has to be close to the pipeline record. With any of the three missing there is no rate, and nothing is shown.
-- **How it is tied to the track.** By time, as a decoder report is: the report lies within 3 seconds of the estimated start of the track. Once recorded as the track's it stays so through a pause, a seek and a restart. Two reports too close to tell apart that differ in format are withheld.
+- **How it is tied to the track.** By time, as a decoder report is: the report lies within 3 seconds of the estimated start of the track. Failing that, a report logged up to 15 seconds before that start is taken, because the file player reports an item ahead when it follows another of its own: see [The end of a track the file player plays](#the-end-of-a-track-the-file-player-plays). Once recorded as the track's it stays so through a pause, a seek and a restart. Two reports too close to tell apart that differ in format are withheld.
 - **What a code is taken to mean** (`AudioCodecCode`). `paac`, `qaac`, `aac`, `aach`, `aacp` and `.mp3` are lossy. `alac`, `qlac`, `lpcm` and `flac` are lossless, and the report gives no bit depth, so the depth stays `—`. Any other code shows the rate alone. Only `paac` has been seen in a file player report. `qaac` and `qlac` are the streaming player's codes, and its reports of Dec 6 bear them out: no depth for the 3 `qaac` items, 16 or 24 bits for the 75 `qlac` items. The rest are Core Audio's codes for the same codecs.
 - **When it is used.** Only when Music's scripting interface gives no rate for the track. A file with a rate is shown as before, from its rate and its kind. A qualified local file and a panel snapshot outrank it.
 - **When RateCue starts in the middle of such a track**, or the stream drops the report, the log is read once, 3 seconds into the track, for 30 seconds either side of the estimated start.
-- **Where it shows.** The session log has one line, `File player: paac at 44100 Hz; shown as lossy, an estimate from Music's file player report`. **Copy Diagnostics** has the same as **File player**, and its **Decoder evidence** line reads `None: Music plays this track with its file player, which logs no decoder report.` `menu-status` carries the code as `filePlayerCodec`, and `decoder-status` prints the most recent file player report as `latestFilePlayerReport`.
+- **Where it shows.** The session log has one line, `File player: paac at 44100 Hz; shown as lossy, an estimate from Music's file player report`. **Copy Diagnostics** has the same as **File player**, and its **Decoder evidence** line reads `None: Music plays this track with its file player, which logs no decoder report.` `menu-status` carries the code as `filePlayerCodec`, and `decoder-status` prints the most recent file player report as `latestFilePlayerReport`, with `scheduledEndSeconds` when the end scheduled for that item was read.
 
-**MIDI Setup Switcher** does not act on it. `FilePlayerTracker` is kept apart from `DecoderLifecycleTracker`, which is what the switcher reads, and that tracker sets these records aside. The device stays at the format of the track before.
+**MIDI Setup Switcher** takes no format from it. `FilePlayerTracker` is kept apart from `DecoderLifecycleTracker`, which is what the switcher reads for a format, and that tracker sets these records aside. The device stays at the format of the track before. One thing from the file player does reach the switcher: the end it scheduled for the item, which says when a write made ahead of the next track is due. That is the next section.
 
 **The automatic panel read is not sent** for such a track when its report names a lossy code (`FilePlayerCue.rulesOutLosslessPanel`, used at the top of `scheduleAutomaticPanelRead` in [`RateCueApp+MusicPanel.swift`](Sources/RateCue/RateCueApp+MusicPanel.swift)). Music shows its Lossless panel for a lossless rendition, so there is none to open. The rule holds with or without the audio queue's rate, because it rests on the code alone. A read that began before the report arrived is cancelled. **Automatic depth**, under **Advanced Diagnostics** and in **Copy Diagnostics**, then reads `Not read: Music plays this track as a lossy file (paac), which has no Lossless panel.` A lossless code keeps the read, because the panel could give the bit depth the report lacks, and so does a code RateCue does not know. A panel snapshot already held for the track is left as it is.
 
@@ -805,9 +809,50 @@ The rule is tested ([`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlaye
 
 **Seen in the app on Dec 6, 2026**, with this change built on `286199e`. RateCue was started at 6:25:35 PM with the same track playing again, 358 seconds in. It read `— / —` for five seconds. At 6:25:40, after its one read of the log, it logged `File player: paac at 44100 Hz; shown as lossy, an estimate from Music's file player report` and showed `≈44.1 kHz / lossy`, `filePlayer` in `menu-status`. The next track, a catalog stream, was confirmed at `44.1 kHz / 16-bit` at 6:25:48. The listener then stepped back to the track. It read `≈44.1 kHz / lossy` from 6:27:35, the moment it became current: RateCue still held the report recorded for the track on the play before, and Music's report for the new play was logged at 6:27:37. A seek at 6:32:09 left the display as it was. Music made a new pipeline and a new queue for each of the three plays that day, `RP/NC.01`, `RP/NC.02` and `RP/NC.03`.
 
-Not yet seen: such a track played for the first time while RateCue is running, when only the stream delivers the report; a second such track straight after the first; a file that has a rate, such as an uploaded or bought one, in the file player's report; and any code but `paac`.
+Not yet seen: such a track played for the first time while RateCue is running, when only the stream delivers the report; a second such track straight after the first; and any code but `paac`. A file that has a rate, an uploaded one and bought ones, was seen in the file player's report on Dec 24, 2026, and so were two such files one after the other: the next section has them. What RateCue showed for those tracks was not recorded.
 
 **Also in Music's log, and not used.** Music builds an audio queue for every item of its streaming player as well, and Core Audio's Apple Lossless decoder logs a line of its own when it is made: `ACAppleLosslessDecoder.cpp:681 (0x…) Input format: 2 ch, 88200 Hz, alac (0x00000003) from 24-bit source, 4096 frames/packet`. That is a statement of the rate and the bit depth from the decoder itself, apart from the stream's label and the player's report. Neither record names an item, and the streaming player's record of the pipeline it makes for an item, `fpfs_createAudioRenderChain`, logs the pipeline's name as a private field. So these could be tied to an item by time alone. Tried on the records of Dec 6, 2026, taking the latest queue of the same player before an item's first report: the queue's rate differed from the report's for 19 of the 76 streamed items that had one. Music builds a queue well ahead of a track change, and builds one again for the ending item when Music is paused for a device switch. These records are not read for a streamed track.
+
+### The end of a track the file player plays
+
+Music plays an uploaded or a bought file with its file player too. It gives a rate for such a track, so the track is shown from its rate and its kind, and the file player's report is not what the display rests on. The report is logged all the same, and one more of that player's records says where the track ends.
+
+**Seen on Dec 24, 2026**, with 0.9.4 on a Mac mini with macOS 27.3.1, in Music's log. The file player played five items that morning. One was of kind `AAC audio file`, kept in the cloud library, and two were of kind `Purchased AAC audio file`: it reported each of those three as `paac`. With each report it logged the end it had scheduled for the item:
+
+| Record | Recognized by | What is extracted |
+| --- | --- | --- |
+| File player's scheduled end | `bossScheduleReachedEndCallbackForTime` | The item's tag alone, written `I/XXX.NN`, and `endTime = N`, a position in the item in seconds. |
+
+As Music logged it for one item, with the item's report between:
+
+```
+10:17:06.256  <<<< Boss >>>> bossScheduleReachedEndCallbackForTime: <0x7862f59000|I/DQV.01> called, endTime = nan
+10:17:06.258  <<<< FigFilePlayer >>>> itemfig_ReportAudioPlaybackThroughFigLog: [QE Critical][0x…|P/AV]: <0x7860123200|I/DQV.01>: [AudioFormat paac] [AudioChannels 2] …
+10:17:06.278  <<<< Boss >>>> bossScheduleReachedEndCallbackForRate: <0x7862f59000|I/DQV.01> endTime is duration 244.000
+10:17:06.278  <<<< Boss >>>> bossScheduleReachedEndCallbackForTime: <0x7862f59000|I/DQV.01> called, endTime = 244.000
+10:21:10.326  <<<< Boss >>>> bossScheduleReachedEndCallbackForTime: <0x7862f59000|I/DQV.01> called, endTime = nan
+```
+
+- **What is read.** The `…ForTime` record that gives a number. `endTime = nan` is no end: Music logs it before it gives the end, and when the item ends. The `…ForRate` record beside it gives the same time, and the predicate does not ask for it. An end of zero, or of more than a day, is ignored.
+- **The item is named by its tag alone.** The address in the record, `0x7862f59000`, is not the one the file player's other records give the item, `0x7860123200`. So `FilePlayerTracker` joins the end to a report by the tag, `I/DQV.01`, and by time, because Music uses a tag again: the end has to be logged no more than 3 seconds before the item's first report, and before a later item with the same tag is reported. One end is held for a tag, the latest, since the file player schedules the end again after a seek. The tracker keeps 16.
+- **The file player plays to the end it scheduled.** The five items, by Music's log:
+
+  | Item | Reported | End scheduled | The file player went on to the next item | That is |
+  | --- | --- | --- | --- | --- |
+  | `I/CLJ.01` | 9:45:54.034 AM | 228.840 s, and again at 9:46:16.085 and 9:46:16.201 after a seek to 192.00 s | 9:46:53.115 | After a seek |
+  | `I/PIJ.01` | 10:02:09.722 | 270.013 s | 10:06:39.808 | 270.086 s after the report |
+  | `I/DQV.01` | 10:17:06.258 | 244.000 s | 10:21:10.323 | 244.065 s after the report |
+  | `I/LPS.01` | 11:13:08.582 | 388.800 s | 11:19:37.458 | 388.876 s after the report |
+  | `I/EVO.01` | 11:19:27.903 | 299.493 s | 11:24:36.954 | 299.496 s after `I/LPS.01` ended |
+
+- **Music's `finish` for such a track is not always that end.** For `I/DQV.01` Music gave a duration and a `finish` of 242.200 s, 1.80 s short of it, and RateCue's session log said at the change that the track before was 2.05 s past its end. For `I/LPS.01` the session log said the track before had 3.01 s left, so `finish` lay about 3 s past the end. For two bought files earlier that morning `finish` was right to within 0.2 s.
+- **Music buffers no streamed item while its file player plays.** A streamed item followed `I/DQV.01` and `I/EVO.01`. Music chose a stream for it 0.9 s after the report of the first and 0.8 s after the second began, with the selection record it logs for any item. It built that item's audio queue 0.09 and 0.12 s after the file player had gone on, logged the start of its buffering 0.27 and 0.45 s after, and its decoder report 0.32 and 0.50 s after. So `upcoming` in `DecoderLifecycleTracker` gave such an item as `queued` for the whole of the file track, and never as `prebuffered`.
+- **One file after another is reported ahead.** `I/EVO.01` followed `I/LPS.01`. 9.58 s before the file player went on, it logged `playerfig_shouldBeginGaplessTransition: YES, because there is a next item`, and 20 ms later it reported `I/EVO.01` and scheduled its end, in the same millisecond. That item began to play 9.56 s after its report, and the records kept show no second report of it. Where a streamed item followed, the file player logged `NO, because there is no next item`, 11.90 and 10.18 s before it went on, and reported nothing ahead. The two `playerfig_shouldBeginGaplessTransition` records are not read.
+- **So a report made ahead is taken as its track's** (`reportMadeAhead` in `FilePlayerTracker`). When no unclaimed report lies within 3 seconds of a track's estimated start, the newest unclaimed one logged up to 15 seconds before that start is taken. The newest, because a report made ahead for an item Music then did not go on to is older than the report of the item it played. A report made next after the track's own is not taken: it is of the item that follows, and it would otherwise be claimed by a track that is started again in its last seconds. Before this, the second of two such tracks had no report, and so no end. For a track Music gives no rate for it had no estimate either, which is how [A catalog track Music plays as a file](#a-catalog-track-music-plays-as-a-file) is shown. That case, two such tracks in a row, has not been seen.
+
+What RateCue does with the end is under [MIDI Setup Switcher](#midi-setup-switcher), in **Switching ahead after a track the file player plays** and **Pausing Music while the device switches**.
+
+**What has been checked, and what has not.** The records of `I/DQV.01`, `I/LPS.01` and `I/EVO.01` are in the tests as Music logged them ([`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift)), and the reading, the join and the tie to a track are tested against them. All of it was read from Music's log after the fact. Not seen: the record delivered by RateCue's live stream or by the [log helper](#the-log-helper), which has to be installed again to ask for it; any of this in the running app; and a track that is paused and resumed, for which the end is the one scheduled before the pause unless Music schedules it again.
 
 ### A track Music plays as Dolby Atmos
 
@@ -1164,6 +1209,56 @@ setting at the time was not recorded. The 114 ms is taken when RateCue decides
 to write. Before the write itself the switcher reads Music and the device
 again, so the write is later still, by a time that is not recorded.
 
+**Switching ahead after a track the file player plays.** Part of the same
+option. While its file player plays, Music buffers no streamed item, so there
+is no buffered format to write at the end of such a track, and the `finish`
+Music gives for it is not always where its audio ends:
+[The end of a track the file player plays](#the-end-of-a-track-the-file-player-plays)
+has the records. On Dec 24, 2026, with 0.9.4 on the Mac mini, that left the
+device to change inside the next track twice. After one such track it went
+from 44.1 kHz / 16-bit to 192 kHz / 24-bit 0.72 s into the next track and was
+silent for 0.70 s, and the listener heard it. After another it went from
+16-bit to 24-bit at 44.1 kHz 0.84 s into the next track, and was stopped for
+0.21 s.
+
+So at the end of a track for which the file player's report is recorded as
+the track's and carries a scheduled end, two things are different. The rule
+is `PredictedTrackEnd` in
+[`MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift).
+
+- The predicted boundary is taken from the end the file player scheduled, in
+  place of `finish`. For the first track above Music gave 242.200 s and the
+  file player 244.000 s, so by `finish` the boundary fell 1.8 s before the
+  file ended.
+- The format written is that of the item Music has queued, when Music queued
+  it after the file player reported the track. Music chose a stream for the
+  next item 0.9 s and 0.8 s into the two tracks. An item queued before the
+  report was queued behind some earlier track, and is not taken.
+
+The file player's end is used only while Music's streaming player has
+reported no item since the file player's report: an older report is of an
+earlier play of the track. Without a scheduled end nothing is different. The
+boundary is by `finish`, and only an item Music is buffering is written
+ahead. That is where an account stands whose [log helper](#the-log-helper)
+was installed before version 13 of the parser, until the helper is installed
+again. The write is confirmed or corrected by the next item's decoder report,
+as any write made ahead is. The session log's line about how far the track
+before stood from its end when the next one showed, from `TrackChangeTiming`,
+still goes by `finish`.
+
+None of this has been tried on a device. The rule is tested against the
+records of both tracks as Music logged them
+([`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift)).
+The part in the app, which hands the end to the timing and to the pause, has
+no test. Not seen: a write made by this rule; the record delivered by the
+live stream, since it was read from the log afterwards; an item Music queued
+in one stream and then started in another, which its decoder report would
+correct inside the track; a queue changed during such a track, so that the
+item queued is no longer what follows; and a file track followed by another
+file track with this rule in place. In the records kept of Dec 24 the
+streaming player queued the item that followed such a pair 0.8 s after the
+second file began.
+
 **Switching on a skip.** Part of the same option. A skip cannot be predicted
 from the track's position, and the buffering record of the track skipped to
 arrives with its decoder report, 32 to 43 ms before it over 16 skips. A
@@ -1504,6 +1599,22 @@ a time, and a question that waits its turn would move the pause. The rules
 are in [`TrackEndHold.swift`](Sources/RateCuePlatform/TrackEndHold.swift),
 and **The pause at the track's end**, below, has what they rest on.
 
+Nor is Music moved to an end that is not its own `finish`. After a track the
+file player plays, the pause is aimed at the end that player scheduled. On
+Dec 24, 2026 Music's `finish` lay 1.80 s short of that end for one track and
+about 3 s past it for another. What Music does with a player position past
+its own `finish`, or with one at an end well short of it, is not known. So
+where the two lie more than 50 ms apart, to either side, Music is asked the
+same questions and then started where it stands: it plays the tenth of a
+second that is left and goes on to the next track by itself. The session
+log's line for the write then reads `(by the end Music's file player
+scheduled, 1.80 s after Music's finish), pausing Music at the track's end and
+starting it where it stops…`, with `before` where the end lies short of
+`finish`. The timing line has `and not moved to the end`, which is `notMoved`
+in `menu-status`. Within 50 ms the two are taken for one end, the earlier of
+them, and Music is moved to it as for any other track, so it is never given a
+position past its own `finish`. Not tried on a device.
+
 Before pausing, the switcher confirms that Music is
 the only process playing to the device. A paused Music may stop its own
 output, so the write that follows requires only that Music plays nowhere else
@@ -1667,7 +1778,9 @@ between two 44.1 kHz / 16-bit tracks, so that the device did not change:
   next track, paused, 70 ms after that. A read of `player position` took
   about 4 ms, and up to 20 ms in a track's last seconds.
 - `finish` was the end of the track's audio, cut to the millisecond, for both
-  tracks looked at.
+  tracks looked at. Both were streamed. For a track Music's file player plays
+  it is not always:
+  [The end of a track the file player plays](#the-end-of-a-track-the-file-player-plays).
 
 The same change of track was then played on a build of the source of 0.9.2,
 which has the pause at the track's end:
@@ -1711,7 +1824,11 @@ millisecond of this track.
 Not seen with the pause at the track's end: a change of bit depth alone; a
 pause that came after the track's end, which the tests hold from the
 harness's records; any change of track but this one, played twice; and a
-track whose `finish` is not where its audio ends.
+track whose `finish` is not where its audio ends. Two such tracks were found
+in the records of Dec 24, 2026, both played by Music's file player. No write
+was made ahead of either, so Music was not paused. For such a track the pause
+now goes by the file player's end and does not move Music to it, as above,
+and that has not been tried.
 
 Two limits remain. The record ends at the readback, which is Core Audio
 reporting the new format; when the DAC behind the interface plays again is
@@ -1929,8 +2046,9 @@ In code ([`MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.s
 | Latest variant selection taken as the result of a step back, after the command | 1 s |
 | Expected start of the track gone back to, after its variant selection | 0.3 s |
 | How long nothing must have been queued since the current item began before an item queued earlier is taken as next | 2 s |
+| Furthest apart the end Music's file player scheduled and Music's `finish` may lie and be taken for one end | 50 ms; no measurement gives it |
 
-The predicted boundary is the time of the playback sample plus what remains of the track, which is its finish position minus its player position.
+The predicted boundary is the time of the playback sample plus what remains of the track, which is its finish position minus its player position. For a track Music's file player plays, the finish position is the end that player scheduled, when RateCue has read it.
 
 ### The qualified Auto Switch path
 
@@ -2005,7 +2123,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `log-helper [status\|install\|remove]` | The [log helper](#the-log-helper), for an account that is not an administrator. `status` returns JSON: `installed`, `feedTrusted`, `daemon`, `accountIsAdministrator`, `source` (`systemLog` or `helper`), `lastWriteAt` and `feedPath`. `install` and `remove` ask macOS for an administrator's name and password, or run as they are when the command is run as root. |
 | `log-helper script <install\|remove>` | Print exactly what `install` or `remove` runs as root. |
 | `log-format` | Read the current Music format events from the unified log, as JSON. |
-| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log, for the last 900 seconds unless `--last` gives another number, 3600 at most: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported. The report and the next format each carry `setAside` when Music set a better stream aside for the item: its rate and depth, and those of the stream chosen. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
+| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log, for the last 900 seconds unless `--last` gives another number, 3600 at most: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported, with `scheduledEndSeconds` when the end that player scheduled for it was read. The report and the next format each carry `setAside` when Music set a better stream aside for the item: its rate and depth, and those of the stream chosen. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
 | `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device: the track's rate and kind as Music gives them, with `kindSaysLossy` when the kind names a codec. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
@@ -2954,7 +3072,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`RateCueTests.swift`](Tests/RateCueTests/RateCueTests.swift) | The broad suite: evidence ranking, the bit-depth model, alignment, the display, Apple Event construction, transport, fixtures, the switcher, the `check` command and switch trials. |
 | [`DecoderLifecycleTests.swift`](Tests/RateCueTests/DecoderLifecycleTests.swift) | The parser and the lifecycle tracker. |
 | [`StreamStepUpTests.swift`](Tests/RateCueTests/StreamStepUpTests.swift) | Switch for the Stream Music Steps Up To: the record Music logs when it chooses a stream, what the tracker keeps of it, and the wait for Music to take up the stream it set aside. [`StreamChoiceFixtures.swift`](Tests/RateCueTests/StreamChoiceFixtures.swift) has the records Music logged for one item, with no track metadata. |
-| [`TrackEndHoldTests.swift`](Tests/RateCueTests/TrackEndHoldTests.swift) | Pause Music While the Device Switches, at a track's end: when the pause goes out, and when Music is moved to the end of the track it holds. |
+| [`TrackEndHoldTests.swift`](Tests/RateCueTests/TrackEndHoldTests.swift) | Pause Music While the Device Switches, at a track's end: when the pause goes out, when Music is moved to the end of the track it holds, and that it is not moved to an end that is not its own `finish`. |
 | [`MusicLogHelperTests.swift`](Tests/RateCueTests/MusicLogHelperTests.swift) | The log helper: what is installed as root, what the daemon does, and how RateCue reads its file, with stand-ins for `log`, `chown` and `launchctl`. Nothing in it runs as root. |
 | [`KeptLabelsTests.swift`](Tests/RateCueTests/KeptLabelsTests.swift) | The stream labels kept between runs: what is kept, what a label read back may do, the file, and the values `menu-status` and the MCP tool `ratecue_get_format` give for them. |
 | [`TrackTransitionRegressionTests.swift`](Tests/RateCueTests/TrackTransitionRegressionTests.swift) | Track transitions (skips, steps back, replays, early buffering, a track that changes format after a cold start), replayed from log lines shaped like Music's. The sequences recorded on Dec 4, 2026 are under "Captured 2026-12-04". |
@@ -2969,7 +3087,7 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | [`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift) | Music's digital volume: which replies count as a reading, when the warning shows and what it says, the text for the pointer, the session log lines, when Music is asked, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`ResourceUseTests.swift`](Tests/RateCueTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/RateCueTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
-| [`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift) | A track Music gives no rate for: the file player's three records as Music logged them, the join that gives the rate, the tie to a track, what each codec code is taken to mean, the estimate and its rank below all other evidence, the rule that a lossy file leaves no Lossless panel to read, and the fields in `menu-status` and `ratecue_get_format`. |
+| [`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift) | A track Music gives no rate for: the file player's three records as Music logged them, the join that gives the rate, the tie to a track, what each codec code is taken to mean, the estimate and its rank below all other evidence, the rule that a lossy file leaves no Lossless panel to read, and the fields in `menu-status` and `ratecue_get_format`. The end of a track the file player plays: the record of the end it scheduled, as Music logged it on Dec 24, 2026, the item it belongs to, the report made ahead for the second of two such tracks, which end a write made ahead goes by and which queued item it takes, and where the boundary then falls. |
 | [`DolbyAtmosTests.swift`](Tests/RateCueTests/DolbyAtmosTests.swift) | A track Music plays as its Dolby Atmos mix: the item's three records as Music logged them, what leaves a stream `lossy` with no name, the name given by label and report together and by the report alone, the display with no bit depth, **Up Next**, the mark in the kept labels, and the fields in `menu-status` and in `ratecue_get_format`. |
 | [`TwoPlayerTests.swift`](Tests/RateCueTests/TwoPlayerTests.swift) | Music running two players: the player read from a report, a track that plays on given the item prepared for it, from the records as Music logged them, every case in which a prepared item is not taken, the first of two items that report together, a track started over, a run of skips and steps back, the track playing at launch, **Up Next** from a prepared item, the start of the track before, which record of a start calls for a new look at Music, and the timing of a change of track. |
 | [`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, the warning mark to the left of RateCue's mark and in the bar's text color, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |

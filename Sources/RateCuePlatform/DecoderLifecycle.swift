@@ -33,6 +33,11 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// Music built the audio queue behind a render pipeline, for either player: `pipeline`, `codec`
         /// and `rate`. It names no item: `lifecycle` is empty.
         case audioQueueBuilt
+        /// Music's file player scheduled the end of the item: `mediaEnd` is the position at which it
+        /// stops playing it. Logged when it reports the item, and again after a seek. `lifecycle` is the
+        /// item's tag alone, such as `I/DQV.01`: the address in the record is not the one the file
+        /// player's other records give for the item.
+        case fileEndScheduled
         /// Music's record of how it chose a stream for an item, put together by
         /// `StreamChoiceAssembler`: `rate` and `depth` are the stream chosen, when that is lossless,
         /// and `setAsideRate` and `setAsideDepth` the better lossless stream Music set aside to start
@@ -44,6 +49,7 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// True for the records `FilePlayerTracker` follows. The lifecycle tracker sets them aside.
         public var isFilePlayerRecord: Bool {
             self == .fileReported || self == .filePipelineCreated || self == .audioQueueBuilt
+                || self == .fileEndScheduled
         }
     }
 
@@ -79,11 +85,14 @@ public struct MusicDecoderEvent: Equatable, Sendable {
     /// the item sooner. Nil when it set none aside, and for every other record.
     public let setAsideRate: Int?
     public let setAsideDepth: Int?
+    /// For `fileEndScheduled`, where the file player stops playing the item: a position in the item,
+    /// in seconds. Nil for every other record.
+    public let mediaEnd: Double?
 
     public init(
         kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil, fromPlayer: Bool = false,
         codec: String? = nil, pipeline: String? = nil, atmos: Bool = false, player: String? = nil,
-        plays: Bool? = nil, setAsideRate: Int? = nil, setAsideDepth: Int? = nil
+        plays: Bool? = nil, setAsideRate: Int? = nil, setAsideDepth: Int? = nil, mediaEnd: Double? = nil
     ) {
         self.kind = kind
         self.lifecycle = lifecycle
@@ -98,12 +107,13 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         self.plays = plays
         self.setAsideRate = setAsideRate
         self.setAsideDepth = setAsideDepth
+        self.mediaEnd = mediaEnd
     }
 }
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 12
+    public static let version = 13
     /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
     /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
@@ -117,9 +127,11 @@ public enum MusicDecoderEventParser {
     /// restarts the item playing is logged as `play> mpc> cmd> setPosition`, which is not read.
     public static let playerBackCommand = "play> mpc> cmd> skipPrevious"
     /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
+    /// The latest end of an item that is read, in seconds: a day.
+    static let maximumMediaEnd: Double = 86_400
     /// The codec Music's streaming player reports for a Dolby Atmos stream, in the report's
     /// `[AudioFormat qc+3 is  decodable]`. It was logged with `[AudioChannels 16]`, `[Rendition
     /// Multichannel]` and a zero bit depth for every item whose label read `AudioGroup audio-atmos-2768]
@@ -148,6 +160,7 @@ public enum MusicDecoderEventParser {
         if message.contains("itemfig_ReportAudioPlaybackThroughFigLog") { return fileReport(message: message, at: at) }
         if message.contains("itemfig_createRenderTriplesForAudio") { return filePipeline(message: message, at: at) }
         if message.contains("Creating AudioQueue with format") { return audioQueue(message: message, at: at) }
+        if message.contains("bossScheduleReachedEndCallbackForTime") { return fileEnd(message: message, at: at) }
         let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
         let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
         let isOrdering = !isStart && message.contains("fpfs_StartTrackPlaying")
@@ -261,6 +274,18 @@ public enum MusicDecoderEventParser {
         return MusicDecoderEvent(
             kind: .audioQueueBuilt, lifecycle: "", at: at, rate: rate, codec: codec, pipeline: String(match.1)
         )
+    }
+
+    /// The file player's record of the end it scheduled for an item: the item and `endTime = 244.000`,
+    /// a position in the item in seconds. Music logs `endTime = nan` when it has no end to schedule,
+    /// before it gives the end and when the item ends: that is no record of an end.
+    /// The neighbouring `bossScheduleReachedEndCallbackForRate` record gives the same time, and the
+    /// predicate does not ask for it.
+    private static func fileEnd(message: String, at: Date) -> MusicDecoderEvent? {
+        guard let match = message.firstMatch(
+            of: #/bossScheduleReachedEndCallbackForTime: <0x[0-9A-Fa-f]+\|(I\/[A-Z0-9.]{1,12})> called, endTime = ([0-9]{1,6}(?:\.[0-9]{1,6})?)$/#
+        ), let end = Double(match.2), end > 0, end <= maximumMediaEnd else { return nil }
+        return MusicDecoderEvent(kind: .fileEndScheduled, lifecycle: String(match.1), at: at, mediaEnd: end)
     }
 
     /// A four-character code with its padding removed: `aac ` is `aac`.
@@ -879,7 +904,7 @@ public struct DecoderLifecycleTracker: Sendable {
             }
             insert(buffering, at: index)
         case .orderedRendering, .skipRequested, .backRequested, .fileReported, .filePipelineCreated,
-             .audioQueueBuilt, .streamChosen:
+             .audioQueueBuilt, .fileEndScheduled, .streamChosen:
             break
         case .reported:
             guard let rate = event.rate else { break }
@@ -1365,6 +1390,11 @@ public struct DecoderLifecycleTracker: Sendable {
     /// The first report of a lifecycle, for confirming a prediction once its item starts.
     public func firstReport(of lifecycle: String) -> Stamp? {
         lifecycles.first { $0.tag == lifecycle }?.firstReport
+    }
+
+    /// When Music's streaming player last reported an item rendering. Nil when it has reported none.
+    public var latestReportAt: Date? {
+        lifecycles.compactMap { $0.lastReport?.at }.max()
     }
 
     /// What Music is expected to render next, when that is a lossless variant.

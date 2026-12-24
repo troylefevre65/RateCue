@@ -193,27 +193,35 @@ extension RateCueApp {
     }
 
     /// Writes the format Music has buffered for the next track shortly before the dead-reckoned boundary,
-    /// so the device is already reconfigured when that track begins.
+    /// so the device is already reconfigured when that track begins. After a track Music plays with
+    /// its file player, the format is the one Music queued for the next track, and the boundary is
+    /// the end that player scheduled.
     func considerPredictiveSwitch() {
         predictiveWakeAt = nil
         guard settings.midiSetupSwitcher, let leadMilliseconds = settings.midiSetupPredictiveLeadMilliseconds,
               automation, decoderFeedState.isRunning, midiSetupSwitchTask == nil, predictiveSwitch == nil,
               let sample = previous, sample.format == nil,
               let playback = sample.playback, playback.state == .playing,
-              let trackID = playback.trackID, let position = playback.position, let finish = playback.finish,
+              let trackID = playback.trackID, let position = playback.position, let musicFinish = playback.finish,
               let pid = previousMusicPID, let preferred = sample.preferredOutput(uid: preferredUID),
               let upcoming = decoderTracker.upcoming(now: Date()),
               // An item Music has already reported on its other player is not switched ahead for: the
               // write is settled by the item's first report, and that one came long before.
-              upcoming.stage == .prebuffered, !upcoming.changesCurrentItem, !upcoming.reported,
+              !upcoming.changesCurrentItem, !upcoming.reported,
               predictiveAttemptLifecycle != upcoming.lifecycle else { return }
+        // While its file player plays, Music only queues the item that follows, and the file does not
+        // always end at the `finish` Music gives. An item that is only queued is taken after such a
+        // track alone, when Music queued it during that track, and the end is then the one the file
+        // player scheduled.
+        let end = predictedTrackEnd(musicFinish: musicFinish)
+        guard end.accepts(upcoming.stage, since: upcoming.since) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         // A write that pauses Music is decided early enough to time the pause to the track's end. The
         // Switch Ahead setting does not place it.
         let lead = settings.midiSetupPauseDuringSwitch
             ? TrackEndHold.decisionLead : Double(leadMilliseconds) / 1_000
         let timing = PredictiveSwitchTiming.evaluate(
-            sampleAt: sample.at, position: position, finish: finish,
+            sampleAt: sample.at, position: position, finish: end.finish,
             prebufferAge: Date().timeIntervalSince(upcoming.since),
             lead: lead, now: now
         )
@@ -229,7 +237,7 @@ extension RateCueApp {
         case let .fire(boundary):
             startPredictedWrite(
                 of: upcoming, endingTrackID: trackID, sample: sample, preferred: preferred, pid: pid,
-                leadMilliseconds: leadMilliseconds, boundary: boundary, now: now, finish: finish
+                leadMilliseconds: leadMilliseconds, boundary: boundary, now: now, trackEnd: end
             )
         }
     }
@@ -292,14 +300,14 @@ extension RateCueApp {
 
     /// Starts a write of the format expected for the next item, before that item plays: at the predicted
     /// end of the current track, or, with `command`, when Music was told to skip or to go back. Returns
-    /// whether a write was started; none is needed when the device already has the format. `finish` is
+    /// whether a write was started; none is needed when the device already has the format. `trackEnd` is
     /// where Music stops playing the ending track: with Pause Music While the Device Switches, Music is
     /// paused there.
     @discardableResult
     private func startPredictedWrite(
         of upcoming: DecoderLifecycleTracker.Upcoming, endingTrackID trackID: String, sample: PlaybackSample,
         preferred: OutputDevice, pid: pid_t, leadMilliseconds: Int, boundary: TimeInterval, now: TimeInterval,
-        finish: Double? = nil,
+        trackEnd end: PredictedTrackEnd? = nil,
         command: (kind: TransportCommand, at: TimeInterval, origin: TransportCommandWatch.Origin)? = nil
     ) -> Bool {
         // The mark keeps the loop from trying a predicted boundary again on every pass. A command is a new
@@ -321,11 +329,13 @@ extension RateCueApp {
         // item starts meanwhile, which the write asks from its own thread.
         var trackEnd: TrackEndHold.Target?
         var itemStarted: OSAllocatedUnfairLock<Bool>?
-        if holdPlayback, let finish {
+        if holdPlayback, let end {
             let started = OSAllocatedUnfairLock(initialState: false)
             itemStarted = started
+            // Music is not moved to an end that is not the `finish` it gives.
             trackEnd = TrackEndHold.Target(
-                trackID: trackID, finish: finish, nextItemStarted: { started.withLock { $0 } }
+                trackID: trackID, finish: end.finish, movesToEnd: end.movesToEnd,
+                nextItemStarted: { started.withLock { $0 } }
             )
         }
         let candidate = MIDISetupSwitchCandidate(
@@ -375,8 +385,14 @@ extension RateCueApp {
             status = "Preparing \(request.summary)\(setAside) for the track gone back to, "
                 + "\(MenuDiagnosticsSnapshot.PredictedSwitch.milliseconds(from: at, to: now)) ms after Music logged the step back\(from)…"
         case nil:
+            // The log says when the end is the file player's, and when Music will not be moved to it.
+            let pausing = switch trackEnd?.movesToEnd {
+            case nil: "…"
+            case true?: ", pausing Music at the track's end…"
+            case false?: ", pausing Music at the track's end and starting it where it stops…"
+            }
             status = "Preparing \(request.summary)\(setAside) for the next track, \(early) ms before its predicted start"
-                + (trackEnd == nil ? "…" : ", pausing Music at the track's end…")
+                + (end?.logNote ?? "") + pausing
         }
         predictedSwitchRecord = PredictedSwitchRecord(timing: timing, lifecycle: lifecycle, decidedUptime: now)
         startMIDISetupSwitch(
@@ -394,7 +410,7 @@ extension RateCueApp {
                 self.predictiveSwitch = PredictiveSwitch(
                     lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
                     previousRate: previousRate, previousDepth: preferred.physicalFormat?.bitDepth,
-                    summary: request.summary
+                    summary: request.summary, filePlayerEnd: end.flatMap { $0.fromFilePlayer ? $0.finish : nil }
                 )
                 if let wait, self.stepUpSettled != wait.lifecycle { self.stepUpWait = wait }
                 self.midiSetupStatus = "Prepared \(request.summary) ahead of the next track; awaiting its decoder report."
@@ -440,8 +456,11 @@ extension RateCueApp {
             settlePredictedSwitch("superseded")
             return
         }
+        // The end the write was made by: the file player's, when that is not Music's own.
         let farFromEnd = now > pending.firedAt + 1
-            && (playback.finish.flatMap { finish in playback.position.map { finish - $0 > 1.5 } } ?? false)
+            && ((pending.filePlayerEnd ?? playback.finish).flatMap { finish in
+                playback.position.map { finish - $0 > 1.5 }
+            } ?? false)
         guard farFromEnd || now > pending.boundary + 4 else { return }
         predictiveSwitch = nil
         settlePredictedSwitch("trackChangeDidNotHappen")
