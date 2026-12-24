@@ -2,7 +2,9 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.9.5] - 2026-12-24
+
+One fix, for a fault heard that day. **Nothing of it had been tried on a device when this was released:** the tests use the records Music logged for the fault, and the entry below says what is still to be heard. The update from 0.9.4 keeps the signature. An account that uses the log helper runs `RateCue log-helper install` once more after it, as the entry says. The build number goes from 31 to 33: build 32 was a trial build of the same source.
 
 ### Fixed
 
@@ -447,6 +449,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.9.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.5
 [0.9.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.4
 [0.9.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.3
 [0.9.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.2

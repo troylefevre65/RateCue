@@ -10,7 +10,7 @@
   <a href="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml"><img src="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml/badge.svg" alt="macOS checks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue.svg" alt="License: GPL-3.0-only"></a>
   <img src="https://img.shields.io/badge/macOS-15%2B-lightgrey.svg" alt="macOS 15 or later">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9.4-informational.svg" alt="Version 0.9.4"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9.5-informational.svg" alt="Version 0.9.5"></a>
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@ RateCue is a macOS menu bar app and command-line toolkit for Apple Music listene
 
 ### Get the preview
 
-1. Download `RateCue-0.9.4.zip` from the [0.9.4 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.9.4) and unzip it. It runs on Apple silicon and Intel Macs.
+1. Download `RateCue-0.9.5.zip` from the [0.9.5 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.9.5) and unzip it. It runs on Apple silicon and Intel Macs.
 2. Move **RateCue** to your Applications folder and open it.
 3. macOS asks once whether to open RateCue, because it was downloaded. Confirm. From 0.9.4 the download is signed with a Developer ID and notarized by Apple. A download before 0.9.4 is not, and macOS refuses its first launch: see [If something goes wrong](INSTALL.md#if-something-goes-wrong).
 4. Start Music, click RateCue in the menu bar, and turn on **Monitor Apple Music**. Allow the Automation prompt.
@@ -44,7 +44,7 @@ The [installation guide](INSTALL.md) covers the permissions macOS asks for, upda
 
 RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch. [How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher and nine other projects.
 
-**Status: development preview (0.9.4).** RateCue has been exercised on one Mac with one DAC, and on a MacBook Air playing through its own speakers, from a standard account, on macOS 27.2 to 27.3.1. The log helper, Dolby Atmos and Music's two players were worked out on the second, where no device has been switched. Switching for streamed tracks is in beta and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The app is not sandboxed. From 0.9.4 the download is signed with a Developer ID and notarized by Apple. See the [changelog](CHANGELOG.md) for what each version adds.
+**Status: development preview (0.9.5).** RateCue has been exercised on one Mac with one DAC, and on a MacBook Air playing through its own speakers, from a standard account, on macOS 27.2 to 27.3.1. The log helper, Dolby Atmos and Music's two players were worked out on the second, where no device has been switched. Switching for streamed tracks is in beta and off by default. No output configuration is qualified for the separate Auto Switch path, and no sensor profile is calibrated. Nothing here establishes bit-perfect playback. The app is not sandboxed. From 0.9.4 the download is signed with a Developer ID and notarized by Apple. See the [changelog](CHANGELOG.md) for what each version adds.
 
 ## What the display means
 
