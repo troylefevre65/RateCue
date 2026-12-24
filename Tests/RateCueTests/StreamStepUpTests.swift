@@ -137,6 +137,34 @@ struct StreamStepUpTests {
         }).last ?? nil)
         #expect(atmos.rate == nil)
         #expect(atmos.setAsideRate == nil)
+
+        // Nor are the streams made from the Atmos mix, which carry a name after the bit rate.
+        for label in [
+            "audio-stereo-256-binaural", "audio-stereo-256-downmix", "audio-stereo-128-binaural",
+            "audio-stereo-128-downmix", "audio-HE-stereo-64-binaural", "audio-HE-stereo-64-downmix",
+        ] {
+            let made = try #require(Self.assemble(StreamChoiceFixtures.chosenAtALossyStart.map {
+                $0.replacingOccurrences(
+                    of: "[AudioGroup audio-stereo-256] [mp4a.40.2] [StableID 2ro0xkgyy]",
+                    with: "[AudioGroup \(label)] [mp4a.40.2] [StableID 2ro0xkgyy]"
+                )
+            }).last ?? nil)
+            #expect(made.rate == nil, "\(label)")
+            #expect(made.setAsideRate == nil, "\(label)")
+            #expect(made.setAsideDepth == nil, "\(label)")
+        }
+
+        // The other plain stereo streams are ones Music steps up from, as the 256 kbit/s one is.
+        for label in ["audio-stereo-128", "audio-HE-stereo-64"] {
+            let plain = try #require(Self.assemble(StreamChoiceFixtures.chosenAtALossyStart.map {
+                $0.replacingOccurrences(
+                    of: "[AudioGroup audio-stereo-256] [mp4a.40.2] [StableID 2ro0xkgyy]",
+                    with: "[AudioGroup \(label)] [mp4a.40.2] [StableID 2ro0xkgyy]"
+                )
+            }).last ?? nil)
+            #expect(plain.setAsideRate == 192_000, "\(label)")
+            #expect(plain.setAsideDepth == 24, "\(label)")
+        }
     }
 
     @Test func theStreamSetAsideStandsWhileMusicTakesTheItemUpToIt() throws {

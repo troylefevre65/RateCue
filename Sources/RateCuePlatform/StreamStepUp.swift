@@ -87,8 +87,10 @@ public struct StreamChoiceAssembler: Sendable {
         let audioOnly: Bool
         /// The rate and depth its label gives, for a lossless stereo stream.
         let lossless: (rate: Int, depth: Int)?
-        /// True for a stereo stream that is not lossless, such as `audio-stereo-256`. Its label gives
-        /// no rate. Not a Dolby Atmos stream: Music does not start one to step up from it.
+        /// True for a plain stereo stream that is not lossless: `audio-stereo-256`, `audio-stereo-128`
+        /// or `audio-HE-stereo-64`. Its label gives no rate. Not a Dolby Atmos stream, and not the
+        /// `-binaural` and `-downmix` streams that are made from the Atmos mix: Music does not start
+        /// one of those to step up from it.
         let lossyStereo: Bool
     }
 
@@ -173,9 +175,9 @@ public struct StreamChoiceAssembler: Sendable {
                 }
                 return (rate, depth)
             }
-        let group = match.3.contains("[AudioGroup audio-")
-        let lossyStereo = group && !match.3.contains("[AudioGroup audio-alac-")
-            && !match.3.contains("[AudioGroup audio-atmos-")
+        // The label ends at the bit rate. A name after it, as in `audio-stereo-256-binaural`, is
+        // another stream.
+        let lossyStereo = match.3.contains(#/\[AudioGroup audio-(?:HE-)?stereo-[0-9]{1,4}\]/#)
         return Alternate(
             index: index, peak: peak, audioOnly: match.3.contains("[AudioOnly]"), lossless: lossless,
             lossyStereo: lossyStereo
