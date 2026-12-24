@@ -47,6 +47,12 @@ extension RateCueApp {
         if logAccessRefused {
             append(MusicLogAccess.menuTitle, action: #selector(showLogAccessOptions))
         }
+        // The panel reader is on and macOS does not let RateCue reach Music's interface. After an
+        // update whose signature is new this is so until the access is given again, and without
+        // the line nothing says it but a reader that reads nothing.
+        if settings.autoReadMusicPanel, !MusicFormatPanel.hasAccessibilityAccess {
+            append(MusicFormatPanel.accessMissingMenuTitle, action: #selector(showAccessibilityAccess))
+        }
         append(
             "Preferred Device: " + (preferred?.name ?? (preferredUID == nil ? "Not selected" : "Unavailable")),
             line: .preferredDevice

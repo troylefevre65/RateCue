@@ -47,15 +47,17 @@ macOS 27.3 moved this permission and gives it one app at a time. This is what wa
 
 - **System Settings → Privacy & Security → Accessibility** no longer lists RateCue. It holds only apps with an Accessibility designation, such as screen readers, and on that Mac it was empty.
 - RateCue is given access under **Privacy & Security → System & App Protection Override**. There you choose which apps RateCue may control. It needs Music and nothing else.
-- **Request Access** in the RateCue menu showed nothing. macOS did not show its prompt, and RateCue does not open System Settings itself.
+- **Request Access** in the RateCue menu showed nothing. macOS did not show its prompt, and RateCue 0.8.3 did not open System Settings itself. A RateCue later than 0.9.3 opens it: see step 1.
 
 To give RateCue access, when **Music Evidence → Accessibility Access…** says that it is not enabled:
 
-1. Open **System Settings → Privacy & Security → System & App Protection Override**.
+1. Open **System Settings → Privacy & Security → System & App Protection Override**. In a RateCue later than 0.9.3, **Music Evidence → Accessibility Access…** has **Open System Settings**, which opens that pane and lists these steps.
 2. If RateCue is already in the list, remove it. macOS is not taking that entry for the version you are running.
-3. Add RateCue. macOS shows **Choose Apps for “RateCue.app” to Control**. Click **Choose Apps**. **Override System Protections** would let RateCue control the whole Mac, which it does not need.
+3. Add RateCue. macOS may offer it in the add menu under **Recently Requested**. If it does not, choose it from the Applications folder. macOS shows **Choose Apps for “RateCue.app” to Control**. Click **Choose Apps**. **Override System Protections** would let RateCue control the whole Mac, which it does not need.
 4. Add **Music** to the apps RateCue may control, and click **Done**. Music is added at **Ask First**. That is enough for step 5, and macOS then asks once more at the first panel read: see below.
-5. In the RateCue menu choose **Music Evidence → Accessibility Access…**. It says that access is enabled.
+5. In the RateCue menu choose **Music Evidence → Accessibility Access…**. It says that access is enabled. A RateCue later than 0.9.3 that opened System Settings for you says so itself, with **RateCue has access to Music's interface**, when the access comes within ten minutes.
+
+macOS may ask for an administrator's name and password in steps 2 to 4. RateCue cannot do those steps for you, and macOS 27.3 has no question that RateCue could bring up in their place: this access is given in System Settings only. While **Automatically Read Music Panel** is on and RateCue is without the access, a RateCue later than 0.9.3 says so in its menu, with the line `⚠ Panel Reader Has No Access to Music: Give Access…`. That line opens the same alert.
 
 The sheet in step 4 has a **Live Activity** switch. macOS says there that RateCue's activity always appears in the menu bar while it is controlling another app, and that the switch adds a Live Activity.
 

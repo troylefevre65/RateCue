@@ -201,6 +201,28 @@ extension RateCueApp {
             alert("Accessibility access enabled", detail: "macOS reports that this running RateCue build can access Music's interface. Manual panel checks only read it; the opt-in beta reader can also open and close its Lossless panel.\(note)")
             return
         }
+        if MusicFormatPanel.givesAccessInSettingsOnly {
+            // This macOS puts no question, so RateCue does what is left to it: it opens the place,
+            // says what to do there, and says when the access has come.
+            let prompt = NSAlert()
+            prompt.messageText = "RateCue needs access to Music's interface"
+            prompt.informativeText = """
+                RateCue reads Music's Lossless panel with macOS's Accessibility access. This macOS gives it in System Settings, for one controlled app at a time, and shows no question when an app asks. Manual panel checks only read the panel; the opt-in beta reader can also open and close it.
+
+                Select Open System Settings. \(MusicFormatPanel.accessSteps)
+
+                RateCue says so here when the access has come.
+                """
+            prompt.addButton(withTitle: "Open System Settings")
+            prompt.addButton(withTitle: "Cancel")
+            NSApp.activate()
+            if prompt.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(MusicFormatPanel.accessSettingsURL)
+                appendLog("System Settings was opened for RateCue's access to Music's interface.")
+                watchForMusicAccess()
+            }
+            return
+        }
         let prompt = NSAlert()
         prompt.messageText = "Accessibility access is not enabled"
         prompt.informativeText = """
@@ -213,6 +235,30 @@ extension RateCueApp {
         NSApp.activate()
         if prompt.runModal() == .alertFirstButtonReturn {
             MusicFormatPanel.requestAccessibilityAccess()
+        }
+    }
+
+    /// How long RateCue looks for the access after it has opened System Settings, in seconds.
+    static let accessWatchedFor = 600.0
+
+    /// Looks every two seconds for the access to come, and says when it has. One watch at a time.
+    func watchForMusicAccess() {
+        accessWatch?.cancel()
+        accessWatch = Task { [weak self] in
+            let began = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled, ProcessInfo.processInfo.systemUptime - began < Self.accessWatchedFor {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled else { return }
+                guard MusicFormatPanel.hasAccessibilityAccess else { continue }
+                self.accessWatch = nil
+                self.appendLog("macOS now lets RateCue use Music's interface.")
+                self.updateButton()
+                self.audioRefresh.signal()
+                let note = MusicFormatPanel.accessEnabledNote(for: ProcessInfo.processInfo.operatingSystemVersion)
+                self.alert("RateCue has access to Music's interface", detail: "macOS reports that RateCue can now read Music's Lossless panel.\(note)")
+                return
+            }
+            self?.accessWatch = nil
         }
     }
 
