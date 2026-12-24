@@ -143,6 +143,90 @@ public enum PredictiveSwitchTiming: Equatable, Sendable {
     }
 }
 
+/// Where the track now playing ends, for a write made ahead of the next one, and which items may be
+/// written ahead of that end.
+///
+/// Music's scripting interface gives a track's end as `finish`. For a track Music plays with its file
+/// player that is not always where the audio ends. On December 24, 2026 Music gave 242.200 s for a
+/// file its player scheduled to end at 244.000 s, and played to there; for another, its `finish` lay
+/// about 3 s past the 388.800 s the file player scheduled and played to. So for such a track the end
+/// the file player scheduled takes the place of `finish`.
+///
+/// While its file player plays, Music does not buffer the streamed item that follows. It selects a
+/// variant for that item about a second into the file, and begins to buffer it once the file has
+/// ended. So ahead of such an end the queued selection is all there is to write, and it is accepted
+/// when Music made it after the file player reported the item playing. One made before that is of
+/// an item Music queued behind some earlier track. On that day neither held, and the device changed
+/// 0.72 s into the track after one such file and 0.84 s into the track after another.
+///
+/// Without a scheduled end nothing changes: the end is Music's `finish`, and only an item Music is
+/// buffering is written ahead.
+public struct PredictedTrackEnd: Equatable, Sendable {
+    /// How far apart the end Music's file player scheduled and the `finish` Music gives may lie and
+    /// still be taken for one end. The earlier of the two is then the end, and Music, paused there,
+    /// is moved to it before it is started again, as for any other track: it is never given a player
+    /// position past its own `finish`. Further apart, to either side, the end is the file player's
+    /// and Music is not moved. What Music does with a player position past its own `finish`, or with
+    /// one at an end its file player scheduled well short of that `finish`, is not known. The figure
+    /// is half of what is left of the track when Music is paused, `TrackEndHold.pauseBeforeEnd`. No
+    /// measurement gives it.
+    public static let finishAgreement: TimeInterval = 0.05
+
+    /// The position at which the track stops playing, in seconds: the end the file player scheduled,
+    /// or Music's `finish`.
+    public let finish: Double
+    /// The `finish` Music's scripting interface gives for the track.
+    public let musicFinish: Double
+    /// When Music's file player reported the item, when `finish` is the end that player scheduled
+    /// for it. Nil when `finish` is Music's own.
+    public let filePlayerReportedAt: Date?
+
+    /// True when `finish` is the end Music's file player scheduled for the item.
+    public var fromFilePlayer: Bool { filePlayerReportedAt != nil }
+
+    /// `filePlayer` is the file player's evidence for the track now playing, and `streamReportedAt`
+    /// when Music's streaming player last reported an item rendering. The file player's end is used
+    /// when the evidence may be recorded as the track's, carries a scheduled end, and is of the item
+    /// playing now: the streaming player has reported nothing since the file player's report. A
+    /// report older than that is of an earlier play of the track.
+    public init(musicFinish: Double, filePlayer: FilePlayerTracker.Evidence? = nil, streamReportedAt: Date? = nil) {
+        self.musicFinish = musicFinish
+        if let filePlayer, filePlayer.attributable, let end = filePlayer.mediaEnd, end.isFinite, end > 0,
+           streamReportedAt.map({ $0 < filePlayer.at }) ?? true {
+            finish = abs(end - musicFinish) <= Self.finishAgreement ? min(end, musicFinish) : end
+            filePlayerReportedAt = filePlayer.at
+        } else {
+            finish = musicFinish
+            filePlayerReportedAt = nil
+        }
+    }
+
+    /// Whether a write may be made ahead of this end for an item at `stage`, which Music selected at
+    /// `since`: always for one Music is buffering. For one it has only queued, when this is the end
+    /// of a file player's item and Music queued the item after that one was reported.
+    public func accepts(_ stage: DecoderLifecycleTracker.Upcoming.Stage, since: Date) -> Bool {
+        switch stage {
+        case .prebuffered: true
+        case .queued: filePlayerReportedAt.map { since > $0 } ?? false
+        }
+    }
+
+    /// Whether Music, paused near this end for the write, is moved to it before it is started again:
+    /// see `TrackEndHold`. Not when the file player's end lies further from Music's `finish` than
+    /// `finishAgreement`, to either side.
+    public var movesToEnd: Bool { abs(finish - musicFinish) <= Self.finishAgreement }
+
+    /// What the session log adds to its line for a write made by the file player's end. Empty for a
+    /// write made by Music's `finish`.
+    public var logNote: String {
+        guard fromFilePlayer else { return "" }
+        guard !movesToEnd else { return " (by the end Music's file player scheduled)" }
+        let apart = finish - musicFinish
+        return " (by the end Music's file player scheduled, \(String(format: "%.2f", abs(apart))) s "
+            + "\(apart > 0 ? "after" : "before") Music's finish)"
+    }
+}
+
 /// How the polling loop spends the time until a predicted write is due. Reading Music took about 140 ms
 /// on hardware, so a sample begun at the moment the write was due made the decision that much late.
 public enum PredictiveSwitchApproach: Equatable, Sendable {
@@ -274,7 +358,7 @@ public struct StepBackWatch: Sendable {
             // known to be going to the item before. Video items order rendering every few seconds, and
             // the tracker sets those records aside.
             if taken, !goesToItemBefore { requestedAt = nil }
-        case .fileReported, .filePipelineCreated, .audioQueueBuilt, .streamChosen:
+        case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled, .streamChosen:
             // The file player's records, the audio queue behind either player, and Music's record of
             // how it chose a stream, which it logs a millisecond before the selection itself. A step
             // back is followed through the streaming player's own records, as it was before these
@@ -367,7 +451,8 @@ public enum MIDISetupSwitcher {
         }
 
         /// With `trackEnd`, the pause waits until a tenth of a second of the track is left, and Music
-        /// is moved to the track's end before it is started again: see `TrackEndHold`.
+        /// is moved to the track's end before it is started again, unless the target says it is not
+        /// to be moved: see `TrackEndHold`.
         public static func music(pid: pid_t, device: OutputDevice, trackEnd: TrackEndHold.Target? = nil) -> PlaybackHold {
             final class Progress {
                 var pausedAt: TimeInterval?

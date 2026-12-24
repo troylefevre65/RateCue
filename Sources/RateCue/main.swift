@@ -44,6 +44,9 @@ struct PredictiveSwitch {
     let previousRate: Int
     let previousDepth: Int?
     let summary: String
+    /// The end Music's file player scheduled for the ending track, when the write was made by it.
+    /// Nil for a write made by the `finish` Music gives, and for one made on a skip or a step back.
+    var filePlayerEnd: Double?
 }
 
 /// The timing of the last predicted write, published in the snapshot until the next one replaces it.
@@ -141,7 +144,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var trackKindReadFor: String?
     var trackKindTask: Task<Void, Never>?
     var trackKindRetryAt: TimeInterval = 0
-    /// The items Music plays with its file player: the cue for a track Music gives no rate for.
+    /// The items Music plays with its file player: the cue for a track Music gives no rate for, and
+    /// where such a track ends.
     var filePlayerTracker = FilePlayerTracker()
     /// What the session log last said about a file player report, so each is logged once.
     var filePlayerLogged: String?

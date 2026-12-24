@@ -58,6 +58,43 @@ struct FilePlayerReportTests {
         + "sampleRate:44100 [LayoutTag: 0x00650002, Channels: 2, TimePitch (Algorithm 'tido'), "
         + "UnaccompaniedByVisuals, PauseAfterConfigChange]"
 
+    // Verbatim records from Music on macOS 27.3.1, captured 2026-12-24: a track the file player played
+    // before a streamed one, and two it played in a row. The reports differ only in the item, and the
+    // scheduled ends in the item and the time. They carry no track metadata.
+    private static func fileReport(_ item: String) -> String {
+        "<<<< FigFilePlayer >>>> itemfig_ReportAudioPlaybackThroughFigLog: [QE Critical]"
+            + "[0x78700c4500|P/AV]: \(item): [AudioFormat paac] [AudioChannels 2] "
+            + "[Spatialization Eligible yes] [Client permits multi: no, stereo: no] [Spatialization no] "
+            + "[StereoSpatialization no] [item requires immersive rendering no]"
+    }
+
+    private static func scheduledEnd(_ item: String, _ endTime: String) -> String {
+        "<<<< Boss >>>> bossScheduleReachedEndCallbackForTime: \(item) called, endTime = \(endTime)"
+    }
+
+    private static let endRecord = scheduledEnd("<0x7862f59000|I/DQV.01>", "244.000")
+    private static let endUnsetRecord = scheduledEnd("<0x7862f59000|I/DQV.01>", "nan")
+    // The record Music logs beside it. The predicate does not ask for it.
+    private static let endForRateRecord = "<<<< Boss >>>> bossScheduleReachedEndCallbackForRate: "
+        + "<0x7862f59000|I/DQV.01> endTime is duration 244.000"
+    // The streamed item Music queued behind that track, 0.9 s into it.
+    private static let queuedBehindRecord = "<<<< FigStreamPlayer >>>> fpfs_ReportCriticalThroughFigLog: "
+        + "fpfs_ReportVariantSwitchStart: [0x785e5f7c00]: <0x785e453000> I/TAF.01: (43): starting switch up from "
+        + "[<FigAlternate( 0):[0x0] [Pathway (null)] [Score 0.000]>] to [<FigAlternate( 1):[0x7860363480] "
+        + "[Peak/Avg 5749848/5582062] [AudioOnly] [AudioGroup audio-alac-stereo-192000-24] [alac] "
+        + "[StableID 2afa6f91d...8ce7218]>]"
+
+    /// Records as `log show --style json` gives them, by their time of day on 2026-12-24.
+    private static func logged(_ records: [(String, String)]) throws -> [MusicDecoderEvent] {
+        try MusicDecoderEventParser.events(jsonArray: JSONSerialization.data(withJSONObject: records.map {
+            ["timestamp": "2026-12-24 \($0.0)000-0700", "eventMessage": $0.1]
+        }))
+    }
+
+    private static func end(_ item: String, _ offset: TimeInterval, _ seconds: Double) -> MusicDecoderEvent {
+        MusicDecoderEvent(kind: .fileEndScheduled, lifecycle: item, at: at(offset), mediaEnd: seconds)
+    }
+
     @Test func parserReadsTheFilePlayersThreeRecords() throws {
         let queue = try #require(MusicDecoderEventParser.event(message: Self.queueRecord, at: Self.at(0)))
         #expect(queue.kind == .audioQueueBuilt)
@@ -134,13 +171,45 @@ struct FilePlayerReportTests {
         #expect(MusicDecoderEventParser.version >= 7)
     }
 
+    @Test func parserReadsTheEndTheFilePlayerScheduled() throws {
+        let end = try #require(MusicDecoderEventParser.event(message: Self.endRecord, at: Self.at(0)))
+        // The item is named by its tag alone: the address is not the one the report gives for it.
+        #expect(end == MusicDecoderEvent(kind: .fileEndScheduled, lifecycle: "I/DQV.01", at: Self.at(0), mediaEnd: 244.0))
+        #expect(end.kind.isFilePlayerRecord)
+        // Music logs `nan` before it gives the end, and when the item ends: that is no end.
+        #expect(MusicDecoderEventParser.event(message: Self.endUnsetRecord, at: Self.at(0)) == nil)
+        // The record beside it gives the same time, and is not read.
+        #expect(MusicDecoderEventParser.event(message: Self.endForRateRecord, at: Self.at(0)) == nil)
+        // A whole number of seconds is an end too.
+        let whole = Self.scheduledEnd("<0x1|I/AAA.01>", "90")
+        #expect(MusicDecoderEventParser.event(message: whole, at: Self.at(0))?.mediaEnd == 90)
+        // No item, no end, an end at nothing, an end out of bounds, text after the end: nothing.
+        let item = "<0x7862f59000|I/DQV.01>"
+        for record in [
+            Self.scheduledEnd("<private>", "244.000"), Self.scheduledEnd(item, ""), Self.scheduledEnd(item, "0.000"),
+            Self.scheduledEnd(item, "-244.000"), Self.scheduledEnd(item, "inf"), Self.scheduledEnd(item, "86400.001"),
+            Self.scheduledEnd(item, "9999999.000"), Self.endRecord + " again",
+        ] {
+            #expect(MusicDecoderEventParser.event(message: record, at: Self.at(0)) == nil, "\(record)")
+        }
+    }
+
+    @Test func predicateAsksForTheScheduledEndAndNotForTheRecordBesideIt() {
+        let predicate = MusicDecoderEventParser.predicate
+        #expect(predicate.contains(#"eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime""#))
+        #expect(!predicate.contains("bossScheduleReachedEndCallbackForRate"))
+        // Version 13 brought this record.
+        #expect(MusicDecoderEventParser.version >= 13)
+    }
+
     @Test func lifecycleTrackerSetsTheFilePlayersRecordsAside() {
         var tracker = DecoderLifecycleTracker()
-        for event in Self.item("<0x1|I/AAA.01>", "RP/NC.01", start: 0) {
+        for event in Self.item("<0x1|I/AAA.01>", "RP/NC.01", start: 0) + [Self.end("I/AAA.01", 0.02, 200)] {
             let taken = tracker.ingest(event)
             #expect(!taken)
         }
-        // No item was made for them, so nothing here can reach the display's decoder path or the switcher.
+        // No item was made for them, so none of them gives the display's decoder path or the switcher a
+        // format. What reaches the switcher is the end the file player scheduled, through `FilePlayerTracker`.
         #expect(tracker.lifecycles.isEmpty)
         #expect(tracker.evidence(trackID: "track", estimatedStart: Self.at(0)) == nil)
         #expect(tracker.upcoming(now: Self.at(1)) == nil)
@@ -221,8 +290,15 @@ struct FilePlayerReportTests {
         let tolerance = DecoderLifecycleTracker.startTolerance
         #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(tolerance - 0.1)) != nil)
         #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(-tolerance + 0.1)) != nil)
-        #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(tolerance + 0.1)) == nil)
+        // A report logged later than the start by more than the tolerance is another item's.
         #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(-tolerance - 0.1)) == nil)
+        // One logged earlier than that before the start can be the track's all the same: the file
+        // player reports an item ahead when it follows another of its own. Not from further ahead
+        // than `reportAheadWindow`.
+        let ahead = FilePlayerTracker.reportAheadWindow
+        #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(tolerance + 0.1)) != nil)
+        #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(ahead - 0.1)) != nil)
+        #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(ahead + 0.1)) == nil)
 
         // Once recorded as the track's it stands through a restart or a seek, which move the estimate.
         tracker.attribute("<0x1|I/AAA.01>", to: "a")
@@ -294,6 +370,272 @@ struct FilePlayerReportTests {
         // The oldest are the ones dropped, and the newest still has its rate.
         #expect(tracker.evidence(trackID: "a", estimatedStart: Self.at(0)) == nil)
         #expect(tracker.latest?.rate == 44_100)
+    }
+
+    @Test func scheduledEndIsGivenWithTheItemsReport() throws {
+        // The track of December 24, 2026: the report at 10:17:06.258, and the end 20 ms later.
+        let item = "<0x7860123200|I/DQV.01>"
+        let events = try Self.logged([
+            ("10:17:06.256", Self.endUnsetRecord), ("10:17:06.258", Self.fileReport(item)),
+            ("10:17:06.278", Self.endForRateRecord), ("10:17:06.278", Self.endRecord),
+            ("10:21:10.326", Self.endUnsetRecord),
+        ])
+        #expect(events.map(\.kind) == [.fileReported, .fileEndScheduled])
+        var tracker = FilePlayerTracker()
+        tracker.ingest(events)
+        let evidence = try #require(tracker.evidence(trackID: "track", estimatedStart: events[0].at))
+        #expect(evidence.lifecycle == item)
+        #expect(evidence.mediaEnd == 244.0)
+        #expect(evidence.attributable)
+        #expect(tracker.latest?.mediaEnd == 244.0)
+        // The end makes no report: only a report makes the app look at Music.
+        var fresh = FilePlayerTracker()
+        #expect(events.map { fresh.ingest($0) } == [true, false])
+
+        // Without the record there is no end, and the rest is as it was.
+        var bare = FilePlayerTracker()
+        bare.ingest(events[0])
+        let without = try #require(bare.evidence(trackID: "track", estimatedStart: events[0].at))
+        #expect(without.mediaEnd == nil)
+        #expect(without.codec == "paac")
+        #expect(without.attributable)
+    }
+
+    @Test func scheduledEndIsTheItemsOwnAndTheLatestForIt() throws {
+        let tag = "<0x1|I/AAA.01>"
+        let report = Self.report(tag, 0, "paac")
+        func end(_ events: [MusicDecoderEvent]) -> Double? {
+            var tracker = FilePlayerTracker()
+            tracker.ingest(events)
+            return tracker.evidence(trackID: "a", estimatedStart: Self.at(0))?.mediaEnd
+        }
+        #expect(end([report, Self.end("I/AAA.01", 0.02, 200)]) == 200)
+        // The order the records arrive in does not matter.
+        #expect(end([Self.end("I/AAA.01", 0.02, 200), report]) == 200)
+        // An end scheduled for another item.
+        #expect(end([report, Self.end("I/BBB.01", 0.02, 200)]) == nil)
+        // Music uses a tag again: an end logged long before the report is an earlier item's.
+        #expect(end([Self.end("I/AAA.01", -9_000, 200), report]) == nil)
+        #expect(end([Self.end("I/AAA.01", -FilePlayerTracker.scheduledEndLead - 0.1, 200), report]) == nil)
+        #expect(end([Self.end("I/AAA.01", -FilePlayerTracker.scheduledEndLead + 0.1, 200), report]) == 200)
+        // The file player schedules the end again after a seek: the later one stands, whichever arrives first.
+        #expect(end([report, Self.end("I/AAA.01", 0.02, 200), Self.end("I/AAA.01", 22, 180)]) == 180)
+        #expect(end([report, Self.end("I/AAA.01", 22, 180), Self.end("I/AAA.01", 0.02, 200)]) == 180)
+        // A record that lacks its end or its item is not held.
+        #expect(end([report, MusicDecoderEvent(kind: .fileEndScheduled, lifecycle: "I/AAA.01", at: Self.at(0.02))]) == nil)
+        #expect(end([
+            report, MusicDecoderEvent(kind: .fileEndScheduled, lifecycle: "", at: Self.at(0.02), mediaEnd: 200),
+        ]) == nil)
+
+        // A later item with the same tag has its own end, and not the earlier item's.
+        var reused = FilePlayerTracker()
+        reused.ingest([report, Self.end("I/AAA.01", 0.02, 200)])
+        reused.attribute(tag, to: "a")
+        reused.ingest(Self.report("<0x2|I/AAA.01>", 5_000, "paac"))
+        #expect(try #require(reused.evidence(trackID: "b", estimatedStart: Self.at(5_000))).mediaEnd == nil)
+        reused.ingest(Self.end("I/AAA.01", 5_000.02, 300))
+        #expect(reused.evidence(trackID: "b", estimatedStart: Self.at(5_000))?.mediaEnd == 300)
+        // One end is held for a tag, and the later item's is not the earlier item's either.
+        #expect(try #require(reused.evidence(trackID: "a", estimatedStart: Self.at(100))).mediaEnd == nil)
+
+        // The store is bounded: the oldest ends are the ones dropped.
+        var many = FilePlayerTracker()
+        many.ingest([report, Self.end("I/AAA.01", 0.02, 200)])
+        many.attribute(tag, to: "a")
+        for index in 1..<FilePlayerTracker.capacity { many.ingest(Self.end("I/N\(index).01", Double(index), 100)) }
+        #expect(many.evidence(trackID: "a", estimatedStart: Self.at(100))?.mediaEnd == 200)
+        many.ingest(Self.end("I/N\(FilePlayerTracker.capacity).01", 99, 100))
+        #expect(try #require(many.evidence(trackID: "a", estimatedStart: Self.at(100))).mediaEnd == nil)
+    }
+
+    @Test func secondOfTwoFilePlayerItemsIsReportedAheadAndIsStillItsTracks() throws {
+        // Two tracks in a row on December 24, 2026. The file player reported the second and scheduled
+        // its end at 11:19:27.903, while the first played on to 11:19:37.458.
+        let first = "<0x7860095e00|I/LPS.01>"
+        let second = "<0x7860123200|I/EVO.01>"
+        let events = try Self.logged([
+            ("11:13:08.580", Self.scheduledEnd("<0x787137b800|I/LPS.01>", "nan")),
+            ("11:13:08.582", Self.fileReport(first)),
+            ("11:13:08.602", Self.scheduledEnd("<0x787137b800|I/LPS.01>", "388.800")),
+            ("11:19:27.903", Self.fileReport(second)),
+            ("11:19:27.903", Self.scheduledEnd("<0x787139b800|I/EVO.01>", "299.493")),
+            ("11:24:36.957", Self.scheduledEnd("<0x787139b800|I/EVO.01>", "nan")),
+        ])
+        #expect(events.filter { $0.kind == .fileReported }.count == 2)
+        #expect(events.filter { $0.kind == .fileEndScheduled }.count == 2)
+        var tracker = FilePlayerTracker()
+        tracker.ingest(events)
+        let firstReported = try #require(events.first { $0.lifecycle == first }?.at)
+        let reportedAhead = try #require(events.first { $0.lifecycle == second }?.at)
+        let secondBegan = reportedAhead.addingTimeInterval(9.557)
+
+        // The track playing from 11:13:08.58.
+        let one = try #require(tracker.evidence(trackID: "first", estimatedStart: firstReported.addingTimeInterval(-0.002)))
+        #expect(one.lifecycle == first)
+        #expect(one.mediaEnd == 388.8)
+        tracker.attribute(one.lifecycle, to: "first")
+        // The report made ahead is the next item's: it is not this track's while this track plays on,
+        // nor when this track is started again in its last seconds.
+        #expect(tracker.evidence(trackID: "first", estimatedStart: firstReported)?.lifecycle == first)
+        #expect(tracker.evidence(trackID: "first", estimatedStart: reportedAhead.addingTimeInterval(5))?.mediaEnd == 388.8)
+
+        // The track playing from 11:19:37.46: the report made 9.56 s before it began, and that item's end.
+        let two = try #require(tracker.evidence(trackID: "second", estimatedStart: secondBegan))
+        #expect(two.lifecycle == second)
+        #expect(two.at == reportedAhead)
+        #expect(two.mediaEnd == 299.493)
+        #expect(two.attributable)
+        // No report is taken from further ahead than the file player prepares an item.
+        let window = FilePlayerTracker.reportAheadWindow
+        #expect(tracker.evidence(trackID: "second", estimatedStart: reportedAhead.addingTimeInterval(window - 0.1)) != nil)
+        #expect(tracker.evidence(trackID: "second", estimatedStart: reportedAhead.addingTimeInterval(window + 0.1)) == nil)
+        // Recorded as the track's it stands, and the track after cannot claim it.
+        tracker.attribute(two.lifecycle, to: "second")
+        #expect(tracker.evidence(trackID: "second", estimatedStart: secondBegan.addingTimeInterval(120))?.mediaEnd == 299.493)
+        #expect(tracker.evidence(trackID: "third", estimatedStart: secondBegan.addingTimeInterval(1)) == nil)
+    }
+
+    @Test func reportMadeAheadIsTheNewestBeforeTheStartAndAReportAtTheStartOutranksIt() {
+        // A short first item that no track claimed, and the second reported while it played.
+        var tracker = FilePlayerTracker()
+        tracker.ingest(Self.item("<0x1|I/AAA.01>", "RP/NC.01", start: 0))
+        tracker.ingest(Self.item("<0x2|I/BBB.01>", "RP/NC.02", start: 2.5, rate: 48_000))
+        // The second begins at 12 s. Both reports lie in the window, and the newer is the one made for it.
+        #expect(tracker.evidence(trackID: "b", estimatedStart: Self.at(12))?.lifecycle == "<0x2|I/BBB.01>")
+        // Music went on to another item instead, which reported as it began: that report is the track's.
+        tracker.ingest(Self.item("<0x3|I/CCC.01>", "RP/NC.03", start: 8))
+        #expect(tracker.evidence(trackID: "c", estimatedStart: Self.at(8.2))?.lifecycle == "<0x3|I/CCC.01>")
+    }
+
+    @Test func writeAheadGoesByTheEndTheFilePlayerScheduledAndTakesTheItemMusicQueuedBehindIt() throws {
+        func evidence(end: Double?, attributable: Bool = true) -> FilePlayerTracker.Evidence {
+            FilePlayerTracker.Evidence(
+                lifecycle: "<0x7860123200|I/DQV.01>", at: Self.at(0), codec: "paac", rate: 44_100,
+                attributable: attributable, mediaEnd: end
+            )
+        }
+        // The track of December 24, 2026: Music gave 242.200 s, and its file player scheduled 244.000 s.
+        // Music queued the streamed item behind it 0.9 s in, and buffered nothing until the file ended.
+        let file = PredictedTrackEnd(musicFinish: 242.2, filePlayer: evidence(end: 244.0))
+        #expect(file.finish == 244.0)
+        #expect(file.musicFinish == 242.2)
+        #expect(file.fromFilePlayer)
+        #expect(file.accepts(.queued, since: Self.at(0.9)))
+        #expect(file.accepts(.prebuffered, since: Self.at(0.9)))
+        // An item Music queued before the file player's report was queued behind some earlier track.
+        #expect(!file.accepts(.queued, since: Self.at(-40)))
+        #expect(!file.accepts(.queued, since: Self.at(0)))
+
+        // A file player's track with no scheduled end, as before: Music's finish, and only an item
+        // Music is buffering.
+        let unscheduled = PredictedTrackEnd(musicFinish: 242.2, filePlayer: evidence(end: nil))
+        #expect(unscheduled.finish == 242.2)
+        #expect(!unscheduled.fromFilePlayer)
+        #expect(!unscheduled.accepts(.queued, since: Self.at(0.9)))
+        #expect(unscheduled.accepts(.prebuffered, since: Self.at(0.9)))
+        #expect(unscheduled.movesToEnd)
+        #expect(unscheduled.logNote.isEmpty)
+        // A streamed track, as before.
+        let streamed = PredictedTrackEnd(musicFinish: 242.2)
+        #expect(streamed == unscheduled)
+        #expect(!streamed.accepts(.queued, since: Self.at(0.9)))
+        #expect(streamed.accepts(.prebuffered, since: Self.at(0.9)))
+
+        // A report that cannot be recorded as the track's is not gone by.
+        #expect(PredictedTrackEnd(musicFinish: 242.2, filePlayer: evidence(end: 244.0, attributable: false)) == streamed)
+        // Nor is one from an earlier play of the track: the streaming player has reported an item since.
+        #expect(PredictedTrackEnd(musicFinish: 242.2, filePlayer: evidence(end: 244.0), streamReportedAt: Self.at(30)) == streamed)
+        #expect(PredictedTrackEnd(musicFinish: 242.2, filePlayer: evidence(end: 244.0), streamReportedAt: Self.at(-30)) == file)
+        // Nor an end that is no position.
+        for end in [0, -1, Double.nan, Double.infinity] {
+            #expect(PredictedTrackEnd(musicFinish: 242.2, filePlayer: evidence(end: end)) == streamed)
+        }
+
+        // The records of that track, through both trackers: the item Music queued is what is next.
+        let item = "<0x7860123200|I/DQV.01>"
+        let events = try Self.logged([
+            ("10:17:06.258", Self.fileReport(item)), ("10:17:06.278", Self.endRecord),
+            ("10:17:07.151", Self.queuedBehindRecord),
+        ])
+        var files = FilePlayerTracker()
+        files.ingest(events)
+        var streams = DecoderLifecycleTracker()
+        streams.ingest(events)
+        let reported = try #require(events.first { $0.kind == .fileReported }?.at)
+        let upcoming = try #require(streams.upcoming(now: reported.addingTimeInterval(243)))
+        #expect(upcoming.stage == .queued)
+        #expect(upcoming.rate == 192_000)
+        #expect(upcoming.depth == 24)
+        #expect(!upcoming.changesCurrentItem)
+        #expect(!upcoming.reported)
+        let end = PredictedTrackEnd(
+            musicFinish: 242.2, filePlayer: files.evidence(trackID: "track", estimatedStart: reported),
+            streamReportedAt: streams.latestReportAt
+        )
+        #expect(end.finish == 244.0)
+        #expect(end.filePlayerReportedAt == reported)
+        #expect(end.accepts(upcoming.stage, since: upcoming.since))
+    }
+
+    @Test func musicIsMovedToTheEndOnlyWhereItsOwnFinishAgreesWithTheFilePlayers() {
+        func end(_ scheduled: Double, finish: Double) -> PredictedTrackEnd {
+            PredictedTrackEnd(musicFinish: finish, filePlayer: FilePlayerTracker.Evidence(
+                lifecycle: "<0x1|I/AAA.01>", at: Self.at(0), codec: "paac", rate: 44_100, attributable: true,
+                mediaEnd: scheduled
+            ))
+        }
+        // Music's finish was wrong both ways on December 24, 2026. It lay 1.80 s short of the end of one file.
+        let short = end(244.0, finish: 242.2)
+        #expect(short.finish == 244.0)
+        #expect(!short.movesToEnd)
+        #expect(short.logNote == " (by the end Music's file player scheduled, 1.80 s after Music's finish)")
+        // And about 3 s past the end of another: a finish of 391.81 s leaves 3.01 s at 388.800 s.
+        let past = end(388.8, finish: 391.81)
+        #expect(past.finish == 388.8)
+        #expect(!past.movesToEnd)
+        #expect(past.logNote == " (by the end Music's file player scheduled, 3.01 s before Music's finish)")
+
+        // Within the margin the two are one end: the earlier of them, so that Music is never given a
+        // position past its own finish. Music is moved to it, as for any other track.
+        let agreeing = end(244.0, finish: 244.0)
+        #expect(agreeing.finish == 244.0)
+        #expect(agreeing.movesToEnd)
+        #expect(agreeing.fromFilePlayer)
+        #expect(agreeing.logNote == " (by the end Music's file player scheduled)")
+        #expect(end(244.04, finish: 244.0).finish == 244.0)
+        #expect(end(244.04, finish: 244.0).movesToEnd)
+        #expect(end(243.96, finish: 244.0).finish == 243.96)
+        #expect(end(243.96, finish: 244.0).movesToEnd)
+        // Beyond it, to either side, the end is the file player's and Music is not moved.
+        #expect(end(244.06, finish: 244.0).finish == 244.06)
+        #expect(!end(244.06, finish: 244.0).movesToEnd)
+        #expect(end(243.94, finish: 244.0).finish == 243.94)
+        #expect(!end(243.94, finish: 244.0).movesToEnd)
+        // A track by Music's own finish is moved to it, as before.
+        #expect(PredictedTrackEnd(musicFinish: 242.2).movesToEnd)
+        // A Music paused a tenth of a second before either end stands short of both.
+        #expect(PredictedTrackEnd.finishAgreement < TrackEndHold.pauseBeforeEnd)
+    }
+
+    @Test func boundaryFallsOnTheFilesEndByTheEndItsPlayerScheduled() throws {
+        // Music's position runs with the audio: 0 at 1 000 s, so the file of December 24, 2026, which
+        // its player played to 244.000 s, ends at 1 244 s.
+        let fileEnds = 1_244.0
+        func boundary(finish: Double, now: TimeInterval) -> TimeInterval? {
+            let timing = PredictiveSwitchTiming.evaluate(
+                sampleAt: now - 0.05, position: now - 0.05 - 1_000, finish: finish, prebufferAge: 240,
+                lead: TrackEndHold.decisionLead, now: now
+            )
+            if case let .fire(boundary) = timing { return boundary }
+            return nil
+        }
+        // By Music's finish of 242.200 s the boundary falls 1.8 s before the file ends.
+        let byMusic = try #require(boundary(finish: 242.2, now: 1_242.2 - TrackEndHold.decisionLead))
+        #expect(abs(fileEnds - byMusic - 1.8) < 0.001)
+        // By the end the file player scheduled it falls on the file's end, and nothing is due before.
+        #expect(boundary(finish: 244.0, now: 1_242.2 - TrackEndHold.decisionLead) == nil)
+        let byFilePlayer = try #require(boundary(finish: 244.0, now: fileEnds - TrackEndHold.decisionLead))
+        #expect(abs(byFilePlayer - fileEnds) < 0.001)
     }
 
     @Test func codecCodesSayLossyLosslessOrNothing() {

@@ -19,6 +19,11 @@ import Foundation
 /// Music in the last moments of a track is applied to the next one instead, and for a quarter of a
 /// second Music's answers can still describe the track that ended. Moved then, the next track would
 /// jump or end.
+///
+/// Nor is Music moved to an end that is not the `finish` it gives for the track. The end its file
+/// player schedules can lie to either side of that: see `PredictedTrackEnd`. What Music does with a
+/// player position there is not known. Music is then started where it stands, a tenth of a second
+/// before the end, and plays that and goes on to the next track by itself.
 public enum TrackEndHold {
     /// How long before the predicted end of the track a held write is decided. The checks before the
     /// write took up to 53 ms on December 20, 2026, and the pause has to be timed after them.
@@ -59,16 +64,24 @@ public enum TrackEndHold {
     /// What a pause aimed at a track's end needs to know.
     public struct Target: Sendable {
         /// The track that is ending, and the position at which Music stops playing it: its `finish`,
-        /// which Music gives in whole milliseconds, up to one short of the last sample.
+        /// which Music gives in whole milliseconds, up to one short of the last sample, or the end
+        /// Music's file player scheduled for it.
         public let trackID: String
         public let finish: Double
+        /// False when `finish` is not the one Music gives for the track. Music is then not moved to
+        /// it, and is started where it stands.
+        public let movesToEnd: Bool
         /// True once Music's log says an item has started since the write was decided. The pause then
         /// came too late, whatever Music answers.
         public let nextItemStarted: @Sendable () -> Bool
 
-        public init(trackID: String, finish: Double, nextItemStarted: @escaping @Sendable () -> Bool) {
+        public init(
+            trackID: String, finish: Double, movesToEnd: Bool = true,
+            nextItemStarted: @escaping @Sendable () -> Bool
+        ) {
             self.trackID = trackID
             self.finish = finish
+            self.movesToEnd = movesToEnd
             self.nextItemStarted = nextItemStarted
         }
     }
@@ -80,7 +93,8 @@ public enum TrackEndHold {
             case movedToEnd
             /// The pause was applied after the track had ended. Music was left where it was.
             case nextTrackStarted
-            /// Music did not show the ending track held near its end, and was left where it was.
+            /// Music did not show the ending track held near its end, or the end is one Music is not
+            /// moved to, and it was left where it was.
             case notMoved
         }
 
@@ -128,9 +142,11 @@ public enum TrackEndHold {
 
     /// Moves Music to the end of the track it was paused in, when it shows that it holds that track
     /// near its end: paused, in the ending track, at a position short of the end that stands still,
-    /// with no item started since. `pausedAt` is when the pause was sent.
+    /// with no item started since. `pausedAt` is when the pause was sent. Without `movesToEnd` Music
+    /// is asked the same and not moved: the report then says where it stands.
     static func settle(
-        finish: Double, trackID endingTrackID: String, pausedAt: TimeInterval, nextItemStarted: () -> Bool,
+        finish: Double, trackID endingTrackID: String, movesToEnd: Bool = true, pausedAt: TimeInterval,
+        nextItemStarted: () -> Bool,
         state: () throws -> Playback.State, trackID: () throws -> String?, position: () throws -> Double,
         move: (Double) throws -> Void, now: () -> TimeInterval, sleep: (TimeInterval) -> Void
     ) -> Report {
@@ -174,6 +190,8 @@ public enum TrackEndHold {
             if remainder == nil { sleep(pollInterval) }
         }
         guard !nextItemStarted() else { return Report(remainder: nil, settlement: .nextTrackStarted) }
+        // An end that is not the `finish` Music gives: what is left of the track is played.
+        guard movesToEnd else { return Report(remainder: remainder, settlement: .notMoved) }
         do {
             try move(finish)
         } catch {

@@ -239,6 +239,9 @@ public enum RateCueCLI {
             let rateHz: Int?
             /// Absent when the codec's code is not one RateCue knows.
             let lossy: Bool?
+            /// The position at which the file player scheduled the item's end. Absent when that
+            /// record was not in the window, or is not among the records the log helper relays.
+            let scheduledEndSeconds: Double?
             let at: Date
         }
 
@@ -565,7 +568,8 @@ public enum RateCueCLI {
                         },
                         latestFilePlayerReport: filePlayer.latest.map {
                             .init(lifecycle: $0.lifecycle, codec: $0.codec, rateHz: $0.rate,
-                                  lossy: AudioCodecCode.isLossy($0.codec), at: $0.at)
+                                  lossy: AudioCodecCode.isLossy($0.codec), scheduledEndSeconds: $0.mediaEnd,
+                                  at: $0.at)
                         }
                     ),
                     dateEncodingStrategy: .iso8601

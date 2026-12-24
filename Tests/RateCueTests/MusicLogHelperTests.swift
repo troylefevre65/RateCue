@@ -157,6 +157,9 @@ struct MusicLogHelperTests {
         let script = MusicLogHelper.daemonScript()
         #expect(try Self.run("/bin/sh", ["-n", "-c", script]) == 0)
         #expect(script.contains("'/usr/bin/log' stream --style ndjson --predicate '\(MusicDecoderEventParser.predicate)'"))
+        // The predicate is written into the service when it is installed, so a helper installed by an
+        // earlier release goes on relaying that release's records: it lacks the newest of them.
+        #expect(script.contains(#"eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime""#))
         #expect(script.contains("d='/Library/Application Support/RateCue'"))
         // A record is kept for 12 to 24 hours.
         #expect(script.contains("-Bmin +720") && script.contains("-mmin +720 -delete"))

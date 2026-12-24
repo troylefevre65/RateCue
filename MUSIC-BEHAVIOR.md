@@ -4,7 +4,7 @@ RateCue was built by watching what the Music app does and writing a rule for eac
 
 **What this rests on.**
 
-- Observations made from Nov 27 to Dec 23, 2026, by one listener with one catalog.
+- Observations made from Nov 27 to Dec 24, 2026, by one listener with one catalog.
 - Two Macs. A Mac mini with a Schiit Eitr 2 (macOS 27.2 and 27.2.1, and 27.3 from Dec 14), where an item's decoder report came as the item began to sound. A MacBook Air playing through its own speakers (macOS 27.2.1, Music 1.7.2), where Music ran two players and reported the next item ahead.
 - None of it comes from Apple's documentation. The log records, tags and labels are Music's internals. They are not a published interface, and an update of Music or of macOS may change any of them.
 - Most of the raw logs are gone. macOS kept Music's records for hours, and the log helper keeps its copy for 12 to 24. What remains is the guide's account, with excerpts, and the tests, which hold many records as Music logged them.
@@ -175,10 +175,23 @@ Detail: [Playback state: Apple Events](DEVELOPER-ENGINEER.md#playback-state-appl
   The class does not tell them apart: an uploaded file and a catalog stream are both `shared track`.
 - **Music plays some catalog tracks as a file.** One was seen on Dec 6: class `URL track`, with no sample rate, bit rate, kind or location. Music's file player logs records of its own for it: an audio queue with the codec and the rate, a pipeline record, and a report with the codec and no rate or depth. The codec was `paac` at 44,100 Hz.
 - **Music uses a render pipeline's label again over time,** and made a new pipeline and queue for each of three plays of that track.
+- **The file player reports an uploaded or a bought file too.** On Dec 24 (Mac mini, macOS 27.3.1, release 0.9.4) it reported a track of kind `AAC audio file` kept in the cloud library and two of kind `Purchased AAC audio file`, each as `paac`. The audio queue logged for the first, and for one of the other two, gave 44,100 Hz.
+- **The file player schedules the end of an item and logs it.** The record is `bossScheduleReachedEndCallbackForTime: <0x…|I/DQV.01> called, endTime = 244.000`, a position in the item in seconds. It came within 20 ms of the item's report, for the three items whose records were kept, and again after a seek. Music also logs the record with `endTime = nan`: 2 ms before an item's report, and when the item ends. The address in it is not the one the file player's other records give the item. The tag is the same. Five items on Dec 24:
 
-What RateCue does: it shows the uploaded or bought file as `≈44.1 kHz / lossy` from its rate and kind, and the catalog file the same from the file player's three records joined by time. Neither moves the device. No panel read is sent for a track the file player reports as lossy.
+  | Item | Reported | End scheduled | The file player went on | That is |
+  | --- | --- | --- | --- | --- |
+  | `I/CLJ.01` | 9:45:54.034 AM | 228.840 s, and again at 9:46:16 after a seek to 192.00 s | 9:46:53.115 | After a seek |
+  | `I/PIJ.01` | 10:02:09.722 | 270.013 s | 10:06:39.808 | 270.086 s after the report |
+  | `I/DQV.01` | 10:17:06.258 | 244.000 s | 10:21:10.323 | 244.065 s after the report |
+  | `I/LPS.01` | 11:13:08.582 | 388.800 s | 11:19:37.458 | 388.876 s after the report |
+  | `I/EVO.01` | 11:19:27.903, while `I/LPS.01` played | 299.493 s | 11:24:36.954 | 299.496 s after `I/LPS.01` ended |
 
-Detail: [A track Music does not stream](DEVELOPER-ENGINEER.md#a-track-music-does-not-stream) and [A catalog track Music plays as a file](DEVELOPER-ENGINEER.md#a-catalog-track-music-plays-as-a-file). Tests: `TrackKindTests.swift`, `FilePlayerReportTests.swift`.
+- **While its file player plays, Music buffers no streamed item.** It chose a stream for the item that followed 0.9 s after the report of `I/DQV.01`, and 0.8 s after `I/EVO.01` began. It built that item's audio queue, started to buffer it and reported it only when the file player had gone on: 0.09, 0.27 and 0.32 s after for the first, and 0.12, 0.45 and 0.50 s after for the second.
+- **One file after another is prepared about ten seconds ahead.** 9.58 s before `I/LPS.01` ended the file player logged `playerfig_shouldBeginGaplessTransition: YES, because there is a next item`. It reported `I/EVO.01` 20 ms later and scheduled its end in the same millisecond. Where a streamed item followed it logged `NO, because there is no next item`, 11.90 and 10.18 s before it went on, and reported nothing ahead. The first was seen once and the second twice. RateCue does not read these two records.
+
+What RateCue does: it shows the uploaded or bought file as `≈44.1 kHz / lossy` from its rate and kind, and the catalog file the same from the file player's three records joined by time. Neither moves the device. No panel read is sent for a track the file player reports as lossy. At the end of a track the file player plays, a write made ahead of the next track goes by the end the file player scheduled and by the stream Music queued: see [Music and a device that changes format](#12-music-and-a-device-that-changes-format). A report made up to 15 s before a track begins is taken as that track's.
+
+Detail: [A track Music does not stream](DEVELOPER-ENGINEER.md#a-track-music-does-not-stream), [A catalog track Music plays as a file](DEVELOPER-ENGINEER.md#a-catalog-track-music-plays-as-a-file) and [The end of a track the file player plays](DEVELOPER-ENGINEER.md#the-end-of-a-track-the-file-player-plays). Tests: `TrackKindTests.swift`, `FilePlayerReportTests.swift`.
 
 ## 9. Dolby Atmos
 
@@ -216,7 +229,7 @@ Detail: [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume). T
 
 ## 12. Music and a device that changes format
 
-From the Mac mini and the Eitr 2, Dec 4 and 5.
+From the Mac mini and the Eitr 2, Dec 4 and 5, unless a line gives another day.
 
 - **A track begins later than Music's position and finish predict.** Where Music was not paused first, the next track's decoder report came 138 to 184 ms after the predicted boundary. In the collected records the boundary fell within 0.25 s of the prediction for 251 of 259 uninterrupted natural changes.
 - **A change of format takes the device about half a second.** Core Audio called the driver 214 to 223 ms after each of twelve requests, and finished the change about 0.3 s after that.
@@ -227,11 +240,13 @@ From the Mac mini and the Eitr 2, Dec 4 and 5.
 - **Paused a little before a track's end and started again, Music plays the rest of the track and then changes track.** Eleven pauses made 144 to 183 ms before the end each left that much to play after the silence, and the next track began about a tenth of a second after the old one ended (Dec 20, release 0.9.1). At a change where the first track is a gapless one, with sound to its last sample, and the track after it does not continue it, the listener heard that as a stutter, and heard it again when the change was played again.
 - **A pause in a track's last moments is applied to the next track.** Two pauses that reached Music about 20 ms before the end were applied after the track had ended: the first 43 ms after Music received it, 23 ms into the next track. Started again, Music went on from 0.13 s into that track. Pauses applied 67, 83, 93 and 99 ms before the end held the track (Dec 20).
 - **A paused track moved to its end ends when Music is started.** Moved to its `finish` with `set player position`, the track ended 0.1 s after `play` with under a millisecond of it played, Music recorded that the item had played to its end, and the next track began from its start about 0.2 s after `play`. Music completed the move in 58 ms with the device as it was, and in 575 and 581 ms, a tenth of a second after the device's IO ran again, while the device changed format (one run and two, Dec 20).
-- **`finish` was the end of the track's audio, cut to the millisecond,** for the two tracks looked at: 146.933 and 290.826 s, where Music's log put the last sample at 14105600/96000 and 1282545509/4410000, which are 146.9333 and 290.8266 s. So a track moved to its `finish` has under a millisecond left to play (Dec 20).
+- **For a streamed track, `finish` was the end of the track's audio, cut to the millisecond,** for the two looked at: 146.933 and 290.826 s, where Music's log put the last sample at 14105600/96000 and 1282545509/4410000, which are 146.9333 and 290.8266 s. So a track moved to its `finish` has under a millisecond left to play (Dec 20).
+- **For a track the file player plays, `finish` is not always the end of the audio, and it was wrong both ways** (Dec 24, release 0.9.4). Music gave 242.200 s for `I/DQV.01`, which the file player scheduled to end at 244.000 s and played to there: RateCue's session log said the track before was 2.05 s past its end. For `I/LPS.01`, which the file player played to 388.800 s, the session log said the track before had 3.01 s left, so `finish` lay about 3 s past the end. For two bought files earlier that morning `finish` was right to within 0.2 s. What Music does with a player position past its own `finish` has not been tried.
+- **After a track the file player played, the device changed inside the next track** (Dec 24, release 0.9.4). RateCue made no write ahead of that track, because Music was buffering nothing to write: see [Tracks Music does not stream](#8-tracks-music-does-not-stream). After `I/DQV.01` the device went from 44.1 kHz / 16-bit to 192 kHz / 24-bit 0.72 s into the next track and was silent for 0.70 s, which the listener heard. A change of bit depth alone was late in the same way: after `I/EVO.01` the device went from 16-bit to 24-bit at 44.1 kHz 0.84 s into the next track, and was stopped for 0.21 s.
 
-What RateCue does: it writes the device at the logged command, or ahead of a predicted boundary, and confirms the write by the next item's decoder report. With **Pause Music While the Device Switches** it pauses Music a tenth of a second before the track's end, and once the device has changed it moves the held track to its end and starts Music, so that the rest of the old track does not play after the silence. It moves Music only when Music shows that it holds that track near its end.
+What RateCue does: it writes the device at the logged command, or ahead of a predicted boundary, and confirms the write by the next item's decoder report. With **Pause Music While the Device Switches** it pauses Music a tenth of a second before the track's end, and once the device has changed it moves the held track to its end and starts Music, so that the rest of the old track does not play after the silence. It moves Music only when Music shows that it holds that track near its end. For a track the file player plays, the end is the one that player scheduled, and Music is not moved to it when it lies more than 0.05 s from Music's `finish`: Music is started where it stands and plays the tenth of a second that is left. None of this has been tried on a device.
 
-Detail: [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher), under **Pausing Music while the device switches** and **The pause at the track's end**. Tests: `TrackTransitionRegressionTests.swift`, `RateCueTests.swift`, `TrackEndHoldTests.swift`.
+Detail: [MIDI Setup Switcher](DEVELOPER-ENGINEER.md#midi-setup-switcher), under **Switching ahead after a track the file player plays**, **Pausing Music while the device switches** and **The pause at the track's end**. Tests: `TrackTransitionRegressionTests.swift`, `RateCueTests.swift`, `TrackEndHoldTests.swift`, `FilePlayerReportTests.swift`.
 
 ## 13. macOS between RateCue and Music
 

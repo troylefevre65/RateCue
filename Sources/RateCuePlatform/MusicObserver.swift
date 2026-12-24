@@ -434,7 +434,7 @@ public enum MusicObserver {
     /// the track there: see `TrackEndHold`. `pausedAt` is when the pause was sent.
     static func settleTrackEnd(_ target: TrackEndHold.Target, pausedAt: TimeInterval, pid: pid_t) -> TrackEndHold.Report {
         TrackEndHold.settle(
-            finish: target.finish, trackID: target.trackID, pausedAt: pausedAt,
+            finish: target.finish, trackID: target.trackID, movesToEnd: target.movesToEnd, pausedAt: pausedAt,
             nextItemStarted: target.nextItemStarted,
             state: { try playbackState(pid: pid) },
             trackID: { try get(property("pPIS", in: property("pTrk")), pid: pid).stringValue },

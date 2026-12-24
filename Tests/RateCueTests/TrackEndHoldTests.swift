@@ -117,7 +117,9 @@ struct TrackEndHoldTests {
     /// Runs the check 0.23 s after the pause, which is when the device has answered. A read takes 4 ms.
     /// The check asks whether Music's log says an item has started before each look and once more
     /// before the move: `startedOnCheck` is the first time, counted from 0, that the answer is yes.
-    private static func settle(_ looks: [Look], startedOnCheck: Int? = nil, moveFails: Bool = false) -> Settled {
+    private static func settle(
+        _ looks: [Look], startedOnCheck: Int? = nil, moveFails: Bool = false, movesToEnd: Bool = true
+    ) -> Settled {
         let pausedAt = 1_000.0
         var clock = pausedAt + 0.23
         let began = clock
@@ -126,7 +128,7 @@ struct TrackEndHoldTests {
         var moves: [Double] = []
         func look() -> Look { looks[min(index, looks.count - 1)] }
         let report = TrackEndHold.settle(
-            finish: finish, trackID: "ending", pausedAt: pausedAt,
+            finish: finish, trackID: "ending", movesToEnd: movesToEnd, pausedAt: pausedAt,
             nextItemStarted: {
                 defer { checks += 1 }
                 return startedOnCheck.map { checks >= $0 } ?? false
@@ -281,6 +283,62 @@ struct TrackEndHoldTests {
         let refused = Self.settle([Look()], moveFails: true)
         #expect(refused.report.settlement == .notMoved)
         #expect(refused.report.remainder.map { abs($0 - 0.088) < 0.0001 } == true)
+    }
+
+    @Test func musicIsNotMovedToAnEndThatIsNotItsOwnFinishAndIsStartedWhereItStands() {
+        // The end is the one Music's file player scheduled, 1.80 s past the `finish` Music gives, as
+        // on December 24, 2026, or some 3 s short of it. Music shows the track held 88 ms before
+        // that end: it is asked the same, and its position is not set.
+        let held = Self.settle([Look()], movesToEnd: false)
+        #expect(held.report.settlement == .notMoved)
+        #expect(held.report.remainder.map { abs($0 - 0.088) < 0.0001 } == true)
+        #expect(held.moves.isEmpty)
+        #expect(held.looks == 2)
+        // The timing then says where Music was paused, and that it was not moved.
+        var timing = MenuDiagnosticsSnapshot.PredictedSwitch(
+            decidedAt: Date(timeIntervalSince1970: 1_798_132_870), leadMilliseconds: 150,
+            predictedRateHz: 192_000, predictedBitDepth: 24, deviceRateHzBefore: 44_100, deviceBitDepthBefore: 16,
+            sampleAgeMilliseconds: 139, predictedBoundaryMilliseconds: 382
+        )
+        timing.pauseAimedAtTrackEnd = true
+        var outcome = MIDISetupSwitcher.Outcome(
+            disposition: .submitted, readback: RateReadback(rate: 192_000, at: 1_000.552, depth: 24),
+            warning: nil, verifiedSample: nil
+        )
+        outcome.pausedAt = 1_000.323
+        outcome.trackEnd = held.report
+        timing.note(outcome, decidedUptime: 1_000)
+        #expect(timing.pauseOutcome == "notMoved")
+        #expect(timing.timingText.contains("; Music paused +323 ms, 88 ms before the track's end, and not moved to the end;"))
+
+        // Music is then started with `play`, once, as after any pause RateCue made.
+        var plays = 0
+        var reads = 0
+        let resumed = MusicObserver.resumeAfterHold(
+            state: {
+                defer { reads += 1 }
+                return reads == 0 ? .paused : .playing
+            },
+            position: { Self.finish - 0.088 }, play: { plays += 1 }, sleep: { _ in }
+        )
+        #expect(resumed)
+        #expect(plays == 1)
+
+        // A pause that came after the track's end is still seen for what it is.
+        let late = Self.settle([Look()], startedOnCheck: 2, movesToEnd: false)
+        #expect(late.report == .init(remainder: nil, settlement: .nextTrackStarted))
+        #expect(late.moves.isEmpty)
+        #expect(Self.settle([Look(track: "next", position: 0.024)], movesToEnd: false).report.settlement == .nextTrackStarted)
+
+        // An end that is Music's own finish: the position is set, as it was.
+        let own = Self.settle([Look()], movesToEnd: true)
+        #expect(own.report.settlement == .movedToEnd)
+        #expect(own.moves == [Self.finish])
+        // A target is one Music is moved to unless it says otherwise.
+        #expect(TrackEndHold.Target(trackID: "ending", finish: Self.finish, nextItemStarted: { false }).movesToEnd)
+        #expect(!TrackEndHold.Target(
+            trackID: "ending", finish: Self.finish, movesToEnd: false, nextItemStarted: { false }
+        ).movesToEnd)
     }
 
     @Test func aWriteThatWaitsForThePauseHasThatMuchLongerToComplete() {

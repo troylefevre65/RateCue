@@ -84,7 +84,8 @@ extension RateCueApp {
                 heldSwitchItemStarted?.withLock { $0 = true }
             }
             let taken = decoderTracker.ingest(event)
-            // A file player report is that player's audible boundary: look at Music now.
+            // A file player report is that player's audible boundary, or comes some ten seconds
+            // ahead of it for an item that follows another of that player's: look at Music now.
             if filePlayerTracker.ingest(event) { look = true }
             if event.kind == .skipRequested || event.kind == .backRequested {
                 look = true
@@ -109,7 +110,7 @@ extension RateCueApp {
                 if decoderTracker.isItemGoneTo(event.lifecycle) { look = true }
             case .skipRequested, .backRequested: break
             // The file player's records, which `filePlayerTracker` took above.
-            case .fileReported, .filePipelineCreated, .audioQueueBuilt: break
+            case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled: break
             // How Music chose the item's stream. The tracker keeps it; it starts nothing.
             case .streamChosen: break
             // Video items order rendering every few seconds; the tracker sets those records aside.
@@ -465,9 +466,20 @@ extension RateCueApp {
         return FilePlayerCue(trackID: trackID, codec: evidence.codec, rate: evidence.rate)
     }
 
+    /// Where the track now showing ends, for a write made ahead of the next one: the end Music's file
+    /// player scheduled for it, when that player is playing it, and Music's own `finish` otherwise.
+    /// See `PredictedTrackEnd`.
+    func predictedTrackEnd(musicFinish: Double) -> PredictedTrackEnd {
+        PredictedTrackEnd(
+            musicFinish: musicFinish, filePlayer: currentFilePlayerEvidence()?.evidence,
+            streamReportedAt: decoderTracker.latestReportAt
+        )
+    }
+
     /// Records the file player's report as the current track's, so that it stays the track's across a
     /// pause, a seek and a restart. When the report is what the display shows, the session log says so
-    /// once. Nothing here reaches MIDI Setup Switcher.
+    /// once. Nothing here gives MIDI Setup Switcher a format: what reaches it from the file player is
+    /// the end scheduled for the item, through `predictedTrackEnd(musicFinish:)`.
     func applyFilePlayerEvidence() {
         guard let (trackID, evidence) = currentFilePlayerEvidence() else { return }
         if evidence.attributable { filePlayerTracker.attribute(evidence.lifecycle, to: trackID) }
