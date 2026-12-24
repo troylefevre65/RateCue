@@ -23,4 +23,4 @@ Out of scope:
 
 - The local app exchange does not authenticate other processes running as the same user; see [MCP-SPECIFICATION.md](MCP-SPECIFICATION.md).
 - Behavior of third-party model servers configured with `Scripts/local-agent.py`.
-- Development builds are not notarized and have no updater. The update check reports a newer release and installs nothing.
+- Builds made from source are not notarized. The release download is signed with a Developer ID and notarized from 0.9.4. Neither has an updater. The update check reports a newer release and installs nothing.
