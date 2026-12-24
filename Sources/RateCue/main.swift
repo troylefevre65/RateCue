@@ -260,6 +260,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var automaticPanelAttempts = 0
     var automaticPanelRetryAt: TimeInterval?
     var automaticPanelStatus: String?
+    /// The watch for the access to Music's interface, begun when RateCue opens System Settings for it.
+    var accessWatch: Task<Void, Never>?
     /// When macOS last refused a panel read's message to Music while reporting RateCue as trusted.
     /// Cleared by the next read that gets through.
     var musicAccessWithheldAt: Date?

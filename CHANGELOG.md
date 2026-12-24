@@ -4,6 +4,15 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **On macOS 27.3, RateCue opens System Settings where its access to Music's interface is given.** macOS 27.3 shows no question when an app asks for Accessibility access, so **Request Access** did nothing there. On macOS 27.3 and later, **Music Evidence → Accessibility Access…** now has **Open System Settings**. It opens **Privacy & Security → System & App Protection Override**, and the alert lists what to do there: remove RateCue if it is listed, add it, select **Choose Apps**, add Music.
+  - While **Automatically Read Music Panel** is on and macOS does not let RateCue use Music's interface, the menu has the line `⚠ Panel Reader Has No Access to Music: Give Access…`, which opens the same alert. Before, nothing in the menu said so. An update that changes RateCue's signature leaves RateCue without the access until it is given again.
+  - After it has opened System Settings, RateCue looks every two seconds for ten minutes, and shows **RateCue has access to Music's interface** when macOS reports the access. The session log has a line for the opening and a line for the access.
+  - Before macOS 27.3 the alert and **Request Access** are as they were.
+
+  Checked by tests: the address, the steps for each macOS, and the menu line's text. On Dec 23, 2026, on a MacBook Air running macOS 27.3.1, the address brought System Settings to **System & App Protection Override**. Not seen: the access given after the button, and the alert that reports it. RateCue cannot give itself this access, and cannot have macOS 27.3 ask for it: [Music panel estimates](DEVELOPER-ENGINEER.md#music-panel-estimates) has what was tried on that day.
+
 ### Fixed
 
 - **Switch for the Stream Music Steps Up To did nothing for a track Music begins in a stream that is not lossless.** Music can begin a track in its 256 kbit/s stream with a lossless stream set aside, and step up to that some seconds in. The listener reports that the first track after Music is started usually begins this way. RateCue took a stream as set aside only when the stream Music chose in its place was lossless, so with the option on the device still changed format inside such a track.
