@@ -92,7 +92,8 @@ struct StreamStepUpTests {
         })
         #expect(unlisted.rate == 48_000)
         #expect(unlisted.setAsideRate == nil)
-        // A stream that is not lossless was chosen: there is no rate to hold the item's report against.
+        // A stereo stream that is not lossless was chosen: its label gives no rate, and the better
+        // stream is set aside all the same.
         let lossy = try #require(altered {
             $0.replacingOccurrences(of: "BA==      4 ->  1", with: "AQ==      4 ->  1")
                 .replacingOccurrences(
@@ -104,7 +105,171 @@ struct StreamStepUpTests {
         })
         #expect(lossy.kind == .streamChosen)
         #expect(lossy.rate == nil)
-        #expect(lossy.setAsideRate == nil)
+        #expect(lossy.setAsideRate == 96_000)
+        #expect(lossy.setAsideDepth == 24)
+    }
+
+    @Test func readsTheStreamSetAsideForAnItemMusicStartsInAStreamThatIsNotLossless() throws {
+        // The record of December 23, 2026: thirteen streams, five of them given to the startup filter,
+        // which left the 256 kbit/s one.
+        let results = Self.assemble(StreamChoiceFixtures.chosenAtALossyStart)
+        #expect(results.dropLast().allSatisfy { $0 == nil })
+        let event = try #require(results.last ?? nil)
+        #expect(event.kind == .streamChosen)
+        #expect(event.lifecycle == "I/XON.01")
+        #expect(event.rate == nil)
+        #expect(event.depth == nil)
+        #expect(event.setAsideRate == 192_000)
+        #expect(event.setAsideDepth == 24)
+        // The selection logged with it makes the item, as one Music starts in a stream that is not lossless.
+        let selection = try #require(
+            MusicDecoderEventParser.event(message: StreamChoiceFixtures.selectionAtALossyStart, at: Self.base)
+        )
+        #expect(selection.kind == .queuedLossy)
+        #expect(selection.lifecycle == "<0x7a89034000|I/XON.01>")
+
+        // A Dolby Atmos stream is not one Music steps up from: nothing is set aside for it.
+        let atmos = try #require(Self.assemble(StreamChoiceFixtures.chosenAtALossyStart.map {
+            $0.replacingOccurrences(
+                of: "[AudioGroup audio-stereo-256] [mp4a.40.2] [StableID 2ro0xkgyy]",
+                with: "[AudioGroup audio-atmos-2768] [ec-3] [StableID 2ro0xkgyy]"
+            )
+        }).last ?? nil)
+        #expect(atmos.rate == nil)
+        #expect(atmos.setAsideRate == nil)
+
+        // Nor are the streams made from the Atmos mix, which carry a name after the bit rate.
+        for label in [
+            "audio-stereo-256-binaural", "audio-stereo-256-downmix", "audio-stereo-128-binaural",
+            "audio-stereo-128-downmix", "audio-HE-stereo-64-binaural", "audio-HE-stereo-64-downmix",
+        ] {
+            let made = try #require(Self.assemble(StreamChoiceFixtures.chosenAtALossyStart.map {
+                $0.replacingOccurrences(
+                    of: "[AudioGroup audio-stereo-256] [mp4a.40.2] [StableID 2ro0xkgyy]",
+                    with: "[AudioGroup \(label)] [mp4a.40.2] [StableID 2ro0xkgyy]"
+                )
+            }).last ?? nil)
+            #expect(made.rate == nil, "\(label)")
+            #expect(made.setAsideRate == nil, "\(label)")
+            #expect(made.setAsideDepth == nil, "\(label)")
+        }
+
+        // The other plain stereo streams are ones Music steps up from, as the 256 kbit/s one is.
+        for label in ["audio-stereo-128", "audio-HE-stereo-64"] {
+            let plain = try #require(Self.assemble(StreamChoiceFixtures.chosenAtALossyStart.map {
+                $0.replacingOccurrences(
+                    of: "[AudioGroup audio-stereo-256] [mp4a.40.2] [StableID 2ro0xkgyy]",
+                    with: "[AudioGroup \(label)] [mp4a.40.2] [StableID 2ro0xkgyy]"
+                )
+            }).last ?? nil)
+            #expect(plain.setAsideRate == 192_000, "\(label)")
+            #expect(plain.setAsideDepth == 24, "\(label)")
+        }
+    }
+
+    @Test func theStreamSetAsideStandsWhileMusicTakesTheItemUpToIt() throws {
+        // December 23, 2026, as offsets from the record of 16:40:40.108.
+        let tag = "<0x7a89034000|I/XON.01>"
+        var assembler = StreamChoiceAssembler()
+        let choice = try #require(
+            StreamChoiceFixtures.chosenAtALossyStart.compactMap { assembler.take(message: $0, at: Self.base) }.first
+        )
+        var tracker = DecoderLifecycleTracker()
+        tracker.ingest(choice)
+        tracker.ingest(MusicDecoderEvent(kind: .queuedLossy, lifecycle: tag, at: Self.at(0.001)))
+        tracker.ingest(MusicDecoderEvent(kind: .reported, lifecycle: tag, at: Self.at(0.996), rate: 48_000))
+        let atStart = try #require(tracker.stepUpTarget(for: tag))
+        #expect(atStart.rate == 192_000)
+        #expect(atStart.depth == 24)
+        #expect(atStart.chosenRate == nil)
+        #expect(atStart.chosenDepth == nil)
+        #expect(tracker.setAside(for: tag) == atStart)
+        // The item's first report, of a stream that is not lossless, leads to it.
+        #expect(atStart.leads(fromRate: 48_000, depth: nil))
+
+        // 1.1 seconds later Music chooses the 48 kHz stream: a step on the way, and the record of it
+        // sets nothing aside. What was set aside stands, whether the first report is weighed before
+        // that record or after it.
+        let step = tracker.ingest(Self.chosen(1.148, 48_000, 24, item: "I/XON.01"))
+        #expect(step)
+        #expect(tracker.setAside(for: tag) == atStart)
+        #expect(tracker.stepUpTarget(for: tag)?.leads(fromRate: 48_000, depth: nil) == true)
+        #expect(tracker.stepUpTarget(for: tag)?.leads(fromRate: 48_000, depth: 24) == true)
+        // A copy of that record from a read of the log changes nothing.
+        let copy = tracker.ingest(Self.chosen(1.148, 48_000, 24, item: "I/XON.01"))
+        #expect(!copy)
+
+        // Then it chooses the stream it set aside. Nothing is set aside any more, and the item is
+        // still on its way there until its decoder says so.
+        tracker.ingest(Self.chosen(2.242, 192_000, 24, item: "I/XON.01"))
+        #expect(tracker.setAside(for: tag) == nil)
+        #expect(tracker.stepUpTarget(for: tag) == atStart)
+        #expect(tracker.stepUpTarget(for: tag)?.leads(fromRate: 192_000, depth: 24) == false)
+
+        // A choice that is no step on the way ends it: a better stream, or one that is not lossless.
+        var other = tracker
+        other.ingest(Self.chosen(3, 384_000, 24, item: "I/XON.01"))
+        #expect(other.stepUpTarget(for: tag) == nil)
+        other = tracker
+        other.ingest(Self.chosen(3, nil, nil, item: "I/XON.01"))
+        #expect(other.stepUpTarget(for: tag) == nil)
+    }
+
+    @Test func anItemLeadsToTheStreamSetAsideFromTheStreamChosenOrOneBetween() {
+        let fromLossless = DecoderLifecycleTracker.SetAside(
+            rate: 96_000, depth: 24, chosenRate: 48_000, chosenDepth: 24, at: Self.base
+        )
+        #expect(fromLossless.leads(fromRate: 48_000, depth: 24))
+        #expect(fromLossless.leads(fromRate: 88_200, depth: 24))
+        // Not from a lesser stream than the one chosen, from the stream set aside, or from one that is
+        // not lossless.
+        #expect(!fromLossless.leads(fromRate: 48_000, depth: 16))
+        #expect(!fromLossless.leads(fromRate: 44_100, depth: 24))
+        #expect(!fromLossless.leads(fromRate: 96_000, depth: 24))
+        #expect(!fromLossless.leads(fromRate: 192_000, depth: 24))
+        #expect(!fromLossless.leads(fromRate: 48_000, depth: nil))
+
+        let fromLossy = DecoderLifecycleTracker.SetAside(
+            rate: 192_000, depth: 24, chosenRate: nil, chosenDepth: nil, at: Self.base
+        )
+        #expect(fromLossy.leads(fromRate: 48_000, depth: nil))
+        #expect(fromLossy.leads(fromRate: 44_100, depth: nil))
+        #expect(fromLossy.leads(fromRate: 48_000, depth: 24))
+        #expect(fromLossy.leads(fromRate: 192_000, depth: 16))
+        #expect(!fromLossy.leads(fromRate: 192_000, depth: 24))
+        #expect(!fromLossy.leads(fromRate: 384_000, depth: 24))
+    }
+
+    @Test func theWaitGoesOnThroughAStreamBetweenTheOneTheItemBeganInAndTheOneSetAside() {
+        // The item of December 23, 2026: it began in a 48 kHz stream that is not lossless.
+        let wait = StepUpWait(
+            lifecycle: "<0x7a89034000|I/XON.01>", rate: 192_000, depth: 24, startedRate: 48_000, startedDepth: nil,
+            since: 100
+        )
+        #expect(wait.began(rate: 48_000, depth: nil))
+        #expect(!wait.began(rate: 48_000, depth: 24))
+        #expect(wait.state(reportedRate: 48_000, reportedDepth: nil, now: 101) == .waiting)
+        // A lossless stream below the one set aside is a step on the way.
+        #expect(wait.isOnTheWay(rate: 48_000, depth: 24))
+        #expect(wait.isOnTheWay(rate: 192_000, depth: 16))
+        #expect(wait.state(reportedRate: 48_000, reportedDepth: 24, now: 102) == .waiting)
+        #expect(wait.state(reportedRate: 192_000, reportedDepth: 24, now: 108.5) == .arrived)
+        // Another stream that is not lossless, or a better one than was set aside, is neither.
+        #expect(!wait.isOnTheWay(rate: 44_100, depth: nil))
+        #expect(wait.state(reportedRate: 44_100, reportedDepth: nil, now: 102) == .overtaken)
+        #expect(wait.state(reportedRate: 384_000, reportedDepth: 24, now: 102) == .overtaken)
+        #expect(wait.state(reportedRate: 48_000, reportedDepth: nil, now: 100.1 + StepUpWait.maximumWait) == .expired)
+        #expect(wait.state(reportedRate: 48_000, reportedDepth: 24, now: 100.1 + StepUpWait.maximumWait) == .expired)
+
+        // From a lossless start, only a stream better than that one is on the way.
+        let lossless = StepUpWait(
+            lifecycle: Self.item, rate: 192_000, depth: 24, startedRate: 48_000, startedDepth: 24, since: 100
+        )
+        #expect(lossless.isOnTheWay(rate: 96_000, depth: 24))
+        #expect(!lossless.isOnTheWay(rate: 48_000, depth: 24))
+        #expect(!lossless.isOnTheWay(rate: 44_100, depth: 16))
+        #expect(lossless.state(reportedRate: 96_000, reportedDepth: 24, now: 105) == .waiting)
+        #expect(lossless.state(reportedRate: 44_100, reportedDepth: 16, now: 105) == .overtaken)
     }
 
     @Test func otherRecordsAndBrokenOnesGiveNothing() {
@@ -377,6 +542,20 @@ struct StreamStepUpTests {
         #expect(read.stepUpWait == held)
         let written = try #require(String(data: Data(contentsOf: store.url), encoding: .utf8))
         #expect(written.contains("\"stepUpWait\"") && written.contains("\"startsAtRateHz\""))
+
+        // A track that began in a stream that is not lossless: the wait gives its rate and no depth.
+        let lossyStart = MenuDiagnosticsSnapshot.StepUp(StepUpWait(
+            lifecycle: Self.item, rate: 192_000, depth: 24, startedRate: 48_000, startedDepth: nil, since: 100
+        ))
+        try store.write(snapshot(stepUpWait: lossyStart))
+        #expect(try store.read().stepUpWait == lossyStart)
+        let lossyJSON = try #require(String(data: Data(contentsOf: store.url), encoding: .utf8))
+        #expect(lossyJSON.contains("\"startsAtRateHz\"") && !lossyJSON.contains("startsAtBitDepth"))
+        let format = try FormatOutput.make(snapshot(stepUpWait: lossyStart, deviceRate: 192_000))
+        let formatWait = try #require(format["stepUpWait"] as? [String: Any])
+        #expect(formatWait["rateHz"] as? Int == 192_000)
+        #expect(formatWait["startsAtRateHz"] as? Int == 48_000)
+        #expect(formatWait["startsAtBitDepth"] is NSNull)
 
         // Nothing set aside and no wait: neither is written, as in a snapshot from an earlier build.
         try store.write(snapshot(

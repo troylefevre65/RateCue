@@ -63,10 +63,11 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         public let rateHz: Int
         public let bitDepth: Int
         /// The lesser stream the item begins in, which Music's decoder reports until Music steps up.
+        /// `startsAtBitDepth` is absent for a stream that is not lossless.
         public let startsAtRateHz: Int
-        public let startsAtBitDepth: Int
+        public let startsAtBitDepth: Int?
 
-        public init(rateHz: Int, bitDepth: Int, startsAtRateHz: Int, startsAtBitDepth: Int) {
+        public init(rateHz: Int, bitDepth: Int, startsAtRateHz: Int, startsAtBitDepth: Int?) {
             self.rateHz = rateHz
             self.bitDepth = bitDepth
             self.startsAtRateHz = startsAtRateHz

@@ -36,7 +36,8 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// Music's record of how it chose a stream for an item, put together by
         /// `StreamChoiceAssembler`: `rate` and `depth` are the stream chosen, when that is lossless,
         /// and `setAsideRate` and `setAsideDepth` the better lossless stream Music set aside to start
-        /// the item sooner, when it set one aside. `lifecycle` is the item's tag alone, such as
+        /// the item sooner, when it set one aside. With a stream set aside and no `rate`, Music chose
+        /// a stereo stream that is not lossless. `lifecycle` is the item's tag alone, such as
         /// `I/VZU.01`: the record does not give the item's address.
         case streamChosen
 
@@ -102,7 +103,7 @@ public struct MusicDecoderEvent: Equatable, Sendable {
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 11
+    public static let version = 12
     /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
     /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
@@ -675,12 +676,29 @@ public struct DecoderLifecycleTracker: Sendable {
     /// One reading of the record Music logs when it chooses a stream for an item.
     private struct StreamChoice: Equatable, Sendable {
         let at: Date
+        /// When Music last logged a choice for the item: this record, or a later one that left it
+        /// standing.
+        var latestAt: Date
         /// The stream chosen, when it is lossless.
         let rate: Int?
         let depth: Int?
         /// The better lossless stream Music set aside, when it set one aside.
         let setAsideRate: Int?
         let setAsideDepth: Int?
+        /// True once Music has logged its choice of the stream it set aside: it is switching the item
+        /// to that stream.
+        var takenUp = false
+
+        /// Whether a later record for the item leaves this one standing. Music logs a choice again each
+        /// time it moves an item to another stream, and that record sets nothing aside. It is a step on
+        /// the way to the stream this record set aside when it names a lossless stream no better than
+        /// that one. On December 23, 2026 Music took an item from a stream that is not lossless to a
+        /// 48 kHz one and then to the 192 kHz one it had set aside, 1.1 seconds apart.
+        func leavesStanding(_ event: MusicDecoderEvent) -> Bool {
+            guard let setAsideRate, let setAsideDepth, event.setAsideRate == nil,
+                  let rate = event.rate, let depth = event.depth else { return false }
+            return rate < setAsideRate || (rate == setAsideRate && depth <= setAsideDepth)
+        }
     }
 
     /// A stream Music set aside when it chose the stream it starts an item in.
@@ -688,11 +706,22 @@ public struct DecoderLifecycleTracker: Sendable {
         /// The stream set aside: the best lossless one Music listed for the item.
         public let rate: Int
         public let depth: Int
-        /// The lesser stream Music chose, to start the item sooner.
-        public let chosenRate: Int
-        public let chosenDepth: Int
+        /// The lesser stream Music chose, to start the item sooner. Both are nil for a stream that is
+        /// not lossless: its label gives no rate.
+        public let chosenRate: Int?
+        public let chosenDepth: Int?
         /// When Music logged the choice.
         public let at: Date
+
+        /// Whether an item whose decoder reports a stream of `rate` and `depth` is on its way to the
+        /// stream set aside: it plays the stream Music chose, or a lossless one between the two.
+        public func leads(fromRate rate: Int, depth: Int?) -> Bool {
+            // A report of a stream that is not lossless gives no depth.
+            guard let depth else { return chosenRate == nil }
+            let below = rate < self.rate || (rate == self.rate && depth < self.depth)
+            guard let chosenRate, let chosenDepth else { return below }
+            return below && (rate > chosenRate || (rate == chosenRate && depth >= chosenDepth))
+        }
     }
 
     /// Music logs the choice a millisecond before the selection that makes the item. A choice logged
@@ -701,17 +730,31 @@ public struct DecoderLifecycleTracker: Sendable {
 
     public init() {}
 
-    /// The better stream Music set aside when it last chose a stream for `lifecycle`, when it set one
-    /// aside. Music is then expected to switch the item to that stream some seconds after the item
-    /// begins to play. Nil once Music has logged another choice for the item that sets nothing aside,
-    /// as it does when it makes that switch.
+    /// The better stream Music set aside when it chose the stream `lifecycle` starts in, when it set
+    /// one aside. Music is then expected to switch the item to that stream some seconds after the item
+    /// begins to play. Nil once Music has logged its choice of that stream, as it does when it makes
+    /// the switch, or of any stream that is not a step on the way to it.
     public func setAside(for lifecycle: String) -> SetAside? {
+        choice(for: lifecycle).flatMap { $0.takenUp ? nil : $0.aside }
+    }
+
+    /// The stream an item is on its way to: the one Music set aside for it, also once Music has logged
+    /// its choice of that stream. Music's decoder reports the new stream some seconds after that
+    /// record, and an item's first report can be weighed after it: on December 23, 2026 Music logged
+    /// the choice 1.2 seconds after the item's first report.
+    public func stepUpTarget(for lifecycle: String) -> SetAside? {
+        choice(for: lifecycle)?.aside
+    }
+
+    private func choice(for lifecycle: String) -> (aside: SetAside, takenUp: Bool)? {
         guard let name = Self.itemName(of: lifecycle), let choice = streamChoices[name],
-              let chosenRate = choice.rate, let chosenDepth = choice.depth,
               let rate = choice.setAsideRate, let depth = choice.setAsideDepth,
               let made = lifecycles.first(where: { $0.tag == lifecycle })?.madeAt,
               choice.at >= made.addingTimeInterval(-Self.streamChoiceLead) else { return nil }
-        return SetAside(rate: rate, depth: depth, chosenRate: chosenRate, chosenDepth: chosenDepth, at: choice.at)
+        return (
+            SetAside(rate: rate, depth: depth, chosenRate: choice.rate, chosenDepth: choice.depth, at: choice.at),
+            choice.takenUp
+        )
     }
 
     /// The better stream Music set aside for what plays next, when what is next is the lesser stream
@@ -748,11 +791,18 @@ public struct DecoderLifecycleTracker: Sendable {
         if event.kind == .streamChosen {
             // The record names the item by its tag alone, so it is kept beside the items and not in one.
             // The live stream and a read of the log can both deliver it: the later record stands.
-            guard !event.lifecycle.isEmpty, streamChoices[event.lifecycle].map({ $0.at < event.at }) ?? true else {
+            guard !event.lifecycle.isEmpty, streamChoices[event.lifecycle].map({ $0.latestAt < event.at }) ?? true else {
                 return false
             }
+            if var held = streamChoices[event.lifecycle], held.leavesStanding(event) {
+                // A step on the way to the stream set aside: what was set aside stands.
+                held.latestAt = event.at
+                if event.rate == held.setAsideRate, event.depth == held.setAsideDepth { held.takenUp = true }
+                streamChoices[event.lifecycle] = held
+                return true
+            }
             streamChoices[event.lifecycle] = StreamChoice(
-                at: event.at, rate: event.rate, depth: event.depth,
+                at: event.at, latestAt: event.at, rate: event.rate, depth: event.depth,
                 setAsideRate: event.setAsideRate, setAsideDepth: event.setAsideDepth
             )
             if streamChoices.count > Self.capacity, let oldest = streamChoices.min(by: { $0.value.at < $1.value.at }) {
