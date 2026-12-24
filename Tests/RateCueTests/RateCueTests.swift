@@ -804,6 +804,33 @@ struct RateCueTests {
         }
     }
 
+    @Test func systemSettingsIsOpenedAtThePaneTheMacOSGivesTheAccessIn() {
+        func version(_ major: Int, _ minor: Int, _ patch: Int = 0) -> OperatingSystemVersion {
+            OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: patch)
+        }
+        // One address, and not the one of the Accessibility list, which does not hold RateCue.
+        #expect(MusicFormatPanel.accessSettingsURL.absoluteString
+            == "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")
+        for moved in [version(27, 3), version(27, 3, 1), version(27, 4), version(28, 0)] {
+            let steps = MusicFormatPanel.accessSteps(for: moved)
+            #expect(steps.contains("System & App Protection Override"))
+            #expect(steps.contains("choose RateCue"))
+            // macOS keeps RateCue among the apps that asked, and may offer it by that name.
+            #expect(steps.contains("Recently Requested"))
+            #expect(steps.contains("Choose Apps"))
+            #expect(steps.contains("add Music"))
+            // An entry of an earlier version is in the way, and comes out first.
+            let removed = try? #require(steps.range(of: "remove it"))
+            let added = try? #require(steps.range(of: "choose RateCue"))
+            if let removed, let added { #expect(removed.lowerBound < added.lowerBound) }
+        }
+        for earlier in [version(15, 0), version(26, 4), version(27, 2, 1)] {
+            #expect(!MusicFormatPanel.accessSteps(for: earlier).contains("System & App Protection Override"))
+        }
+        #expect(MusicFormatPanel.accessMissingMenuTitle.hasPrefix("⚠ "))
+        #expect(MusicFormatPanel.accessMissingMenuTitle.hasSuffix("…"))
+    }
+
     @Test func panelPermissionGuidanceNamesTheSettingsLocationOfTheMacOSItRunsOn() {
         func guidance(_ major: Int, _ minor: Int, _ patch: Int = 0) -> String {
             MusicFormatPanel.accessibilityGuidance(

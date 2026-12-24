@@ -22,6 +22,53 @@ public enum MusicFormatPanel {
         (macOS.majorVersion, macOS.minorVersion) >= (27, 3)
     }
 
+    /// True where macOS gives the permission in System Settings alone, one controlled app at a
+    /// time, and puts no question for it however it is asked. On Dec 23, 2026, on macOS 27.3.1,
+    /// RateCue asked with no application named, with Music named, in front and in the background:
+    /// macOS showed nothing, System Settings' list did not gain RateCue, and a request of Music's
+    /// interface was refused.
+    ///
+    /// The agent that would put the question looks for `com.apple.developer.assistive-technology`,
+    /// which is for assistive software and is not RateCue's to carry, and logs any other app as
+    /// "notEntitled". What macOS does for such an app is keep it in a list of apps that asked,
+    /// which System Settings has an add menu section for, Recently Requested. On that day the list
+    /// held RateCue, and its time moved at the first look a newly started RateCue took at its
+    /// access, and not when a running RateCue asked again. So RateCue has nothing more to ask:
+    /// it opens the pane and says what to do there.
+    public static var givesAccessInSettingsOnly: Bool {
+        givesAccessPerApp(ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    /// The menu's line while the panel reader is on and macOS does not let RateCue reach Music.
+    public static let accessMissingMenuTitle = "⚠ Panel Reader Has No Access to Music: Give Access…"
+
+    /// The pane of System Settings where the permission is given, as an address System Settings
+    /// opens. It is one address on every macOS RateCue runs on. System Settings on macOS 27.3 has a
+    /// second, `Privacy_AccessibilityApps`, and that one is the Accessibility list, which holds
+    /// screen readers and the like and not RateCue: it was opened by a trial build on Dec 23, 2026,
+    /// and that is where it led.
+    public static let accessSettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
+    )!
+
+    /// What to do in System Settings once RateCue has opened the pane, for the alert that opens it.
+    public static var accessSteps: String {
+        accessSteps(for: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    public static func accessSteps(for macOS: OperatingSystemVersion) -> String {
+        if givesAccessPerApp(macOS) {
+            return """
+                In System & App Protection Override:
+                1. If RateCue is in the list already, remove it. That entry is for an earlier version.
+                2. Click the add button and choose RateCue. macOS may offer it there under Recently Requested. If it does not, choose RateCue from the Applications folder.
+                3. Select Choose Apps, add Music, and click Done.
+                macOS may ask for an administrator's name and password.
+                """
+        }
+        return "In the list System Settings shows, turn RateCue on. Remove it and add it again if it is on already and RateCue still has no access."
+    }
+
     /// One line for the session log and the menu, where it is repeated with each retry.
     public static var accessWithheldSummary: String {
         accessWithheldSummary(for: ProcessInfo.processInfo.operatingSystemVersion)
