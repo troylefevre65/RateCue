@@ -23,8 +23,15 @@ import Foundation
 /// `StartupScore` filter removed the 96 kHz stream, the item began to play in the 48 kHz one, and
 /// 5.3 seconds in Music switched it to the 96 kHz stream, which its decoder reported 13.4 seconds in.
 /// The record Music logged at that switch has no `StartupScore` line and lists only the stream it
-/// went to. That is the one item this reading has been checked against. The record is not
-/// documented, and every field read here is one Music logs as public.
+/// went to.
+///
+/// On December 23, 2026 the first track after Music was told to play began in the 256 kbit/s stream,
+/// which is not lossless: `StartupScore` had removed the 48 kHz and the 192 kHz stream. Music chose
+/// the 48 kHz one 1.1 seconds later and the 192 kHz one 1.1 seconds after that, each with a record
+/// that lists only the stream it went to. Its decoder reported 192 kHz 8.5 seconds after its first
+/// report, and never the 48 kHz lossless stream. Those are the two items this reading has been
+/// checked against. The record is not documented, and every field read here is one Music logs as
+/// public.
 public struct StreamChoiceAssembler: Sendable {
     /// What every piece of the record holds. `MusicDecoderEventParser.predicate` asks for it.
     public static let marker = "fasb_log: ["
@@ -80,6 +87,11 @@ public struct StreamChoiceAssembler: Sendable {
         let audioOnly: Bool
         /// The rate and depth its label gives, for a lossless stereo stream.
         let lossless: (rate: Int, depth: Int)?
+        /// True for a plain stereo stream that is not lossless: `audio-stereo-256`, `audio-stereo-128`
+        /// or `audio-HE-stereo-64`. Its label gives no rate. Not a Dolby Atmos stream, and not the
+        /// `-binaural` and `-downmix` streams that are made from the Atmos mix: Music does not start
+        /// one of those to step up from it.
+        let lossyStereo: Bool
     }
 
     private struct Filter {
@@ -117,7 +129,7 @@ public struct StreamChoiceAssembler: Sendable {
             }
         }
         guard left.count == 1, let chosen = left.first, chosen.audioOnly else { return nil }
-        let better = chosen.lossless.flatMap { setAside(chosen: chosen, started: $0, alternates: alternates, filters: filters) }
+        let better = setAside(chosen: chosen, alternates: alternates, filters: filters)
         return MusicDecoderEvent(
             kind: .streamChosen, lifecycle: item, at: at, rate: chosen.lossless?.rate, depth: chosen.lossless?.depth,
             setAsideRate: better?.rate, setAsideDepth: better?.depth
@@ -126,12 +138,13 @@ public struct StreamChoiceAssembler: Sendable {
 
     /// The stream Music is expected to go to once its startup filter no longer applies: of the streams
     /// that filter was given, the one with the highest peak bit rate, which is what Music's last
-    /// filter keeps. Nil unless the startup filter removed it, and it is a lossless stream at a rate
-    /// no lower than that of the stream chosen.
+    /// filter keeps. Nil unless the startup filter removed it, and it is a lossless stream. The stream
+    /// chosen is a lossless one at no higher a rate, or a stereo stream that is not lossless.
     private static func setAside(
-        chosen: Alternate, started: (rate: Int, depth: Int), alternates: [Int: Alternate], filters: [Filter]
+        chosen: Alternate, alternates: [Int: Alternate], filters: [Filter]
     ) -> (rate: Int, depth: Int)? {
-        guard let index = filters.firstIndex(where: { $0.name == startupFilter }),
+        guard chosen.lossless != nil || chosen.lossyStereo,
+              let index = filters.firstIndex(where: { $0.name == startupFilter }),
               let passed = filters[index].passed, filters[index].offered > filters[index].passedCount else {
             return nil
         }
@@ -142,8 +155,12 @@ public struct StreamChoiceAssembler: Sendable {
         guard let offered, offered.isSuperset(of: passed), passed.contains(chosen.index),
               offered.allSatisfy({ alternates[$0]?.audioOnly == true }),
               let best = offered.compactMap({ alternates[$0] }).max(by: { $0.peak < $1.peak }),
-              !passed.contains(best.index), let better = best.lossless, better.rate >= started.rate,
-              better.rate != started.rate || better.depth > started.depth else { return nil }
+              !passed.contains(best.index), let better = best.lossless else { return nil }
+        if let started = chosen.lossless {
+            guard better.rate >= started.rate, better.rate != started.rate || better.depth > started.depth else {
+                return nil
+            }
+        }
         return better
     }
 
@@ -158,7 +175,13 @@ public struct StreamChoiceAssembler: Sendable {
                 }
                 return (rate, depth)
             }
-        return Alternate(index: index, peak: peak, audioOnly: match.3.contains("[AudioOnly]"), lossless: lossless)
+        // The label ends at the bit rate. A name after it, as in `audio-stereo-256-binaural`, is
+        // another stream.
+        let lossyStereo = match.3.contains(#/\[AudioGroup audio-(?:HE-)?stereo-[0-9]{1,4}\]/#)
+        return Alternate(
+            index: index, peak: peak, audioOnly: match.3.contains("[AudioOnly]"), lossless: lossless,
+            lossyStereo: lossyStereo
+        )
     }
 
     private static func filter(_ line: Substring) -> Filter? {
@@ -208,16 +231,16 @@ public struct StepUpWait: Equatable, Sendable {
     /// The stream Music set aside, which the device is given.
     public let rate: Int
     public let depth: Int
-    /// The stream the item begins in.
+    /// The stream the item begins in. `startedDepth` is nil for one that is not lossless.
     public let startedRate: Int
-    public let startedDepth: Int
+    public let startedDepth: Int?
     /// When the item began to play, or is expected to, as uptime.
     public let since: TimeInterval
     /// The track the item was confirmed for, once it has been.
     public var trackID: String?
 
     public init(
-        lifecycle: String, rate: Int, depth: Int, startedRate: Int, startedDepth: Int, since: TimeInterval,
+        lifecycle: String, rate: Int, depth: Int, startedRate: Int, startedDepth: Int?, since: TimeInterval,
         trackID: String? = nil
     ) {
         self.lifecycle = lifecycle
@@ -234,11 +257,22 @@ public struct StepUpWait: Equatable, Sendable {
         rate == startedRate && depth == startedDepth
     }
 
+    /// Whether a stream of `rate` and `depth` lies between the one the item began in and the one set
+    /// aside: a lossless stream better than the first and lesser than the second. Music can take an
+    /// item through such a stream on its way up, and the wait goes on through it.
+    public func isOnTheWay(rate: Int, depth: Int?) -> Bool {
+        guard let depth else { return false }
+        let belowTarget = rate < self.rate || (rate == self.rate && depth < self.depth)
+        let aboveStart = startedDepth.map { rate > startedRate || (rate == startedRate && depth > $0) } ?? true
+        return belowTarget && aboveStart
+    }
+
     /// Where the wait stands, given the item's latest decoder report.
     public func state(reportedRate: Int?, reportedDepth: Int?, now: TimeInterval) -> State {
         if let reportedRate {
             if reportedRate == rate, reportedDepth == depth { return .arrived }
-            if !began(rate: reportedRate, depth: reportedDepth) { return .overtaken }
+            if !began(rate: reportedRate, depth: reportedDepth),
+               !isOnTheWay(rate: reportedRate, depth: reportedDepth) { return .overtaken }
         }
         return now - since > Self.maximumWait ? .expired : .waiting
     }
