@@ -24,6 +24,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 - [Music's digital volume](#musics-digital-volume)
 - [Processor and memory use](#processor-and-memory-use)
 - [Developer Mode](#developer-mode)
+- [RateCue Remote's helper](#ratecue-remotes-helper)
 - [Experimental MCP adapter](#experimental-mcp-adapter)
 - [Build, test and package](#build-test-and-package)
 - [Related documents](#related-documents)
@@ -54,7 +55,7 @@ The identifier is `org.ratecue.RateCue`. It is written in two places, [`Packagin
 - **The preferences domain.** The app, the CLI and the MCP helper all read and write `org.ratecue.RateCue` through `SettingsStore`.
 - **The request notification**, `org.ratecue.RateCue.appRequest`.
 - **The snapshot check.** A reader of `menu-status.json` trusts it only when the process that wrote it is a running application with this identifier.
-- **What macOS keeps for the app.** Automation and Accessibility grants, the Launch at Login registration and Keychain access are all tied to the identifier and the signature. Changing either makes macOS treat RateCue as a different app. The downloads 0.8.0 to 0.8.3 were built on a Mac without the signing identity and are signed ad hoc. The signature of each is its own code hashes and no two share one: the Accessibility grant given to 0.8.2 [was not taken for 0.8.3](#music-panel-estimates). The downloads up to 0.7.0, and those from 0.8.4 on, carry the `RateCue Local Development` identity. Their designated requirement is the identifier and that certificate, the same from one to the next. Updates between them, from 0.8.4 to 0.8.5, from 0.8.5 to 0.9.0, from 0.9.0 to 0.9.1, from 0.9.1 to 0.9.2 and from 0.9.2 to 0.9.3, [kept the Accessibility access](#music-panel-estimates) on macOS 27.3. A change of signature does not always lose a grant there: the Accessibility access given to 0.8.3 under **System & App Protection Override** [was kept for 0.8.4](#music-panel-estimates).
+- **What macOS keeps for the app.** Automation and Accessibility grants, the Launch at Login registration and Keychain access are all tied to the identifier and the signature. Changing either makes macOS treat RateCue as a different app. The downloads 0.8.0 to 0.8.3 were built on a Mac without the signing identity and are signed ad hoc. The signature of each is its own code hashes and no two share one: the Accessibility grant given to 0.8.2 [was not taken for 0.8.3](#music-panel-estimates). The downloads up to 0.7.0, and those from 0.8.4 to 0.9.3, carry the `RateCue Local Development` identity. Their designated requirement is the identifier and that certificate, the same from one to the next. Updates between them, from 0.8.4 to 0.8.5, from 0.8.5 to 0.9.0, from 0.9.0 to 0.9.1, from 0.9.1 to 0.9.2 and from 0.9.2 to 0.9.3, [kept the Accessibility access](#music-panel-estimates) on macOS 27.3. The download of 0.9.4 is signed with a Developer ID and notarized, which is another signature: macOS takes it for a program it has not met, and the access is given again. A change of signature does not always lose a grant there: the Accessibility access given to 0.8.3 under **System & App Protection Override** [was kept for 0.8.4](#music-panel-estimates).
 
 Until 0.5.0 the identifier was `org.damon.BitStreamManager`. Changing it cost every listener their grants once, and it should not be done again.
 
@@ -235,6 +236,9 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/MusicObserver.swift`](Sources/RateCuePlatform/MusicObserver.swift) | Apple Events to Music: state, track identity, position, reported rate and file location; transport commands; header inspection of an authorized local file. |
 | [`Sources/RateCuePlatform/MusicProcess.swift`](Sources/RateCuePlatform/MusicProcess.swift) | Keeps following the Music process across lookups that come back empty for a moment. The identity of one run of Music: its process identifier and when it started. |
 | [`Sources/RateCuePlatform/DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift) | The parser for the three log records, the lifecycle tracker, the labels it keeps between runs, and the `log stream` feed. |
+| [`Sources/RateCuePlatform/StreamStepUp.swift`](Sources/RateCuePlatform/StreamStepUp.swift) | The record Music logs when it chooses a stream for an item: the stream chosen, the better stream it set aside to start the item sooner, and the wait for Music to step up to that one. |
+| [`Sources/RateCuePlatform/TrackEndHold.swift`](Sources/RateCuePlatform/TrackEndHold.swift) | Where Music is paused for a device switch made at a track's end, and what becomes of the part of the track that is left. |
+| [`Sources/RateCuePlatform/MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift) | Music's own volume, as its scripting dictionary gives it, and the warning when it is below full scale. |
 | [`Sources/RateCuePlatform/DecoderLabelStore.swift`](Sources/RateCuePlatform/DecoderLabelStore.swift) | The file of stream labels kept from one run to the next. |
 | [`Sources/RateCuePlatform/MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing, and the read of the log for the time RateCue was not running. |
 | [`Sources/RateCuePlatform/MusicLogAccess.swift`](Sources/RateCuePlatform/MusicLogAccess.swift) | Why the `log` tool refused, and where this account reads Music's records: the system log or the log helper's file. |
@@ -244,7 +248,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/MenuBarBrand.swift`](Sources/RateCuePlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code: the icon's waveform and target ring, its colors for a dark and a light bar, when it has them, and whether the name stands beside it. |
 | [`Sources/RateCuePlatform/TrackKind.swift`](Sources/RateCuePlatform/TrackKind.swift) | What Music's description of a track's file says about its codec, for a track with no decoder report. |
 | [`Sources/RateCuePlatform/FilePlayerReport.swift`](Sources/RateCuePlatform/FilePlayerReport.swift) | What Music's file player logs about an item it plays: the codec and the rate, for a track Music's scripting interface gives no rate for. |
-| [`Sources/RateCuePlatform/AudioHardware.swift`](Sources/RateCuePlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the two write functions. |
+| [`Sources/RateCuePlatform/AudioHardware.swift`](Sources/RateCuePlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the three write functions. |
 | [`Sources/RateCuePlatform/AudioChangeMonitor.swift`](Sources/RateCuePlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
 | [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The beta switcher: decision, deadline, write, readback, continuity check and predictive timing. |
 | [`Sources/RateCuePlatform/PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift), [`RateConfirmation.swift`](Sources/RateCuePlatform/RateConfirmation.swift) | One combined observation of playback, route and devices; readback polling after a write. |
@@ -274,9 +278,9 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCue/ModelEditor.swift`](Sources/RateCue/ModelEditor.swift), [`VerificationMonitor.swift`](Sources/RateCue/VerificationMonitor.swift) | The Add Model form; the sensor monitor. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
 | [`Scripts`](Scripts) | `check.sh` (the full check), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
-| [`Packaging`](Packaging) | `build-app.sh`, `package-release.sh`, `Info.plist` and the entitlements. |
+| [`Packaging`](Packaging) | `build-app.sh`, `package-release.sh`, `notarize-release.sh`, `Info.plist` and the entitlements. |
 
-`RateCueApp` is one class written in ten files, in the folder `Sources/RateCue`. The split moved its code and changed none of it.
+`RateCueApp` is one class written in thirteen files, in the folder `Sources/RateCue`. The split moved its code and changed none of it.
 
 - **State stays in `main.swift`.** Swift allows a stored property only in the class's own declaration, so every one is declared there. The other files are extensions and hold methods and computed properties.
 - **A member is `private` unless another file uses it.** Swift has no access level for "this class, in any file", so a member that two files share is visible to the whole app target. Keep a new member `private` until a second file needs it.
@@ -437,7 +441,7 @@ or switching path.
 
 ### The parser
 
-The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 11. The stream is started with this predicate and nothing wider:
+The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 12. The stream is started with this predicate and nothing wider:
 
 ```
 process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
@@ -1969,7 +1973,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | Command | Purpose and effects |
 | --- | --- |
 | `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON, and marks the Mac's built-in output (`builtIn`) and the device macOS plays alerts and sound effects through (`playsAlerts`). Neither changes audio settings. |
-| `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. The beta panel option is set in the menu. `--help` says what each option does. |
+| `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. `--auto-read-panel` sets the beta panel option, which the menu has too. `--help` says what each option does. |
 | `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
@@ -1980,7 +1984,7 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `config set --keep-alerts-off-output on\|off` | When macOS plays alerts and sound effects through the device chosen with `--device`, send them to the Mac's built-in output (default on). See [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device). |
 | `check-for-updates` | Ask GitHub for RateCue's releases and compare the newest with this version. Returns JSON. It makes one network request, and downloads and installs nothing. See [Checking for updates](#checking-for-updates). |
 | `authorize-music` | Explicitly request Music Automation permission for the CLI launcher. Music must already be running. |
-| `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>]` | Read a fresh qualified source and route observation. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. Both carry `musicVolume`, [Music's own volume](#musics-digital-volume), read at that moment. |
+| `status`, `check --rate <Hz> --depth <bits> [--device <uid-or-name>] [--device-rate <Hz>]` | Read a fresh qualified source and route observation. `--device-rate` also checks the device's nominal rate. Amber menu estimates are not included. `check` returns 0 for a match, 1 for mismatch or unavailable evidence, and 2 for invalid invocation. Both carry `musicVolume`, [Music's own volume](#musics-digital-volume), read at that moment. |
 | `menu-status` | Read the running menu app's latest title, 16/24-bit posterior probabilities, evidence state, candidate, provenance, conflict/prior flags, automatic-panel status, and the timing of the last predicted switch (`predictedSwitch`) from a local atomic JSON snapshot. It does not interact with Music or audio hardware. |
 | `menu-tooltips` | Print, as JSON, what each row of the menu says when the pointer rests on it. `actions` has one entry for each thing a menu item can start: `action`, the name of its handler, `command`, the command that does the same as `--help` writes it, and `toolTip`. `rows` has one for each row that shows something or opens a submenu: `row` and `toolTip`. The texts are as they are written. A row that also says how things stand, or gives a device's identifier, adds that in the menu. It needs no running app and reads nothing. |
 | `developer status` | Read typed StreamWatch collector, agent, model and report status. Requires Developer Mode. |
@@ -1988,19 +1992,20 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 | `developer report [--open]` | Say where the StreamWatch report is, whether it can be read and how old it is, as JSON. `--open` opens it, as **Open StreamWatch Report** does, and returns 1 when it cannot. |
 | `developer model check` | Ask the endpoint in use whether it answers and offers the model, as **Check Model Endpoint** does. Returns JSON with `readiness` (`ready`, `notConfigured`, `notChecked`, `keyRefused`, `unreachable`, `modelNotOffered`) and exits 0 only when it is `ready`. `notChecked` means the agent's settings name a model and no endpoint address, so there was nothing to ask. A hosted endpoint is asked too, because a person ran the command. |
 | `developer model list` | List the models saved for the StreamWatch agent, where each one runs, and which is in use. Never prints a key. |
-| `developer model add --name <name> --url <endpoint> --model <id>` | Save a model. `--key-stdin` reads an API key from standard input; `--disable-thinking on`, `--cycle-pause <seconds>`; `--allow-internet` is required for a hosted endpoint. |
+| `developer model add --name <name> --url <endpoint> --model <id>` | Save a model. `--key-stdin` reads an API key from standard input, and `--anthropic-login` signs in with the Anthropic CLI's login, with no key stored; `--disable-thinking on`, `--cycle-pause <seconds>`; `--allow-internet` is required for a hosted endpoint. |
 | `developer model edit <name> [options]` | Change a saved model, as **Edit Model…** does: `--name <new-name>`, `--url`, `--model`, `--disable-thinking on\|off`, `--cycle-pause <seconds>`, and one of `--key-stdin`, `--clear-key` or `--anthropic-login`. Only what is named changes. The model in use is written to the agent's settings again and the agent is restarted if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model use <name>` | Point the agent at a saved model and restart it if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model models <name>` | List the models that endpoint offers. |
 | `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
-| `remote status` | Read [RateCue Remote's helper](#ratecue-remotes-helper): `installed`, `agentInstalled`, `loaded`, `running`, `pid`, and from the helper itself `version`, `port`, `handsetCount` and `handsets`. `status` has it in the menu's words. `manageable` is false, with a `note` that says why, for a helper whose answers this RateCue does not read. It changes nothing. |
+| `remote status` | Read [RateCue Remote's helper](#ratecue-remotes-helper): `installed`, `agentInstalled`, `loaded`, `running`, `pid`, and from the helper itself `interfaceFound`, `version`, `port`, `handsetCount` and `handsets`, with `problem` when the handsets could not be listed, in the helper's words. `interfaceFound` is absent for a helper that does not answer in JSON. `status` has it in the menu's words. `manageable` is false, with a `note` that says why, for a helper whose answers this RateCue does not read. It changes nothing. |
 | `remote handsets` | List the paired handsets: `id`, `name`, `pairedAt` and `connected`. |
 | `remote pair` | Have the helper open a pairing for one handset, for two minutes. Prints `pairing`, with `code`, `check`, `seconds` and `link`, and then how it ended: `paired`, with the handset's `id` and `name`, or `closed`. Exits 0 when a handset paired and 1 when none did. A paired handset can control Music. |
 | `remote forget <handset-id>` | Remove a paired handset. It does not ask first, as the menu does. |
 | `remote control <start\|stop\|restart>` | Start, stop or restart the helper's already-installed user LaunchAgent, and print the status that follows. |
 | `log-helper [status\|install\|remove]` | The [log helper](#the-log-helper), for an account that is not an administrator. `status` returns JSON: `installed`, `feedTrusted`, `daemon`, `accountIsAdministrator`, `source` (`systemLog` or `helper`), `lastWriteAt` and `feedPath`. `install` and `remove` ask macOS for an administrator's name and password, or run as they are when the command is run as root. |
 | `log-helper script <install\|remove>` | Print exactly what `install` or `remove` runs as root. |
-| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported. The report and the next format each carry `setAside` when Music set a better stream aside for the item: its rate and depth, and those of the stream chosen. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
+| `log-format` | Read the current Music format events from the unified log, as JSON. |
+| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log, for the last 900 seconds unless `--last` gives another number, 3600 at most: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported. The report and the next format each carry `setAside` when Music set a better stream aside for the item: its rate and depth, and those of the stream chosen. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
 | `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device: the track's rate and kind as Music gives them, with `kindSaysLossy` when the kind names a codec. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
@@ -2720,7 +2725,7 @@ RateCue Remote is a separate program, not yet released. Its helper is a backgrou
 
 **How RateCue asks.** It runs the helper's own command, `ratecue-remote-helper`, from inside the helper's app, with `--json`, and reads the one JSON object on each line ([`RemoteHelper.swift`](Sources/RateCuePlatform/RemoteHelper.swift)). That command talks to the helper on this Mac alone. RateCue opens no connection, holds no key of the helper's, and reads none of its files. Start, stop and restart are `launchctl bootstrap`, `kickstart` and `bootout` on the helper's LaunchAgent, as [Developer Mode](#developer-mode) has them for the StreamWatch services. After a start RateCue waits, five seconds at the most, until the helper itself says that it runs. A restart waits for launchd to let the old one go before it loads the new one.
 
-**When RateCue asks.** Asked for its handsets, the helper looks at Music, as it does for a handset that connects. So RateCue asks only when the **RateCue Remote** submenu is opened, after a handset was paired or removed, and for a `remote handsets` command. Opening RateCue's menu runs nothing of the helper's: it looks for the helper's app, and that is all. `status` reads the helper's files and does not reach the helper, and it is the only thing asked after a start, a stop or a restart.
+**When RateCue asks.** Asked for its handsets, the helper looks at Music, as it does for a handset that connects. So RateCue asks only when the **RateCue Remote** submenu is opened, after a handset was paired or removed, after a pairing was closed or could not be opened, and for a `remote status` or `remote handsets` command. Opening RateCue's menu runs nothing of the helper's: it looks for the helper's app, and that is all. The helper's own `status` reads the helper's files and does not reach the helper, and it is the only thing asked after a start, a stop or a restart.
 
 **Which helper RateCue manages.** Every answer carries `interface`, a number the helper raises when a field leaves or changes its meaning. RateCue reads interface 1. A helper built before it answered in JSON prints sentences for `--json` and acts on the rest of the command, so RateCue asks every helper `status` first, and asks nothing more of one that does not answer with an interface it knows. Such a helper is shown as running or stopped by what launchd says, with a row that says it is older, or newer, than RateCue can manage. It can still be started and stopped.
 
@@ -2728,7 +2733,7 @@ RateCue Remote is a separate program, not yet released. Its helper is a backgrou
 
 **What is kept and logged.** Nothing is kept. The session log has the lines above, and no handset's name or identifier. `menu-status` and the diagnostics carry nothing of the helper. The `remote` commands print the handsets' names and identifiers, so redact their output before sharing it.
 
-Not seen in the running app: the row, and the pairing window with a real pairing in it. The tests hold what the window shows and that the code reads back as the link. The MCP adapter has no tool for the helper: [the table of functions](MCP-SPECIFICATION.md#automation-interface) says why for each.
+Not seen in the running app: the row, and the pairing window with a real pairing in it. The tests hold what the window shows and that the code reads back as the link. The MCP adapter has no tool for the helper: [the table of functions](MCP-SPECIFICATION.md#automation-interface) lists what the command line and the menu have of it.
 
 ## Experimental MCP adapter
 
@@ -2768,8 +2773,8 @@ By default the helper offers seven read-only tools:
 Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds seven control
 tools: `ratecue_playback` (play, pause, next), `ratecue_set_preference`
 (Monitor Music, Auto Switch, MIDI Setup Switcher, Match Bit Depth, Pause Music
-While the Device Switches, Keep Alerts Off the Output Device, Show Rate, Show
-Depth),
+While the Device Switches, Switch for the Stream Music Steps Up To, Keep Alerts
+Off the Output Device, Show Rate, Show Depth),
 `ratecue_set_switch_ahead` (the Switch Ahead lead in milliseconds, or null for
 off), `ratecue_set_launch_at_login`,
 `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture`,
@@ -2926,7 +2931,7 @@ bundle without replacing an existing app.
 
 **Entitlements.** [`Packaging/RateCue.entitlements`](Packaging/RateCue.entitlements) requests Apple Events automation, the camera and audio input. The last two are for the optional sensors. The build is not sandboxed.
 
-**Packaging a release.** `sh Packaging/package-release.sh` builds the bundle, then writes a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/`. That is how the release download is made. Like `build-app.sh`, it signs with `RateCue Local Development` when the Mac holds that identity, and ad hoc when it does not. It is not notarized.
+**Packaging a release.** `sh Packaging/package-release.sh` builds the bundle, then writes a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/`. That is how the release downloads up to 0.9.3 were made. Like `build-app.sh`, it signs with `RateCue Local Development` when the Mac holds that identity, and ad hoc when it does not. It is not notarized. From 0.9.4 the download is made by `Packaging/notarize-release.sh`, which is next.
 
 **A notarized release.** `sh Packaging/notarize-release.sh` is for the Mac that holds a Developer ID. It looks for one Developer ID Application identity in the keychain and for a `notarytool` keychain profile, `ratecue-notary` unless `RATECUE_NOTARY_PROFILE` names another, and stops before the build when either is missing. It then runs `build-app.sh` with that identity, checks that both programs carry the hardened runtime and a secure timestamp, sends an archive of the app to Apple with `notarytool submit --wait`, staples Apple's ticket to the app, asks Gatekeeper with `spctl`, and writes `RateCue-<version>.zip` and its checksum from the stapled app. The app is then taken out of that archive and verified once more. Apple's log of the submission is kept beside the archive as `RateCue-<version>-notary.log`. When Apple or Gatekeeper refuses, no archive is left.
 
@@ -2948,6 +2953,9 @@ The Swift tests need no Music subscription, Automation permission or audio hardw
 | --- | --- |
 | [`RateCueTests.swift`](Tests/RateCueTests/RateCueTests.swift) | The broad suite: evidence ranking, the bit-depth model, alignment, the display, Apple Event construction, transport, fixtures, the switcher, the `check` command and switch trials. |
 | [`DecoderLifecycleTests.swift`](Tests/RateCueTests/DecoderLifecycleTests.swift) | The parser and the lifecycle tracker. |
+| [`StreamStepUpTests.swift`](Tests/RateCueTests/StreamStepUpTests.swift) | Switch for the Stream Music Steps Up To: the record Music logs when it chooses a stream, what the tracker keeps of it, and the wait for Music to take up the stream it set aside. [`StreamChoiceFixtures.swift`](Tests/RateCueTests/StreamChoiceFixtures.swift) has the records Music logged for one item, with no track metadata. |
+| [`TrackEndHoldTests.swift`](Tests/RateCueTests/TrackEndHoldTests.swift) | Pause Music While the Device Switches, at a track's end: when the pause goes out, and when Music is moved to the end of the track it holds. |
+| [`MusicLogHelperTests.swift`](Tests/RateCueTests/MusicLogHelperTests.swift) | The log helper: what is installed as root, what the daemon does, and how RateCue reads its file, with stand-ins for `log`, `chown` and `launchctl`. Nothing in it runs as root. |
 | [`KeptLabelsTests.swift`](Tests/RateCueTests/KeptLabelsTests.swift) | The stream labels kept between runs: what is kept, what a label read back may do, the file, and the values `menu-status` and the MCP tool `ratecue_get_format` give for them. |
 | [`TrackTransitionRegressionTests.swift`](Tests/RateCueTests/TrackTransitionRegressionTests.swift) | Track transitions (skips, steps back, replays, early buffering, a track that changes format after a cold start), replayed from log lines shaped like Music's. The sequences recorded on Dec 4, 2026 are under "Captured 2026-12-04". |
 | [`MusicLogEvidenceTests.swift`](Tests/RateCueTests/MusicLogEvidenceTests.swift) | The `log show` backfill and its probe timing. |

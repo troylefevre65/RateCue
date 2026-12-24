@@ -4,7 +4,7 @@ RateCue was built by watching what the Music app does and writing a rule for eac
 
 **What this rests on.**
 
-- Observations made from Nov 27 to Dec 20, 2026, by one listener with one catalog.
+- Observations made from Nov 27 to Dec 23, 2026, by one listener with one catalog.
 - Two Macs. A Mac mini with a Schiit Eitr 2 (macOS 27.2 and 27.2.1, and 27.3 from Dec 14), where an item's decoder report came as the item began to sound. A MacBook Air playing through its own speakers (macOS 27.2.1, Music 1.7.2), where Music ran two players and reported the next item ahead.
 - None of it comes from Apple's documentation. The log records, tags and labels are Music's internals. They are not a published interface, and an update of Music or of macOS may change any of them.
 - Most of the raw logs are gone. macOS kept Music's records for hours, and the log helper keeps its copy for 12 to 24. What remains is the guide's account, with excerpts, and the tests, which hold many records as Music logged them.

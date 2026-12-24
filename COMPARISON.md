@@ -10,7 +10,7 @@ It was compiled on 29 November 2026 from each project's own README or product pa
 - **It knows what is coming.** Music buffers the next track early and logs the format it chose. RateCue shows that before the track starts.
 - **It treats bit depth as part of the format.** The depth comes from the same decoder record as the rate, and the device is never set narrower than the source.
 - **It stays out of the audio.** No driver, no tap, no exclusive lock, no pausing your music. It reads, and it changes the one device setting you could change yourself in Audio MIDI Setup.
-- **It is the youngest and least proven of the group.** One Mac, one DAC, built from source, and no bit-perfect claim.
+- **It is the youngest and least proven of the group.** One Mac with a DAC and one without, a notarized download only since 0.9.4, and no bit-perfect claim.
 
 ## Four ways to solve the problem
 
@@ -41,7 +41,7 @@ That is a judgment about RateCue's goal, not about theirs. The tools in the thir
 | [LosslessCompanion](https://github.com/Talon-Lee/LosslessCompanion) | GPL-3.0. macOS 26+, build from source. | Not stated in its README. | A companion player. Local files play exclusively with a checksum after every track; for streams the DAC's rate follows the song, and Hog mode bridges Music through a virtual device (adapted from BlackHole) into the exclusively held DAC. | In Hog mode, yes. Installing the device restarts `coreaudiod`. |
 | [MusEQ](https://museq-app.com/bit-perfect-apple-music) | Commercial subscription. Source and license not stated. macOS 14+. | Not stated. | Says it switches the device "before the next sample plays", uses exclusive-mode Core Audio "when possible", and adds a headphone EQ. States no virtual driver. No measurements are published. | With the EQ on, by its own description. How it reaches exclusive mode is not stated. |
 | [Windows Lossless Switcher](https://github.com/jordanmgibson/WindowsLosslessSwitcher) | GPL-3.0. Windows. | Looks the track up in Apple Music's web catalog; falls back to the cached file. | Sets the Windows playback device's format. | No |
-| **RateCue** | GPL-3.0-only. macOS 15+, development preview, a download for each release, not notarized. | Follows Music's decoder records through `log stream`, attributes each to a track, and cross-checks it against the variant Music buffered and Music's own track rate. | Shows the format with its certainty and the next track's format. Optionally sets the device's sample rate and bit depth, guarded and with readback. | No |
+| **RateCue** | GPL-3.0-only. macOS 15+, development preview, a download for each release, signed with a Developer ID and notarized from 0.9.4. | Follows Music's decoder records through `log stream`, attributes each to a track, and cross-checks it against the variant Music buffered and Music's own track rate. | Shows the format with its certainty and the next track's format. Optionally sets the device's sample rate and bit depth, guarded and with readback. | No |
 
 Also in the family: [Spectrum Scope](https://github.com/en96321/Spectrum-Scope), a spectrum visualizer with a rate switcher built in; forks of LosslessSwitcher for [macOS 27](https://github.com/cchen7/LosslessSwitcher) and for [Tidal](https://github.com/smrichards/LosslessSwitcher-TIDAL); and [mac2roon](https://github.com/diro/mac2roon), which streams Music into a Roon zone.
 
@@ -90,8 +90,8 @@ RateCue has a companion, [StreamWatch](https://github.com/troylefevre65/StreamWa
 
 ## Where the others are ahead
 
-- **Maturity and reach.** LosslessSwitcher has four years of use on many Macs and DACs. RateCue is a development preview that has run on one Mac with one DAC.
-- **Installation.** HiFi Companion ships signed, notarized builds that update themselves. LosslessSwitcher, SyncHz, Hertzwise and Nativerate ship downloads. RateCue ships a download for each preview release. It is not notarized, so macOS refuses the first launch until it is allowed in System Settings, and it does not update itself.
+- **Maturity and reach.** LosslessSwitcher has four years of use on many Macs and DACs. RateCue is a development preview that has run on two Macs, one of them with a DAC.
+- **Installation.** HiFi Companion ships signed, notarized builds that update themselves. LosslessSwitcher, SyncHz, Hertzwise and Nativerate ship downloads. RateCue ships a download for each preview release, signed with a Developer ID and notarized from 0.9.4, and it does not update itself.
 - **Proof of bit-perfect output.** Nativerate reports a digital loopback test in which every sample matched, and LosslessCompanion reports a stream matching the local file sample for sample apart from Music's fade-in at the start. RateCue makes no bit-perfect claim. Green describes what Music is decoding, not what reaches the DAC.
 - **The first moment of a track.** As it ships, RateCue sets the device after the decoder reports, so the device is still at the old format as the track begins. Its switch-ahead option, off by default, closes that gap: it sets the device just before a track ends, and as soon as Music is told to skip or to go back. It is in beta and has run on one interface, a Schiit Eitr 2. Seamless Rate Switcher, and Nativerate in Exclusive Mode, remove the gap today by pausing Music while the DAC switches. RateCue has a beta option that does the same for the write it makes before a track ends; it has run on the same interface.
 - **Older macOS.** LosslessSwitcher runs from macOS 11.4. RateCue needs macOS 15.
