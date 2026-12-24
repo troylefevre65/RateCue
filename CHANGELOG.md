@@ -2,12 +2,19 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.9.4] - 2026-12-23
 
 ### Changed
 
+- **The download is signed with a Developer ID and notarized by Apple.** 0.9.4 is the first that is. The downloads up to 0.9.3 were not notarized, and macOS refused their first launch until **Open Anyway** was clicked in System Settings. For this one macOS asks once whether to open an app that was downloaded.
+  - **The signature changes with it,** so macOS takes 0.9.4 for a program it has not met. After the update macOS may ask again whether RateCue may control Music, and the access to Music's interface has to be given again for the panel readers, which the next entry is for. Settings are kept, and so is the log helper.
+  - The archive is made by `Packaging/notarize-release.sh`. It leaves no archive unless Apple accepted the app, Apple's ticket is stapled to it and Gatekeeper's assessment passes. It was first run against Apple's service on Dec 23, 2026, when Apple accepted a trial build after 27 minutes.
+  - The build number goes from 20 to 31. The numbers between were trial builds on the development Mac, and none was given out.
+
+  Seen on Dec 23, 2026, on a MacBook Air with macOS 27.3.1, where a build signed this way replaced 0.9.3: the log helper's feed stayed live and the login item stayed on. macOS's record for RateCue was reset before that install, so it does not show what the update alone does to the access. Not seen: the first launch of the download from Finder.
+
 - **On macOS 27.3, RateCue opens System Settings where its access to Music's interface is given.** macOS 27.3 shows no question when an app asks for Accessibility access, so **Request Access** did nothing there. On macOS 27.3 and later, **Music Evidence → Accessibility Access…** now has **Open System Settings**. It opens **Privacy & Security → System & App Protection Override**, and the alert lists what to do there: remove RateCue if it is listed, add it, select **Choose Apps**, add Music.
-  - While **Automatically Read Music Panel** is on and macOS does not let RateCue use Music's interface, the menu has the line `⚠ Panel Reader Has No Access to Music: Give Access…`, which opens the same alert. Before, nothing in the menu said so. An update that changes RateCue's signature leaves RateCue without the access until it is given again.
+  - While **Automatically Read Music Panel** is on and macOS does not let RateCue use Music's interface, the menu has the line `⚠ Panel Reader Has No Access to Music: Give Access…`, which opens the same alert. Before, nothing in the menu said so. An update that changes RateCue's signature, as this one does, can leave RateCue without the access until it is given again.
   - After it has opened System Settings, RateCue looks every two seconds for ten minutes, and shows **RateCue has access to Music's interface** when macOS reports the access. The session log has a line for the opening and a line for the access.
   - Before macOS 27.3 the alert and **Request Access** are as they were.
 
@@ -421,6 +428,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.9.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.4
 [0.9.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.3
 [0.9.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.2
 [0.9.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.1
