@@ -2709,7 +2709,7 @@ switching.
 
 ## RateCue Remote's helper
 
-RateCue Remote is a separate program, not yet released. Its helper is a background app on the Mac that lets a paired handset on the home network control Music, and it has its own user LaunchAgent, `org.ratecue.remote.helper`. RateCue shows that helper and manages it, and is not needed by it. The **RateCue Remote** row is in the menu when the helper's app is in `~/Applications` or `/Applications`, and otherwise nothing of this is shown or run.
+RateCue Remote is a separate program, public since Dec 24, 2026 as a development preview, at [github.com/troylefevre65/RateCue-Remote](https://github.com/troylefevre65/RateCue-Remote). Its helper is a background app on the Mac that lets a paired handset on the home network control Music, and it has its own user LaunchAgent, `org.ratecue.remote.helper`. RateCue shows that helper and manages it, and is not needed by it. The **RateCue Remote** row is in the menu when the helper's app is in `~/Applications` or `/Applications`, and otherwise nothing of this is shown or run.
 
 ```sh
 "$ratecue" remote status
