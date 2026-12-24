@@ -7,7 +7,7 @@ Use macOS 15 or later with a Swift 6 toolchain. The contributor checks do not ne
 3. Run `sh Scripts/check.sh` from the repository root. Use `swift test --filter '<test-name>'` for focused iteration. The full check rebuilds and signs `dist/RateCue.app` with the stable local `RateCue Local Development` identity when available; set `RATECUE_SIGN_IDENTITY` for a different identity. Otherwise it warns and falls back to ad-hoc signing.
 4. Share the change with its purpose, test results, and any remaining live test conditions. Keep unrelated edits in separate commits.
 
-If hosted on GitHub, the [macOS workflow](.github/workflows/check.yml) runs the same checks for pushes and pull requests.
+If hosted on GitHub, the [macOS workflow](.github/workflows/check.yml) runs the same checks once for each pull request. A push starts none, so a commit pushed straight to `main` is not checked there: start the workflow by hand from the Actions page, or with `gh workflow run check.yml`.
 
 ## Code map
 

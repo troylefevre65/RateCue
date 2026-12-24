@@ -1,6 +1,13 @@
 name: macOS checks
 
-on: [push, pull_request]
+# Once for each pull request, on the change as it would be merged, and by hand from the Actions page.
+# A push starts none. Until Dec 23, 2026 a push started one too, so a change was checked three times:
+# for its branch, for its pull request and for main after the merge. GitHub is short of macOS runners,
+# cancels a job that has none after 15 minutes and reports that as a failure, so each run that tested
+# the same change again was one more such report.
+on:
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
