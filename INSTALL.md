@@ -6,9 +6,9 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.9.3.zip` from the [0.9.3 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.9.3) and double-click it to unzip.
+1. Download `RateCue-0.9.4.zip` from the [0.9.4 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.9.4) and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
-3. macOS will say it could not verify RateCue. That is expected: this preview is not notarized by Apple. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once. If your account on the Mac is not an administrator, macOS asks for credentials along the way, and you may have to do this step from an administrator account: see [If something goes wrong](#if-something-goes-wrong).
+3. macOS asks whether to open RateCue, because it was downloaded. Confirm. You do this once. From 0.9.4 the download is signed with a Developer ID and notarized by Apple, which is what lets macOS open it. A download before 0.9.4 is not notarized, and macOS says it could not verify RateCue: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
 5. macOS asks whether RateCue may control Music. Click **Allow**. RateCue uses this to read what is playing.
 
@@ -47,17 +47,17 @@ macOS 27.3 moved this permission and gives it one app at a time. This is what wa
 
 - **System Settings → Privacy & Security → Accessibility** no longer lists RateCue. It holds only apps with an Accessibility designation, such as screen readers, and on that Mac it was empty.
 - RateCue is given access under **Privacy & Security → System & App Protection Override**. There you choose which apps RateCue may control. It needs Music and nothing else.
-- **Request Access** in the RateCue menu showed nothing. macOS did not show its prompt, and RateCue 0.8.3 did not open System Settings itself. A RateCue later than 0.9.3 opens it: see step 1.
+- **Request Access** in the RateCue menu showed nothing. macOS did not show its prompt, and RateCue 0.8.3 did not open System Settings itself. From 0.9.4 RateCue opens it: see step 1.
 
 To give RateCue access, when **Music Evidence → Accessibility Access…** says that it is not enabled:
 
-1. Open **System Settings → Privacy & Security → System & App Protection Override**. In a RateCue later than 0.9.3, **Music Evidence → Accessibility Access…** has **Open System Settings**, which opens that pane and lists these steps.
+1. Open **System Settings → Privacy & Security → System & App Protection Override**. From 0.9.4, **Music Evidence → Accessibility Access…** has **Open System Settings**, which opens that pane and lists these steps.
 2. If RateCue is already in the list, remove it. macOS is not taking that entry for the version you are running.
 3. Add RateCue. macOS may offer it in the add menu under **Recently Requested**. If it does not, choose it from the Applications folder. macOS shows **Choose Apps for “RateCue.app” to Control**. Click **Choose Apps**. **Override System Protections** would let RateCue control the whole Mac, which it does not need.
 4. Add **Music** to the apps RateCue may control, and click **Done**. Music is added at **Ask First**. That is enough for step 5, and macOS then asks once more at the first panel read: see below.
-5. In the RateCue menu choose **Music Evidence → Accessibility Access…**. It says that access is enabled. A RateCue later than 0.9.3 that opened System Settings for you says so itself, with **RateCue has access to Music's interface**, when the access comes within ten minutes.
+5. In the RateCue menu choose **Music Evidence → Accessibility Access…**. It says that access is enabled. From 0.9.4, a RateCue that opened System Settings for you says so itself, with **RateCue has access to Music's interface**, when the access comes within ten minutes.
 
-macOS may ask for an administrator's name and password in steps 2 to 4. RateCue cannot do those steps for you, and macOS 27.3 has no question that RateCue could bring up in their place: this access is given in System Settings only. While **Automatically Read Music Panel** is on and RateCue is without the access, a RateCue later than 0.9.3 says so in its menu, with the line `⚠ Panel Reader Has No Access to Music: Give Access…`. That line opens the same alert.
+macOS may ask for an administrator's name and password in steps 2 to 4. RateCue cannot do those steps for you, and macOS 27.3 has no question that RateCue could bring up in their place: this access is given in System Settings only. While **Automatically Read Music Panel** is on and RateCue is without the access, RateCue says so in its menu from 0.9.4, with the line `⚠ Panel Reader Has No Access to Music: Give Access…`. That line opens the same alert.
 
 The sheet in step 4 has a **Live Activity** switch. macOS says there that RateCue's activity always appears in the menu bar while it is controlling another app, and that the switch adds a Live Activity.
 
@@ -127,6 +127,10 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
+**The update to 0.9.4 changes the signature.** 0.9.4 is the first download signed with a Developer ID and notarized. macOS identifies it by a requirement that no earlier download meets, so expect to give RateCue its access again. Approve the Automation prompt when RateCue first reads Music. If you use the panel readers, give the Accessibility access again: from 0.9.4 the menu says when it is missing and leads to where it is given. The log helper, if you installed it, is kept. The downloads from 0.9.4 on share this signature.
+
+Seen on Dec 23, 2026, on a MacBook Air with macOS 27.3.1, where a build signed this way replaced 0.9.3 from a standard account: the log helper's feed stayed live, the login item stayed on, and the Accessibility access was not enabled. macOS's record for RateCue had been reset before that install, so this does not show what the update alone does.
+
 Accessibility access, if you gave it, does not always come through an update. After one, choose **Music Evidence → Accessibility Access…**. If it says that access is not enabled, give it again. On macOS 27.3 follow [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273).
 
 Both outcomes have been seen on one Mac mini with macOS 27.3, in eight updates: two on Dec 14, 2026, one on Dec 15, two on Dec 18, and one each on Dec 20, Dec 21 and Dec 23.
@@ -190,8 +194,9 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 
 ## If something goes wrong
 
-- **There is no "Open Anyway" button.** Try to open RateCue once more so that macOS records the block, then look again in **Privacy & Security**. Or remove the download flag in Terminal: `xattr -dr com.apple.quarantine /Applications/RateCue.app`
-- **RateCue will not open from an account that is not an administrator.** When macOS asks for credentials, enter an administrator's name and password. If RateCue still does not open, sign in to an administrator account on the same Mac, open RateCue from Applications there and approve it as in step 3, then go back to your own account and open it. The second way is the one that has been seen to work, on Dec 5, 2026 with 0.4.1 on a MacBook Air. From a standard account macOS asked for credentials, they were entered, and RateCue did not open. Once it had been opened from an administrator account, it opened from the standard account too. It is not known whether the credentials were entered correctly, and they were not tried a second time, so entering them correctly may be all that is needed. This has been seen on that one Mac.
+- **macOS says it could not verify RateCue.** That is a download before 0.9.4, which is not notarized. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once. If your account on the Mac is not an administrator, macOS asks for credentials along the way, and you may have to do it from an administrator account, as two lines below. From 0.9.4 the download is notarized and this should not come up. If it does, check the download as in [Checking the download](#checking-the-download-optional).
+- **There is no "Open Anyway" button, with a download before 0.9.4.** Try to open RateCue once more so that macOS records the block, then look again in **Privacy & Security**. Or remove the download flag in Terminal: `xattr -dr com.apple.quarantine /Applications/RateCue.app`
+- **A download before 0.9.4 will not open from an account that is not an administrator.** When macOS asks for credentials, enter an administrator's name and password. If RateCue still does not open, sign in to an administrator account on the same Mac, open RateCue from Applications there and approve it as in step 3, then go back to your own account and open it. The second way is the one that has been seen to work, on Dec 5, 2026 with 0.4.1 on a MacBook Air. From a standard account macOS asked for credentials, they were entered, and RateCue did not open. Once it had been opened from an administrator account, it opened from the standard account too. It is not known whether the credentials were entered correctly, and they were not tried a second time, so entering them correctly may be all that is needed. This has been seen on that one Mac.
 - **Every track stays an amber estimate, and the menu says `⚠ Formats Stay Estimates: This Account Is Not an Administrator…`.** Your account is a standard one, and macOS lets only an administrator account read the system log. Choose that line and install the log helper, or use an administrator account: see [The log helper](#the-log-helper-for-an-account-that-is-not-an-administrator). Seen on Dec 10, 2026 with 0.7.0 on a MacBook Air running macOS 27.2.1.
 - **No format appears.** Check that **Monitor Apple Music** is on and that Music is playing. Then check **System Settings → Privacy & Security → Automation** and make sure Music is enabled under RateCue.
 - **Request Access shows nothing, or the Accessibility list in System Settings is empty.** On macOS 27.3 RateCue is given access under **Privacy & Security → System & App Protection Override**, for Music only: see [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273). Seen on Dec 14, 2026 with 0.8.3 on a Mac mini running macOS 27.3.
@@ -204,10 +209,18 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.9.3.zip
+shasum -a 256 ~/Downloads/RateCue-0.9.4.zip
 ```
 
 Compare the result with the SHA-256 on the release page.
+
+From 0.9.4 the app is notarized, and macOS can be asked what it makes of the copy in Applications:
+
+```sh
+spctl --assess --type execute -vv /Applications/RateCue.app
+```
+
+It answers `accepted` and `source=Notarized Developer ID`.
 
 ## Building it yourself
 
