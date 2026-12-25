@@ -259,6 +259,7 @@ public final class MCPServer: @unchecked Sendable {
         case AppExchange.Failure.musicUnavailable: "Music is not running or Automation access is unavailable."
         case is AppExchange.Failure: "The RateCue menu app could not complete the request."
         case is FirstTrackTrace.TraceError: "The first-track trace is invalid."
+        case is StreamWatchDeveloper.Error: "macOS did not start or stop the StreamWatch service."
         default: "Menu snapshot is malformed or inconsistent."
         }
     }

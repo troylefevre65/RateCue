@@ -234,9 +234,10 @@ public struct RemoteHelper: Sendable {
         guard result.status == 0 else { throw Error(message: Self.message(result)) }
     }
 
-    /// Waits, five seconds at the most, for launchd to have the agent loaded or not.
+    /// Waits, ten seconds at the most, for launchd to have the agent loaded or not. launchd kills a
+    /// program that has not ended five seconds after it was told to.
     private func awaitAgent(loaded: Bool) {
-        for _ in 0..<25 {
+        for _ in 0..<50 {
             if agentState().loaded == loaded { return }
             pause(0.2)
         }

@@ -393,6 +393,19 @@ struct RemoteHelperTests {
         #expect(snapshot.running)
     }
 
+    @Test func aHelperThatLaunchdHasToKillIsWaitedFor() throws {
+        // launchd takes a little over five seconds for that, and a look is made every 0.2.
+        let mac = try FakeMac()
+        mac.loaded = true
+        mac.started = true
+        mac.looksBeforeItIsGone = 30
+        let snapshot = try mac.helper.control(.restart)
+        let load = try #require(mac.asked.firstIndex { $0.count > 1 && $0[1] == "bootstrap" })
+        let unload = try #require(mac.asked.firstIndex { $0.count > 1 && $0[1] == "bootout" })
+        #expect(mac.asked[unload..<load].filter { $0[1] == "print" }.count == 31)
+        #expect(snapshot.running)
+    }
+
     @Test func restartingAStoppedHelperStartsIt() throws {
         let mac = try FakeMac()
         let snapshot = try mac.helper.control(.restart)

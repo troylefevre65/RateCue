@@ -84,17 +84,20 @@ public struct StreamWatchDeveloper: Sendable {
     private let userID: uid_t
     private let runner: Runner
     private let anthropicCLI: String?
+    private let pause: @Sendable (TimeInterval) -> Void
 
     public init(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         userID: uid_t = getuid(),
         runner: @escaping Runner = StreamWatchDeveloper.run,
-        anthropicCLI: String? = StreamWatchModels.findAnthropicCLI()
+        anthropicCLI: String? = StreamWatchModels.findAnthropicCLI(),
+        pause: @escaping @Sendable (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
     ) {
         self.homeDirectory = homeDirectory
         self.userID = userID
         self.runner = runner
         self.anthropicCLI = anthropicCLI
+        self.pause = pause
     }
 
     public var reportURL: URL {
@@ -155,17 +158,31 @@ public struct StreamWatchDeveloper: Sendable {
                 guard result.status == 0 || !serviceSnapshot(service).loaded else {
                     throw Error(message: commandMessage(result))
                 }
+                awaitUnloaded(service)
             }
         case .restart:
             guard state.installed else { throw Error(message: "\(service.rawValue.capitalized) LaunchAgent is not installed.") }
             if state.loaded {
                 _ = runner(["/bin/launchctl", "bootout", target])
-                Thread.sleep(forTimeInterval: 1)
+                awaitUnloaded(service)
             }
             let result = runner(["/bin/launchctl", "bootstrap", "gui/\(userID)", plist.path])
             guard result.status == 0 else { throw Error(message: commandMessage(result)) }
         }
         return snapshot(checkLLM: false)
+    }
+
+    /// How long a stop or a restart waits, at the most, until launchd has let go of a service. launchd
+    /// kills a program that has not ended five seconds after it was told to.
+    public static let longestWait: TimeInterval = 10
+
+    /// launchd answers `bootout` while the program is still ending, and refuses to load the service
+    /// again before it is gone. The collector looks once a second whether it was told to end.
+    private func awaitUnloaded(_ service: Service) {
+        for _ in 0..<Int(Self.longestWait / 0.2) {
+            guard serviceSnapshot(service).loaded else { return }
+            pause(0.2)
+        }
     }
 
     public static func parseEnvironment(_ text: String) -> [String: String] {

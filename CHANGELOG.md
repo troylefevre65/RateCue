@@ -10,6 +10,12 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
   Seen on Dec 25, 2026, with 0.10.0 on a Mac mini, and the same on a MacBook Air. Checked with the built app: `sh Scripts/check.sh` now starts both programs by their own path and through a link.
 
+- **Restarting a StreamWatch service waits until the old one is gone.** launchd answers a stop while the program is still ending, and refuses to start the service again before it is gone: `Bootstrap failed: 5: Input/output error`. RateCue waited one second. The collector looks once a second whether it was told to end, so that could be too short, and the collector would have stayed stopped. **Restart Collector**, **Restart Agent**, a change of the agent's model, `developer control` and the MCP adapter's `ratecue_streamwatch_control` now ask launchd every 0.2 seconds whether the service is gone, for ten seconds at the most. A stop waits in the same way, so that the status it gives says stopped.
+  - **In the MCP adapter,** `ratecue_streamwatch_control` has 15 seconds for its answer, where it had 8. A start or a stop that launchd refuses is answered with `macOS did not start or stop the StreamWatch service.` It was answered with a sentence about the menu's snapshot, which had nothing to do with it.
+  - **The wait for RateCue Remote's helper is ten seconds too,** where it was five. launchd kills a program that has not ended after five seconds, which is a moment too late for a wait of five.
+
+  Not seen in RateCue: StreamWatch's installer, which did not wait at all, met the fault on Dec 25, 2026. Measured on that day with macOS 27.3.1 and two trial programs: one that took a second to end was gone 1.15 seconds after the stop, and one that never ended after 5.16. The tests use a stand-in for launchd that behaves so.
+
 - **For developers: the tests leave no files in `~/Library/Preferences`.** The tests that need settings took a preference domain with a name of its own and removed it when they ended. macOS keeps an empty file for such a domain, and writes it again when it is deleted straight away. On Dec 25, 2026 there were 1,379 of them on one Mac. The settings of a test are now in a temporary folder, which goes with the test. The files that earlier runs left are named `RateCue.tests.*.plist`. They are empty, and they can be deleted.
 
   Checked by a full run of `sh Scripts/check.sh`: the folder had as many files after it as before. Nothing in the app is changed.

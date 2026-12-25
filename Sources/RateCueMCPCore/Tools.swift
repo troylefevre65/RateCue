@@ -266,7 +266,7 @@ public enum MCPToolset {
                         "command": ["enum": StreamWatchDeveloper.Control.allCases.map(\.rawValue)]
                     ]
                 ],
-                outputSchema: developerOutput, readOnly: false, timeout: 8,
+                outputSchema: developerOutput, readOnly: false, timeout: StreamWatchDeveloper.longestWait + 5,
                 accepts: {
                     $0.count == 2
                         && ($0["service"] as? String).flatMap(StreamWatchDeveloper.Service.init(rawValue:)) != nil
