@@ -21,11 +21,22 @@ test -x "$bundle/MacOS/RateCueMCP"
 name=$(plutil -extract CFBundleName raw -o - "$bundle/Info.plist")
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$bundle/Info.plist")
 build=$(plutil -extract CFBundleVersion raw -o - "$bundle/Info.plist")
-test "$("$bundle/MacOS/RateCue" --version)" = "$name $version (build $build)"
+# Started by their own path and through a link, as StreamWatch's installer makes one to RateCue.
+links=$(mktemp -d)
+trap 'rm -rf "$links"' EXIT
+programs=$(cd "$bundle/MacOS" && pwd)
+ln -s "$programs/RateCue" "$links/ratecue"
+ln -s "$programs/RateCueMCP" "$links/ratecue-mcp"
+for program in "$bundle/MacOS/RateCue" "$links/ratecue"; do
+    test "$("$program" --version)" = "$name $version (build $build)"
+    test "$("$program" credits)" = "$(cat NOTICE)"
+done
 # The MCP helper tells a client the same version when it connects.
-mcp_version=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}' \
-    | "$bundle/MacOS/RateCueMCP" \
-    | python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["result"]["serverInfo"]["version"])')
-test "$mcp_version" = "$version"
+for program in "$bundle/MacOS/RateCueMCP" "$links/ratecue-mcp"; do
+    mcp_version=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}' \
+        | "$program" \
+        | python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["result"]["serverInfo"]["version"])')
+    test "$mcp_version" = "$version"
+done
 cmp LICENSE "$bundle/Resources/LICENSE"
 cmp NOTICE "$bundle/Resources/NOTICE"

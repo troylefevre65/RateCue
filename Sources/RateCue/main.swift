@@ -6,6 +6,9 @@ import RateCuePolicy
 import Foundation
 import ServiceManagement
 
+// Before anything reads the app's version, name or settings from its bundle.
+LinkedStart.follow()
+
 let musicBundleID = PlaybackSample.musicBundleID
 
 struct QualificationSnapshot: Encodable {

@@ -6,6 +6,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **Started through a link, RateCue finds its own app.** StreamWatch's installer makes such a link, `~/streamwatch/ratecue`, and its research agent asks RateCue through it. macOS looks for a program's bundle around the path it was started by, and around a link it finds none. `--version`, `version`, `credits` and `check-for-updates` then ended with an error, as with `The app bundle is missing CFBundleName.`, and the MCP adapter gave its version as 0.0.0. Every other command that was tried answered as it does by its own path. Both programs now start themselves again by their real path, in the same process and with the same arguments.
+
+  Seen on Dec 25, 2026, with 0.10.0 on a Mac mini, and the same on a MacBook Air. Checked with the built app: `sh Scripts/check.sh` now starts both programs by their own path and through a link.
+
 - **For developers: the tests leave no files in `~/Library/Preferences`.** The tests that need settings took a preference domain with a name of its own and removed it when they ended. macOS keeps an empty file for such a domain, and writes it again when it is deleted straight away. On Dec 25, 2026 there were 1,379 of them on one Mac. The settings of a test are now in a temporary folder, which goes with the test. The files that earlier runs left are named `RateCue.tests.*.plist`. They are empty, and they can be deleted.
 
   Checked by a full run of `sh Scripts/check.sh`: the folder had as many files after it as before. Nothing in the app is changed.

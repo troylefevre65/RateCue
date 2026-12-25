@@ -45,7 +45,7 @@ RateCue is one Swift package ([`Package.swift`](Package.swift)) with no third-pa
 | `RateCuePlatform` | Library | `RateCuePolicy` | The macOS side: Apple Events to Music, the log parser and feed, Core Audio, the Accessibility panel reader, settings, the CLI, and the snapshot and request channels. |
 | `RateCue` | Executable `RateCue` | Both libraries | The menu bar app (AppKit) and the process entry point. |
 | `RateCueMCPCore` | Library | `RateCuePlatform` | The MCP server and its tools. |
-| `RateCueMCP` | Executable | `RateCueMCPCore` | A thin entry point that starts the server on standard input and output. |
+| `RateCueMCP` | Executable | `RateCueMCPCore`, `RateCuePlatform` | A thin entry point that starts the server on standard input and output. |
 | `RateCueTests` | Tests | The three libraries | Regression tests and synthetic controls, written with Swift Testing. |
 
 ### The bundle identifier
@@ -257,7 +257,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/MenuToolTips.swift`](Sources/RateCuePlatform/MenuToolTips.swift) | What each row of the menu shows when the pointer rests on it: by the action's name for a row that starts something, and by a `Line` for a row that shows something or opens a submenu. |
 | [`Sources/RateCuePlatform/MenuCommands.swift`](Sources/RateCuePlatform/MenuCommands.swift) | The command that does what each menu action does, as `RateCue --help` writes it, and what `menu-tooltips` prints. |
 | [`Sources/RateCuePlatform/FirstTrackDiagnostics.swift`](Sources/RateCuePlatform/FirstTrackDiagnostics.swift) | The first-track trace recorder, its assessment and timeline. |
-| [`Sources/RateCuePlatform/SettingsStore.swift`](Sources/RateCuePlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/RateCuePlatform/AppInformation.swift) | Preferences, in the `org.ratecue.RateCue` domain; version and build. |
+| [`Sources/RateCuePlatform/SettingsStore.swift`](Sources/RateCuePlatform/SettingsStore.swift), [`AppInformation.swift`](Sources/RateCuePlatform/AppInformation.swift), [`LinkedStart.swift`](Sources/RateCuePlatform/LinkedStart.swift) | Preferences, in the `org.ratecue.RateCue` domain; version and build; [a start through a link](#command-line). |
 | [`Sources/RateCuePlatform/UpdateCheck.swift`](Sources/RateCuePlatform/UpdateCheck.swift) | The check for a newer release: the request to GitHub, version comparison, the daily schedule and the wording of the result. |
 | [`Sources/RateCuePlatform/PresentationMode.swift`](Sources/RateCuePlatform/PresentationMode.swift), [`OtherRateSwitchers.swift`](Sources/RateCuePlatform/OtherRateSwitchers.swift) | Keeping the display awake while Music plays; recognising LosslessSwitcher among the running apps and wording the warning. |
 | [`Sources/RateCuePlatform/AlertsOutput.swift`](Sources/RateCuePlatform/AlertsOutput.swift) | Keep Alerts Off the Output Device: when alerts and sound effects are sent to the Mac's built-in output, and the wording of the result. |
@@ -2108,6 +2108,8 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 "$ratecue" probe-format
 ```
 
+RateCue and the MCP adapter can be started through a link, such as the one StreamWatch's installer makes at `~/streamwatch/ratecue`. macOS looks for a program's bundle around the path it was started by, and around a link it finds none. The program then starts itself again by its real path, in the same process and with the same arguments ([`LinkedStart.swift`](Sources/RateCuePlatform/LinkedStart.swift)). Up to 0.10.0 it went on without its bundle: `--version`, `version`, `credits` and `check-for-updates` ended with an error, and the MCP adapter gave its version as 0.0.0.
+
 | Command | Purpose and effects |
 | --- | --- |
 | `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON, and marks the Mac's built-in output (`builtIn`) and the device macOS plays alerts and sound effects through (`playsAlerts`). Neither changes audio settings. |
@@ -3115,6 +3117,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | [`UpdateCheckTests.swift`](Tests/RateCueTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/RateCueTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/RateCueTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`RemoteHelperTests.swift`](Tests/RateCueTests/RemoteHelperTests.swift) | RateCue Remote's helper, with a stand-in for its command and for `launchctl`: how it is shown running, stopped, started by hand, older and newer than RateCue reads; that nothing but `status` is asked of a helper RateCue cannot manage; start, stop and restart, and what is waited for; a pairing followed from the command's lines to its end, and one that is no longer followed; the texts of the pairing window; the QR code read back from its picture; and what the command line refuses. |
+| [`LinkedStartTests.swift`](Tests/RateCueTests/LinkedStartTests.swift) | When a program that was started through a link starts itself again. `Scripts/check.sh` does it with both programs of the built app. |
 | [`AppIdentityTests.swift`](Tests/RateCueTests/AppIdentityTests.swift) | The bundle identifier: that `Packaging/Info.plist` carries the one the code checks, that preferences saved under the earlier identifier are copied once, and the log line that says how many were copied. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |
 

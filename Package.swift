@@ -14,7 +14,7 @@ let package = Package(
         .target(name: "RateCuePlatform", dependencies: ["RateCuePolicy"]),
         .executableTarget(name: "RateCue", dependencies: ["RateCuePolicy", "RateCuePlatform"]),
         .target(name: "RateCueMCPCore", dependencies: ["RateCuePlatform"]),
-        .executableTarget(name: "RateCueMCP", dependencies: ["RateCueMCPCore"]),
+        .executableTarget(name: "RateCueMCP", dependencies: ["RateCueMCPCore", "RateCuePlatform"]),
         .testTarget(name: "RateCueTests", dependencies: ["RateCuePolicy", "RateCuePlatform", "RateCueMCPCore"])
     ]
 )
