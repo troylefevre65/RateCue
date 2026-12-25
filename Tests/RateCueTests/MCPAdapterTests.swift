@@ -371,6 +371,38 @@ struct MCPAdapterTests {
         #expect(String(describing: failure).contains("No running RateCue menu app responded."))
     }
 
+    @Test func aStreamWatchServiceThatLaunchdRefusesIsAnsweredAsSuch() async throws {
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
+        try store.apply([.developerMode(true)])
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("streamwatch-refused-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let agents = home.appendingPathComponent("Library/LaunchAgents")
+        try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
+        try "<plist/>".write(
+            to: agents.appendingPathComponent("com.streamwatch.collector.plist"), atomically: true, encoding: .utf8
+        )
+        let developer = StreamWatchDeveloper(homeDirectory: home, userID: 501, runner: { arguments in
+            arguments[1] == "print" ? .init(status: 113, stdout: "", stderr: "Could not find service")
+                : .init(status: 5, stdout: "", stderr: "Bootstrap failed: 5: \(home.path)")
+        }, anthropicCLI: nil)
+        let messages = Messages()
+        let tools = MCPToolset.standard(allowControl: true, settings: store, developer: developer)
+        let server = MCPServer(tools: tools, write: { messages.append($0) })
+        initialize(server)
+        let refused = try await call(
+            server, messages, "ratecue_streamwatch_control", ["service": "collector", "command": "start"]
+        )
+        #expect(refused["isError"] as? Bool == true)
+        #expect(String(describing: refused).contains("macOS did not start or stop the StreamWatch service."))
+        // What launchd says can name a folder of the person's.
+        #expect(!String(describing: refused).contains(home.lastPathComponent))
+        // A restart that has to wait for the service is not cut off by the adapter's own limit.
+        let control = try #require(tools.first { $0.name == "ratecue_streamwatch_control" })
+        #expect(control.timeout > StreamWatchDeveloper.longestWait)
+    }
+
     @Test func malformedAndOversizedInputsAreProtocolErrors() {
         let messages = Messages()
         let server = MCPServer(write: { messages.append($0) })

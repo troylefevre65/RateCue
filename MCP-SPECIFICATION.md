@@ -567,8 +567,8 @@ and, as MCP recommends, receives no response. A call has a two-second response
 deadline unless its tool sets a longer one. Six do, because they wait on the
 menu app or on another process: `ratecue_get_first_track_assessment` (4 s),
 `ratecue_set_launch_at_login` (5 s), `ratecue_get_app_info` and
-`ratecue_get_streamwatch_status` (6 s), `ratecue_streamwatch_control` (8 s)
-and `ratecue_playback` (10 s). A stalled kernel file operation cannot be
+`ratecue_get_streamwatch_status` (6 s), `ratecue_playback` (10 s) and
+`ratecue_streamwatch_control` (15 s). A stalled kernel file operation cannot be
 forcibly stopped: the one worker slot remains occupied until it returns, while
 EOF still exits.
 The experimental `Scripts/local-agent.py` host has been exercised against this
