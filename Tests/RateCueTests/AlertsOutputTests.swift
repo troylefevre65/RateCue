@@ -71,10 +71,9 @@ struct AlertsOutputTests {
     }
 
     @Test func theOptionIsOnUntilTurnedOffAndPersists() throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = SettingsStore(domain: domain)
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
         #expect(RateCueSettings().keepAlertsOffOutput)
         #expect(try store.read().keepAlertsOffOutput)
         try store.apply(try RateCueCLI.configurationEdits(["--keep-alerts-off-output", "off"], devices: { [] }))

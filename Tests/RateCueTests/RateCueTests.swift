@@ -578,10 +578,9 @@ struct RateCueTests {
     }
 
     @Test func automaticPanelReadingIsOptInAndPersists() throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = SettingsStore(domain: domain)
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
         #expect(try !store.read().autoReadMusicPanel)
         try store.apply([.autoReadMusicPanel(true)])
         #expect(try store.read().autoReadMusicPanel)
@@ -1109,10 +1108,10 @@ struct RateCueTests {
     }
 
     @Test func sharedPreferencesPreserveLegacyScopeAndSeeExternalChanges() throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let legacy = try #require(UserDefaults(suiteName: domain))
-        defer { legacy.removePersistentDomain(forName: domain) }
-        let store = SettingsStore(domain: domain)
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let legacy = try #require(UserDefaults(suiteName: domain.name))
+        let store = SettingsStore(domain: domain.name)
         let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
         legacy.set(folder, forKey: "approvedFolder")
         #expect(try store.read().authorizedAudio?.path == folder.path)
@@ -1124,7 +1123,7 @@ struct RateCueTests {
         try store.apply(edits)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
-        process.arguments = ["write", domain, "showDepth", "-bool", "false"]
+        process.arguments = ["write", domain.name, "showDepth", "-bool", "false"]
         try process.run()
         process.waitUntilExit()
         try #require(process.terminationStatus == 0)
@@ -1746,10 +1745,9 @@ struct RateCueTests {
     }
 
     @Test func pauseDuringSwitchIsOptInAndPersists() throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = SettingsStore(domain: domain)
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
         #expect(try !store.read().midiSetupPauseDuringSwitch)
         try store.apply([.midiSetupPauseDuringSwitch(true)])
         #expect(try store.read().midiSetupPauseDuringSwitch)

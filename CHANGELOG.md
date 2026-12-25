@@ -2,6 +2,14 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Fixed
+
+- **For developers: the tests leave no files in `~/Library/Preferences`.** The tests that need settings took a preference domain with a name of its own and removed it when they ended. macOS keeps an empty file for such a domain, and writes it again when it is deleted straight away. On Dec 25, 2026 there were 1,379 of them on one Mac. The settings of a test are now in a temporary folder, which goes with the test. The files that earlier runs left are named `RateCue.tests.*.plist`. They are empty, and they can be deleted.
+
+  Checked by a full run of `sh Scripts/check.sh`: the folder had as many files after it as before. Nothing in the app is changed.
+
 ## [0.10.0] - 2026-12-25
 
 One thing is taken out, and nothing is new: the checks of a DAC by camera and microphone are StreamWatch's now, and RateCue no longer has the two entitlements they needed. The minor version goes up because two options of `config set` and two settings are gone. The update from 0.9.5 keeps the signature, and the log helper stays as it is. **Whether macOS keeps what it allowed 0.9.5 had not been seen when this was released.** The build number goes from 33 to 34.
@@ -15,6 +23,8 @@ One thing is taken out, and nothing is new: the checks of a DAC by camera and mi
   - **What does not change.** No format on display and no write to a device ever rested on the sensors.
 
   Checked on a universal release build made from this source: its entitlements, its usage texts, the two refused options and the two outputs. Not covered: an update from 0.9.5. macOS is expected to keep what it allowed RateCue, because the signature stays the same, and that has not been seen.
+
+Seen since the release. On Dec 25, 2026, the 0.10.0 download replaced 0.9.5 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.9.5. At the first reading on each, RateCue reported the Accessibility access as enabled and nothing withheld by Music. Nothing was given again, and the settings were kept, but for the two that are gone. Music was stopped on the MacBook Air. On the Mac mini it played through the update, and macOS's log has no request that prompted. [INSTALL.md](INSTALL.md#updating) lists the updates seen on macOS 27.3.
 
 ## [0.9.5] - 2026-12-24
 
@@ -36,6 +46,10 @@ One fix, for a fault heard that day. **Nothing of it had been tried on a device 
   Checked by tests, against the records of both cases as Music logged them: the reading of the record, which end is used and which track is taken, the boundary for the track of 10:21 AM, the report made ahead for the second of two tracks, and a pause that does not move Music.
 
   Not covered: **not yet tried on a device.** No write has been made by these rules, and the record has been read from Music's log after the fact, not from the live stream. Whether Music takes a player position past its own `finish` is not known, and the pause avoids asking. How the last tenth of a second of a file sounds when it is played after the silence has not been heard: on Dec 20, 2026, with 0.9.1, eleven pauses each left 144 to 183 ms to play that way, and the listener reported a stutter at one of those changes. A file track followed by another file track has been seen in Music's log and not tried with the change. A track Music queued in one stream and then starts in another gets a second change, from its decoder report, inside the track.
+
+Seen since the release. **On Dec 25, 2026, at 11:21 AM, the change met its case on the Mac mini with the DAC, and the device had the next track's format before that track began.** That was with 0.10.0, which has the change as it is here, and macOS 27.3.1. A track Music played with its file player, at 44.1 kHz / 16-bit, was followed by a streamed one at 44.1 kHz / 24-bit. The device stopped 0.75 seconds before Music started the next track, and ran again 0.11 seconds later. It did not stop again in the 12 seconds after that, and the write was confirmed. The pause was 293 ms long, and Music was moved to the track's end (`movedToEnd`), so the file player's end and Music's `finish` were within 0.05 seconds of each other. How it sounded was not noted. Still not seen: a change of sample rate at such an end, which keeps the device silent for longer; a track whose two ends lie further apart, where Music is started where it stands; and one file track after another.
+
+The update itself: on Dec 24, 2026, the 0.9.5 download replaced 0.9.4 on that Mac mini and on a MacBook Air, and macOS kept what it had allowed 0.9.4 on both.
 
 ## [0.9.4] - 2026-12-23
 
@@ -68,6 +82,8 @@ One fix, for a fault heard that day. **Nothing of it had been tried on a device 
   Tried on Dec 23 on that Mac, with a build of this change running in place of 0.9.3 for ten minutes, as the change stood before the `-binaural` and `-downmix` streams were left out. Two tracks started after Music was reopened each began in the 256 kbit/s stream, and RateCue made a write for the stream set aside at each, at 5:14:18 PM and 5:17:16 PM. The second was the first track of a 192 kHz / 24-bit album, with the device at 44.1 kHz / 16-bit: the device changed once, 0.37 seconds into the track, and was silent for 0.69 seconds. Music's decoder reported 192 kHz / 24-bit 8.4 seconds into the track, and the device did not change again. At the first, the stream set aside had the rate the track began at, 44.1 kHz, and 0.9.3 would have changed the device once there too, so it shows the write and not a change saved.
 
   Not covered: nobody has said how either start sounded. No write has been made for a track that begins in a lesser lossless stream. The reading of Music's record is checked against the one it logged for that track, which is in the tests as logged, and what the tracker and the wait do with it against the times above. The change that remains, 0.4 seconds into the first track, is the device going from the format it was left at to the track's: RateCue learns the format of a track that starts from a stop when Music's decoder reports it, and by then the device plays.
+
+Seen since the release. On Dec 23, 2026, the 0.9.4 download replaced 0.9.3 on a Mac mini with macOS 27.3.1, and the Accessibility access was kept, although the signature changed. RateCue reported the access as enabled at its first reading, with nothing given again. Music was read from the first second, and the settings were kept. [INSTALL.md](INSTALL.md#updating) lists the updates seen on macOS 27.3.
 
 ## [0.9.3] - 2026-12-23
 

@@ -440,10 +440,9 @@ struct StreamStepUpTests {
     }
 
     @Test func switchForStepUpIsOptInAndPersists() throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = SettingsStore(domain: domain)
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
         #expect(try !store.read().midiSetupSwitchForStepUp)
         try store.apply([.midiSetupSwitchForStepUp(true)])
         #expect(try store.read().midiSetupSwitchForStepUp)
