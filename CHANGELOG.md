@@ -2,7 +2,9 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.10.0] - 2026-12-25
+
+One thing is taken out, and nothing is new: the checks of a DAC by camera and microphone are StreamWatch's now, and RateCue no longer has the two entitlements they needed. The minor version goes up because two options of `config set` and two settings are gone. The update from 0.9.5 keeps the signature, and the log helper stays as it is. **Whether macOS keeps what it allowed 0.9.5 had not been seen when this was released.** The build number goes from 33 to 34.
 
 ### Removed
 
@@ -461,6 +463,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.10.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.0
 [0.9.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.5
 [0.9.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.4
 [0.9.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.3
