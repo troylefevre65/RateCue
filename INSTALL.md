@@ -6,7 +6,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.9.5.zip` from the [0.9.5 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.9.5) and double-click it to unzip.
+1. Download `RateCue-0.10.0.zip` from the [0.10.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.10.0) and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
 3. macOS asks whether to open RateCue, because it was downloaded. Confirm. You do this once. From 0.9.4 the download is signed with a Developer ID and notarized by Apple, which is what lets macOS open it. A download before 0.9.4 is not notarized, and macOS says it could not verify RateCue: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
@@ -126,6 +126,8 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
+**The update from 0.9.5 to 0.10.0 keeps the signature,** so macOS should keep what it allowed 0.9.5. That was not seen before 0.10.0 was released. The log helper stays as it is, unless it was installed before 0.9.5: then install it once more, as the next paragraph says.
+
 **The update from 0.9.4 to 0.9.5 keeps the signature,** so macOS should keep what it allowed 0.9.4. That was not seen before 0.9.5 was released. **An account that uses the log helper installs it once more after the update,** with `RateCue log-helper install` and an administrator's name and password: the helper relays the records it was told of when it was installed, and 0.9.5 reads one that the helper of 0.9.4 does not relay. Until then 0.9.5 works as 0.9.4 did.
 
 **The update to 0.9.4 changes the signature.** 0.9.4 is the first download signed with a Developer ID and notarized. macOS identifies it by a requirement that no earlier download meets, so expect to give RateCue its access again. Approve the Automation prompt when RateCue first reads Music. If you use the panel readers, give the Accessibility access again: from 0.9.4 the menu says when it is missing and leads to where it is given. The log helper, if you installed it, is kept. The downloads from 0.9.4 on share this signature.
@@ -210,7 +212,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.9.5.zip
+shasum -a 256 ~/Downloads/RateCue-0.10.0.zip
 ```
 
 Compare the result with the SHA-256 on the release page.
