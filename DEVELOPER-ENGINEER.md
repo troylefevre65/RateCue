@@ -55,7 +55,7 @@ The identifier is `org.ratecue.RateCue`. It is written in two places, [`Packagin
 - **The preferences domain.** The app, the CLI and the MCP helper all read and write `org.ratecue.RateCue` through `SettingsStore`.
 - **The request notification**, `org.ratecue.RateCue.appRequest`.
 - **The snapshot check.** A reader of `menu-status.json` trusts it only when the process that wrote it is a running application with this identifier.
-- **What macOS keeps for the app.** Automation and Accessibility grants, the Launch at Login registration and Keychain access are all tied to the identifier and the signature. Changing either makes macOS treat RateCue as a different app. The downloads 0.8.0 to 0.8.3 were built on a Mac without the signing identity and are signed ad hoc. The signature of each is its own code hashes and no two share one: the Accessibility grant given to 0.8.2 [was not taken for 0.8.3](#music-panel-estimates). The downloads up to 0.7.0, and those from 0.8.4 to 0.9.3, carry the `RateCue Local Development` identity. Their designated requirement is the identifier and that certificate, the same from one to the next. Updates between them, from 0.8.4 to 0.8.5, from 0.8.5 to 0.9.0, from 0.9.0 to 0.9.1, from 0.9.1 to 0.9.2 and from 0.9.2 to 0.9.3, [kept the Accessibility access](#music-panel-estimates) on macOS 27.3. The download of 0.9.4 is signed with a Developer ID and notarized, which is another signature: macOS takes it for a program it has not met, and the access is given again. A change of signature does not always lose a grant there: the Accessibility access given to 0.8.3 under **System & App Protection Override** [was kept for 0.8.4](#music-panel-estimates).
+- **What macOS keeps for the app.** Automation and Accessibility grants, the Launch at Login registration and Keychain access are all tied to the identifier and the signature. Changing either makes macOS treat RateCue as a different app. The downloads 0.8.0 to 0.8.3 were built on a Mac without the signing identity and are signed ad hoc. The signature of each is its own code hashes and no two share one: the Accessibility grant given to 0.8.2 [was not taken for 0.8.3](#music-panel-estimates). The downloads up to 0.7.0, and those from 0.8.4 to 0.9.3, carry the `RateCue Local Development` identity. Their designated requirement is the identifier and that certificate, the same from one to the next. Updates between them, from 0.8.4 to 0.8.5, from 0.8.5 to 0.9.0, from 0.9.0 to 0.9.1, from 0.9.1 to 0.9.2 and from 0.9.2 to 0.9.3, [kept the Accessibility access](#music-panel-estimates) on macOS 27.3. The downloads from 0.9.4 on are signed with a Developer ID and notarized, which is another signature: macOS may take 0.9.4 for a program it has not met and want the access given again. A change of signature does not always lose a grant there: the Accessibility access given to 0.8.3 under **System & App Protection Override** [was kept for 0.8.4](#music-panel-estimates), and it was kept again when 0.9.4 replaced 0.9.3. The updates from 0.9.4 to 0.9.5 and from 0.9.5 to 0.10.0 left the signature alone and kept the access.
 
 Until 0.5.0 the identifier was `org.damon.BitStreamManager`. Changing it cost every listener their grants once, and it should not be done again.
 
@@ -612,6 +612,15 @@ What this adds.
 - The 18 settings that `config show` gives were the same before and after.
 
 What this adds. Two more updates left the signature alone and kept the access, and they show what the update of Dec 20 showed and no more. The entry under `kTCCServiceAccessibility` still holds the code hashes of 0.8.3, `tccd` answers no for it and yes for the per-target record, and RateCue is trusted. Since that record was made on Dec 14 it has come through one update that changed the signature and six that did not. No panel read has been seen with 0.9.2 or 0.9.3.
+
+**Seen on Dec 23, 24 and 25, 2026, when 0.9.4 replaced 0.9.3, 0.9.5 replaced 0.9.4 and 0.10.0 replaced 0.9.5** on the same Mac, by then with macOS 27.3.1, each from the published download. 0.9.4 is the first that is signed with a Developer ID, so the first of these changed the signature. The other two left it alone: `codesign` gave each new archive the designated requirement of the installed app.
+
+- Dec 23. 0.9.4 was started at 8:02:12 PM, and the session log has `Music paused` in that second. At the first reading of the diagnostics, 51 seconds after the start, access was enabled, with `"musicAccessWithheld": false`. The listener was asked for no click and told of none. `tccd` had a line for `kTCCServiceAccessibility` at 8:02:13.674 PM and one for `kTCCServiceAccessibilityPerTarget` at 8:04:43.766 PM. What it answered in them was not read.
+- Dec 24. 0.9.4 was quit at 12:35:27 PM and 0.9.5 was started a second later, with Music playing. The first diagnostics said the same. macOS's log has the per-app access as allowed at 12:35:31 PM, and no request that prompted from the quit on.
+- Dec 25. 0.9.5 was quit at 11:07:09 AM and 0.10.0 was started a second later, with Music playing. The first diagnostics said the same. macOS's log has the per-app access as allowed at 11:07:13 AM, and no `AUTHREQ_PROMPTING` line from the quit on.
+- What `config show` gives was the same before and after each, but for the two settings 0.10.0 no longer has.
+
+What this adds. The access came through a second change of the signature, which 0.9.4's notes had said not to expect. It fits the reading that the record naming Music carries the access: since that record was made it has come through two updates that changed the signature and eight that did not. Whether the panel reader reads Music's panel with these three was not looked at. A MacBook Air with macOS 27.3.1 kept its access through the last two of these updates, from a standard account.
 
 **Seen on Dec 23, 2026, on a second Mac: macOS 27.3.1 puts no question.** A MacBook Air (`Mac16,12`) running macOS 27.3.1 (26C91), from a standard account. At 5:12 PM `tccutil reset All org.ratecue.RateCue` removed what macOS held for RateCue, and a build of `main` signed with a Developer ID replaced 0.9.3. It reported `Accessibility access: not enabled`, with automatic panel reading on. Trial builds of the same source then asked macOS in each way found, and none of that asking was kept.
 
@@ -1245,13 +1254,19 @@ as any write made ahead is. The session log's line about how far the track
 before stood from its end when the next one showed, from `TrackChangeTiming`,
 still goes by `finish`.
 
-None of this has been tried on a device. The rule is tested against the
-records of both tracks as Music logged them
+On Dec 25, 2026, with 0.10.0 on the Mac mini, one write was made by this
+rule. A track at 44.1 kHz / 16-bit that the file player played was followed by
+a streamed one at 44.1 kHz / 24-bit. By the log of `coreaudiod` the device
+stopped 0.75 s before Music started the next track (`fpfs_StartTrackPlaying`)
+and ran again 0.11 s later, and it did not stop again in the 12 s after that.
+The write was confirmed.
+
+The rule is tested against the records of the two tracks of Dec 24 as Music
+logged them
 ([`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift)).
 The part in the app, which hands the end to the timing and to the pause, has
-no test. Not seen: a write made by this rule; the record delivered by the
-live stream, since it was read from the log afterwards; an item Music queued
-in one stream and then started in another, which its decoder report would
+no test. Not seen: a change of sample rate at such an end; an item Music
+queued in one stream and then started in another, which its decoder report would
 correct inside the track; a queue changed during such a track, so that the
 item queued is no longer what follows; and a file track followed by another
 file track with this rule in place. In the records kept of Dec 24 the
@@ -1612,7 +1627,9 @@ starting it where it stops…`, with `before` where the end lies short of
 `finish`. The timing line has `and not moved to the end`, which is `notMoved`
 in `menu-status`. Within 50 ms the two are taken for one end, the earlier of
 them, and Music is moved to it as for any other track, so it is never given a
-position past its own `finish`. Not tried on a device.
+position past its own `finish`. That was the case at the write of Dec 25, 2026:
+the outcome was `movedToEnd`, and the pause was 293 ms long. Starting Music
+where it stands, for ends further apart, has not been tried on a device.
 
 Before pausing, the switcher confirms that Music is
 the only process playing to the device. A paused Music may stop its own
@@ -1820,10 +1837,14 @@ What is still played of the ending track is the part between `finish`, which
 Music gives in whole milliseconds, and the last sample: a third of a
 millisecond of this track.
 
-Not seen with the pause at the track's end: a change of bit depth alone; a
-pause that came after the track's end, which the tests hold from the
-harness's records; any change of track but this one, played twice; and a
-track whose `finish` is not where its audio ends. Two such tracks were found
+A change of bit depth alone was seen with the pause at the track's end on
+Dec 25, 2026, after a track Music's file player played: Music was moved to the
+end, and the pause was 293 ms long.
+
+Not seen with the pause at the track's end: a pause that came after the
+track's end, which the tests hold from the harness's records; any change of
+sample rate but this one, played twice; and a track whose `finish` is not
+where its audio ends. Two such tracks were found
 in the records of Dec 24, 2026, both played by Music's file player. No write
 was made ahead of either, so Music was not paused. For such a track the pause
 now goes by the file player's end and does not move Music to it, as above,
