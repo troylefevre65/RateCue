@@ -3065,6 +3065,8 @@ The observation fits an approval that needs an administrator's rights and is kep
 
 The Swift tests need no Music subscription, Automation permission or audio hardware. Use `swift test --filter '<test-name>'` for one test.
 
+A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.swift), a preference domain in a temporary folder, and removes it when it ends. A domain with a plain name leaves an empty file in `~/Library/Preferences` after it is removed.
+
 | File | Covers |
 | --- | --- |
 | [`RateCueTests.swift`](Tests/RateCueTests/RateCueTests.swift) | The broad suite: evidence ranking, the bit-depth model, alignment, the display, Apple Event construction, transport, fixtures, the switcher, the `check` command and switch trials. |

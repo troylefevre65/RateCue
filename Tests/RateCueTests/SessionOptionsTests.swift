@@ -30,10 +30,9 @@ struct SessionOptionsTests {
     }
 
     @Test func presentationModeIsOffUntilTurnedOnAndPersists() throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = SettingsStore(domain: domain)
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
         #expect(try !store.read().presentationMode)
         try store.apply(try RateCueCLI.configurationEdits(["--presentation-mode", "on"], devices: { [] }))
         #expect(try store.read().presentationMode)

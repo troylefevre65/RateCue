@@ -18,14 +18,11 @@ import Testing
 
     /// Two empty preference domains, removed when the test ends: an earlier build's and the current one.
     private func withDomains(_ body: (_ earlier: String, _ current: String) throws -> Void) throws {
-        let earlier = "RateCue.tests.earlier.\(UUID().uuidString)"
-        let current = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: current))
-        defer {
-            defaults.removePersistentDomain(forName: earlier)
-            defaults.removePersistentDomain(forName: current)
-        }
-        try body(earlier, current)
+        let earlier = try TestDomain()
+        defer { earlier.remove() }
+        let current = try TestDomain()
+        defer { current.remove() }
+        try body(earlier.name, current.name)
     }
 
     @Test func thePackagedIdentifierIsTheOneTheCodeChecks() throws {

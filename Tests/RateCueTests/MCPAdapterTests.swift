@@ -249,10 +249,9 @@ struct MCPAdapterTests {
     }
 
     @Test func toolsetIsReadOnlyUnlessControlIsAllowedAndNeverReturnsIdentifiers() async throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = SettingsStore(domain: domain)
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
         try store.apply([.device("secret-device-uid"), .localAudio(URL(fileURLWithPath: "/private/secret-folder"))])
         let playing: FirstTrackTrace.Event = .init(
             kind: .sample, atMilliseconds: 100, playbackGeneration: 1, routeGeneration: 1,

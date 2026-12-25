@@ -231,10 +231,9 @@ struct UpdateCheckTests {
     }
 
     @Test func automaticCheckIsOffUntilTurnedOnAndPersists() throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let store = SettingsStore(domain: domain)
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
         #expect(try !store.read().automaticUpdateCheck)
         try store.apply(try RateCueCLI.configurationEdits(["--automatic-update-check", "on"], devices: { [] }))
         #expect(try store.read().automaticUpdateCheck)

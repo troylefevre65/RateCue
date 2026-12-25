@@ -322,10 +322,9 @@ struct InterfaceParityTests {
     }
 
     private func withStore(_ body: (SettingsStore) throws -> Void) throws {
-        let domain = "RateCue.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        try body(SettingsStore(domain: domain))
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        try body(SettingsStore(domain: domain.name))
     }
 
     @Test func assistantCanReadTheFormatOnDisplayAndHowSureRateCueIs() throws {

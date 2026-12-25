@@ -2,6 +2,14 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Fixed
+
+- **For developers: the tests leave no files in `~/Library/Preferences`.** The tests that need settings took a preference domain with a name of its own and removed it when they ended. macOS keeps an empty file for such a domain, and writes it again when it is deleted straight away. On Dec 25, 2026 there were 1,379 of them on one Mac. The settings of a test are now in a temporary folder, which goes with the test. The files that earlier runs left are named `RateCue.tests.*.plist`. They are empty, and they can be deleted.
+
+  Checked by a full run of `sh Scripts/check.sh`: the folder had as many files after it as before. Nothing in the app is changed.
+
 ## [0.10.0] - 2026-12-25
 
 One thing is taken out, and nothing is new: the checks of a DAC by camera and microphone are StreamWatch's now, and RateCue no longer has the two entitlements they needed. The minor version goes up because two options of `config set` and two settings are gone. The update from 0.9.5 keeps the signature, and the log helper stays as it is. **Whether macOS keeps what it allowed 0.9.5 had not been seen when this was released.** The build number goes from 33 to 34.
