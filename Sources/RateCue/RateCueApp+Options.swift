@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
-import AVFoundation
 import RateCuePlatform
 import RateCuePolicy
 import ServiceManagement
@@ -155,26 +154,6 @@ extension RateCueApp {
 
     @objc func removeFolder() {
         updatePreference(.localAudio(nil))
-    }
-
-    @objc func toggleCamera() { toggleVerification("cameraVerification", media: .video) }
-    @objc func toggleRelay() { toggleVerification("relayVerification", media: .audio) }
-
-    private func toggleVerification(_ key: String, media: AVMediaType) {
-        if defaults.bool(forKey: key) {
-            defaults.set(false, forKey: key)
-            verifier.stop()
-            preferenceGeneration += 1
-        } else {
-            Task {
-                if await AVCaptureDevice.requestAccess(for: media) {
-                    defaults.set(true, forKey: key)
-                    preferenceGeneration += 1
-                } else {
-                    alert("Hardware verification access denied", detail: "Access can be granted in System Settings > Privacy & Security.")
-                }
-            }
-        }
     }
 
     @objc func toggleLogin() {

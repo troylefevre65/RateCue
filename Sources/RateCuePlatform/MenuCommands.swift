@@ -36,9 +36,6 @@ public enum MenuCommands {
         "showAccessibilityAccess": "app diagnostics",
         "showLogAccessOptions": "log-helper [status|install|remove]",
         "showLogHelper": "log-helper [status|install|remove]",
-        // Verification
-        "toggleCamera": "--camera-verification <on|off>",
-        "toggleRelay": "--relay-verification <on|off>",
         // Advanced Diagnostics
         "showLogs": "app logs",
         "copyDiagnostics": "app diagnostics",

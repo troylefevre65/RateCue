@@ -232,7 +232,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 
 | Path | What it does |
 | --- | --- |
-| [`Sources/RateCuePolicy/Policy.swift`](Sources/RateCuePolicy/Policy.swift) | `Confidence` (source ranking), `BitDepthCorrelationEngine` (the amber estimate), `AlignmentMachine` (the qualified Auto Switch path) and `TransitionVerification` (sensor evidence). |
+| [`Sources/RateCuePolicy/Policy.swift`](Sources/RateCuePolicy/Policy.swift) | `Confidence` (source ranking), `BitDepthCorrelationEngine` (the amber estimate) and `AlignmentMachine` (the qualified Auto Switch path). |
 | [`Sources/RateCuePlatform/MusicObserver.swift`](Sources/RateCuePlatform/MusicObserver.swift) | Apple Events to Music: state, track identity, position, reported rate and file location; transport commands; header inspection of an authorized local file. |
 | [`Sources/RateCuePlatform/MusicProcess.swift`](Sources/RateCuePlatform/MusicProcess.swift) | Keeps following the Music process across lookups that come back empty for a moment. The identity of one run of Music: its process identifier and when it started. |
 | [`Sources/RateCuePlatform/DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift) | The parser for the three log records, the lifecycle tracker, the labels it keeps between runs, and the `log stream` feed. |
@@ -253,7 +253,6 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The beta switcher: decision, deadline, write, readback, continuity check and predictive timing. |
 | [`Sources/RateCuePlatform/PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift), [`RateConfirmation.swift`](Sources/RateCuePlatform/RateConfirmation.swift) | One combined observation of playback, route and devices; readback polling after a write. |
 | [`Sources/RateCuePlatform/SwitchTrial.swift`](Sources/RateCuePlatform/SwitchTrial.swift), [`QualificationFixtures.swift`](Sources/RateCuePlatform/QualificationFixtures.swift), [`PCMComparison.swift`](Sources/RateCuePlatform/PCMComparison.swift) | Hardware trials, synthetic fixtures, and offline sample comparison. |
-| [`Sources/RateCuePlatform/HardwareVerification.swift`](Sources/RateCuePlatform/HardwareVerification.swift) | Optional camera and microphone sensors for a calibrated DAC profile. No profile is packaged. |
 | [`Sources/RateCuePlatform/MenuDiagnostics.swift`](Sources/RateCuePlatform/MenuDiagnostics.swift), [`AppExchange.swift`](Sources/RateCuePlatform/AppExchange.swift) | The `menu-status.json` snapshot and the request and response channel. |
 | [`Sources/RateCuePlatform/MenuToolTips.swift`](Sources/RateCuePlatform/MenuToolTips.swift) | What each row of the menu shows when the pointer rests on it: by the action's name for a row that starts something, and by a `Line` for a row that shows something or opens a submenu. |
 | [`Sources/RateCuePlatform/MenuCommands.swift`](Sources/RateCuePlatform/MenuCommands.swift) | The command that does what each menu action does, as `RateCue --help` writes it, and what `menu-tooltips` prints. |
@@ -275,7 +274,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`RateCueApp+Diagnostics.swift`](Sources/RateCue/RateCueApp+Diagnostics.swift) | The first-track trace, the `menu-status.json` snapshot, **Copy Diagnostics**, the log and the qualification snapshot. |
 | [`RateCueApp+DeveloperMode.swift`](Sources/RateCue/RateCueApp+DeveloperMode.swift), [`RateCueApp+Updates.swift`](Sources/RateCue/RateCueApp+Updates.swift), [`RateCueApp+About.swift`](Sources/RateCue/RateCueApp+About.swift) | Developer Mode; the check for a newer release; About, Help and Credits. |
 | [`RateCueApp+Remote.swift`](Sources/RateCue/RateCueApp+Remote.swift), [`RemotePairingWindow.swift`](Sources/RateCue/RemotePairingWindow.swift) | The **RateCue Remote** submenu and the pairing window. |
-| [`Sources/RateCue/ModelEditor.swift`](Sources/RateCue/ModelEditor.swift), [`VerificationMonitor.swift`](Sources/RateCue/VerificationMonitor.swift) | The Add Model form; the sensor monitor. |
+| [`Sources/RateCue/ModelEditor.swift`](Sources/RateCue/ModelEditor.swift) | The Add Model form. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
 | [`Scripts`](Scripts) | `check.sh` (the full check), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
 | [`Packaging`](Packaging) | `build-app.sh`, `package-release.sh`, `notarize-release.sh`, `Info.plist` and the entitlements. |
@@ -2061,9 +2060,9 @@ Its rules, for when a configuration is qualified:
 - A write in flight is never raced by a second one. A timeout is not an acknowledgement from the HAL.
 - A device that was aligned and then changes is reported as **Device rate changed externally**. It is not written again.
 
-### Sensor verification
+### What the DAC itself shows
 
-`TransitionVerification` can take optional evidence from a camera pointed at the DAC's indicator lights and a microphone listening for its relay. A locked and stable light reading with confidence above 0.95, within two seconds of a confirmed write, gives **DAC rate confirmed**; with a relay click after the write began, on a track change, it gives **Transition verified**. Both need a calibrated sensor profile for the specific DAC and separate camera and microphone permission. The packaged profile list (`RateCueSensorProfiles`) is empty.
+RateCue reads back what the Mac has set the device to. It does not see which rate the DAC has locked to. Up to 0.9.5 it had sensors for that, a camera on the DAC's lights and a microphone near its relay, which no build could use because none had a calibrated profile. They are now [StreamWatch's](https://github.com/troylefevre65/StreamWatch/blob/main/DEVELOPER-ENGINEER.md#the-dac-sensors), and nothing they show reaches RateCue.
 
 ### What RateCue does not claim
 
@@ -2153,7 +2152,7 @@ request/response channel:
 "$ratecue" app logs                    # the session log
 "$ratecue" app login-item [status|on|off]
 "$ratecue" app quit
-"$ratecue" config set --auto-read-panel on|off --camera-verification on|off --relay-verification on|off
+"$ratecue" config set --auto-read-panel on|off
 "$ratecue" --credits
 ```
 
@@ -2165,13 +2164,12 @@ or restart a StreamWatch service, and those that restart or stop the
 first-track capture, leave a line in the session log, whether the menu or a
 command asked.
 
-Two menu functions differ from their commands on purpose. **Read Open Music
+One menu function differs from its command on purpose. **Read Open Music
 Lossless Panel…** asks you to confirm the reading before RateCue displays it,
 because Music's panel can hold the previous track's format; `probe-format
---panel` prints the reading and does not put it in the menu bar. The
-verification options do not request camera or microphone access; grant
-that in the menu first. Any process running as you can use this channel, just
-as it can run the CLI. The full function-to-command table is in the
+--panel` prints the reading and does not put it in the menu bar. Any process
+running as you can use this channel, just as it can run the CLI. The full
+function-to-command table is in the
 [automation interface](MCP-SPECIFICATION.md#automation-interface).
 
 ### Run a script when the device format changes
@@ -2743,7 +2741,7 @@ so the menu, the alert, the log and the command say the same thing.
   <img src="Branding/RateCue-Developer-Mode.png" alt="RateCue's Developer Mode menu. It shows the StreamWatch collector running and the agent stopped, the model in use, the report's age, and counts of observed tracks, cycles and findings, above commands to start, stop and restart each one. The Agent Model submenu lists a model on the local network and a hosted one.">
 </p>
 
-Control goes through `launchctl` and nothing else ([`StreamWatchDeveloper.swift`](Sources/RateCuePlatform/StreamWatchDeveloper.swift)). The two services are `com.streamwatch.collector` and `com.streamwatch.agent`. Start is `launchctl bootstrap gui/<uid>` with the property list in `~/Library/LaunchAgents`, stop is `launchctl bootout`, and status comes from `launchctl print`.
+Control goes through `launchctl` and nothing else ([`StreamWatchDeveloper.swift`](Sources/RateCuePlatform/StreamWatchDeveloper.swift)). The two services are `com.streamwatch.collector` and `com.streamwatch.agent`. StreamWatch's optional [DAC sensors](https://github.com/troylefevre65/StreamWatch/blob/main/DEVELOPER-ENGINEER.md#the-dac-sensors) are a third, `com.streamwatch.sensors`, which RateCue does not show or control. Start is `launchctl bootstrap gui/<uid>` with the property list in `~/Library/LaunchAgents`, stop is `launchctl bootout`, and status comes from `launchctl print`.
 
 ### Choosing the agent's model
 
@@ -3047,7 +3045,7 @@ bundle without replacing an existing app.
 
 **The build.** `build-app.sh` makes one universal release build for `arm64` and `x86_64` and fails if either binary lacks an architecture. It assembles the bundle in a staging directory, generates the icon set from [`Branding/RateCue-Icon-1024.png`](Branding/RateCue-Icon-1024.png), signs the MCP helper and then the bundle with the hardened runtime, and only then replaces the previous bundle.
 
-**Entitlements.** [`Packaging/RateCue.entitlements`](Packaging/RateCue.entitlements) requests Apple Events automation, the camera and audio input. The last two are for the optional sensors. The build is not sandboxed.
+**Entitlements.** [`Packaging/RateCue.entitlements`](Packaging/RateCue.entitlements) requests Apple Events automation and nothing else. The builds up to 0.9.5 also had the camera and audio input, for the sensors that are now StreamWatch's. The build is not sandboxed.
 
 **Packaging a release.** `sh Packaging/package-release.sh` builds the bundle, then writes a versioned `RateCue-<version>.zip` and its SHA-256 checksum under `dist/`. That is how the release downloads up to 0.9.3 were made. Like `build-app.sh`, it signs with `RateCue Local Development` when the Mac holds that identity, and ad hoc when it does not. It is not notarized. From 0.9.4 the download is made by `Packaging/notarize-release.sh`, which is next.
 

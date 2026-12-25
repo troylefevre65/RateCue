@@ -11,8 +11,6 @@ public struct RateCueSettings: Encodable, Equatable, Sendable {
     public var autoReadMusicPanel = false
     public var showSampleRate = true
     public var showBitDepth = true
-    public var cameraVerification = false
-    public var relayVerification = false
     public var developerMode = false
     public var midiSetupSwitcher = false
     /// Lets the MIDI Setup Switcher also set the output stream's bit depth.
@@ -59,8 +57,6 @@ public enum SettingEdit: Sendable {
     case autoReadMusicPanel(Bool)
     case showSampleRate(Bool)
     case showBitDepth(Bool)
-    case cameraVerification(Bool)
-    case relayVerification(Bool)
     case developerMode(Bool)
     case midiSetupSwitcher(Bool)
     case midiSetupMatchBitDepth(Bool)
@@ -135,8 +131,8 @@ public struct SettingsStore: Sendable {
         adoptOncePerProcess()
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
-                    "autoReadMusicPanel", "showRate", "showDepth", "cameraVerification", "relayVerification",
-                    "developerMode", "midiSetupSwitcher", "midiSetupMatchBitDepth", "midiSetupPredictiveLeadMs",
+                    "autoReadMusicPanel", "showRate", "showDepth", "developerMode", "midiSetupSwitcher",
+                    "midiSetupMatchBitDepth", "midiSetupPredictiveLeadMs",
                     "midiSetupPauseDuringSwitch", "midiSetupSwitchForStepUp", "automaticUpdateCheck",
                     "presentationMode", "keepAlertsOffOutput"]
         let values = CFPreferencesCopyMultiple(keys as CFArray, domain as CFString,
@@ -153,8 +149,6 @@ public struct SettingsStore: Sendable {
         settings.autoReadMusicPanel = values["autoReadMusicPanel"] as? Bool ?? false
         settings.showSampleRate = values["showRate"] as? Bool ?? true
         settings.showBitDepth = values["showDepth"] as? Bool ?? true
-        settings.cameraVerification = values["cameraVerification"] as? Bool ?? false
-        settings.relayVerification = values["relayVerification"] as? Bool ?? false
         settings.developerMode = values["developerMode"] as? Bool ?? false
         settings.midiSetupSwitcher = values["midiSetupSwitcher"] as? Bool ?? false
         settings.midiSetupMatchBitDepth = values["midiSetupMatchBitDepth"] as? Bool ?? true
@@ -192,8 +186,6 @@ public struct SettingsStore: Sendable {
             case let .autoReadMusicPanel(on): set("autoReadMusicPanel", on)
             case let .showSampleRate(on): set("showRate", on)
             case let .showBitDepth(on): set("showDepth", on)
-            case let .cameraVerification(on): set("cameraVerification", on)
-            case let .relayVerification(on): set("relayVerification", on)
             case let .developerMode(on): set("developerMode", on)
             case let .midiSetupSwitcher(on): set("midiSetupSwitcher", on)
             case let .midiSetupMatchBitDepth(on): set("midiSetupMatchBitDepth", on)

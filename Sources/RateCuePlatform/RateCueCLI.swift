@@ -45,8 +45,6 @@ public enum RateCueCLI {
                                                chosen with --device, send them to the Mac's built-in
                                                output (default on).
         --auto-read-panel <on|off>             Beta: lets the menu app operate Music's Lossless panel.
-        --camera-verification <on|off>         Does not request camera access; grant it in the menu first.
-        --relay-verification <on|off>          Does not request microphone access; grant it in the menu first.
         --developer-mode <on|off>              Enable the StreamWatch developer status/control surface.
       authorize-music                              Request Music Automation access explicitly.
       status                                       Read a fresh Music and device snapshot as JSON.
@@ -1055,8 +1053,7 @@ public enum RateCueCLI {
     static func configurationEdits(_ args: [String], devices: () throws -> [OutputDevice]) throws -> [SettingEdit] {
         let options = try parseOptions(
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
-                            "--auto-read-panel", "--camera-verification", "--relay-verification",
-                            "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
+                            "--auto-read-panel", "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
                             "--midi-switch-ahead", "--midi-switch-pause", "--midi-switch-step-up",
                             "--automatic-update-check",
                             "--presentation-mode", "--keep-alerts-off-output"],
@@ -1073,8 +1070,6 @@ public enum RateCueCLI {
             ("--show-rate", SettingEdit.showSampleRate),
             ("--show-depth", SettingEdit.showBitDepth),
             ("--auto-read-panel", SettingEdit.autoReadMusicPanel),
-            ("--camera-verification", SettingEdit.cameraVerification),
-            ("--relay-verification", SettingEdit.relayVerification),
             ("--developer-mode", SettingEdit.developerMode),
             ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher),
             ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth),

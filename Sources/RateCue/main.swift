@@ -113,8 +113,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var model = AlignmentMachine()
     var epoch = Epoch(playback: 0, route: 0)
     var playbackBoundary: TimeInterval = 0
-    private var observedTrackChange = false
-    let verifier = VerificationMonitor()
     var previous: PlaybackSample?
     var previousDevice: OutputDevice?
     var previousMusicPID: pid_t?
@@ -286,9 +284,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var preferredUID: String? { settings.preferredOutputUID }
     var approvedFolder: URL? { settings.authorizedAudio }
     let qualifiedConfigurations = Bundle.main.object(forInfoDictionaryKey: "RateCueQualifiedLocalOutputs") as? [[String: String]] ?? []
-    private var verificationProfiles: [SensorProfile] = []
-
-    var profile: SensorProfile? { verificationProfiles.first { $0.deviceUID == preferredUID } }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before anything reads a preference: what a build before 0.5.0 saved under the earlier identifier.
@@ -300,14 +295,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self, selector: #selector(handleAppRequest(_:)),
             name: AppExchange.notification, object: nil, suspensionBehavior: .deliverImmediately
         )
-        if let raw = Bundle.main.object(forInfoDictionaryKey: "RateCueSensorProfiles") {
-            do {
-                let data = try PropertyListSerialization.data(fromPropertyList: raw, format: .binary, options: 0)
-                verificationProfiles = try PropertyListDecoder().decode([SensorProfile].self, from: data)
-            } catch {
-                appendLog("Hardware verification profiles could not be read: \(error.localizedDescription)")
-            }
-        }
 
         menu.delegate = self
         item.menu = menu
@@ -414,7 +401,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         audioRefresh.stop()
         audioChanges.stop()
-        verifier.stop()
     }
 
     /// Music can restart the position before its scripting interface shows the next track. While a decoder
@@ -564,11 +550,11 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             automaticPanelStatus = nil
             panelSnapshot = nil
             writeWarning = nil
-            observedTrackChange = if let old = previous?.playback?.trackID, let new = sample.playback?.trackID {
+            let trackChanged = if let old = previous?.playback?.trackID, let new = sample.playback?.trackID {
                 old != new
             } else { false }
             trackArrival = nil
-            if observedTrackChange, let before = previous, before.playback?.state == .playing,
+            if trackChanged, let before = previous, before.playback?.state == .playing,
                sample.playback?.state == .playing {
                 let timing = TrackChangeTiming(
                     remainingBefore: TrackChangeTiming.remaining(
@@ -623,9 +609,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let evidence = sample.format.map { [Evidence(epoch: epoch, source: .musicMetadata, at: sample.at, format: $0)] } ?? []
         let resolution = Confidence.resolve(evidence, epoch: epoch, since: playbackBoundary, now: now)
         let routeConfirmed = preferred.map { sample.route == [$0.objectID] } ?? false
-        verifier.configure(profile: profile, playing: sample.playback?.state == .playing && routeConfirmed,
-                           cameraEnabled: defaults.bool(forKey: "cameraVerification"),
-                           microphoneEnabled: defaults.bool(forKey: "relayVerification"))
         func alignmentInput(readback: Int?) -> AlignmentInput {
             var endpoints = sample.outputs.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.endpoint, $0.nominalRate) }) }
             if let preferred, readback != preferred.nominalRate {
@@ -642,13 +625,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         currentFormat = resolution.format
         let request = model.step(alignmentInput(readback: preferred?.nominalRate), now: now)
         traceAlignment()
-        var verified: WriteRequest?
-        var confirmedAt: TimeInterval?
         if let request {
             if let pid, let preferred {
                 writeWarning = nil
-                verifier.advance(epoch: epoch, target: currentFormat.rate, state: .aligning, write: nil,
-                                 trackChanged: observedTrackChange, profile: profile, now: now)
                 updateButton()
                 let activeSettings = settings
                 let worker = Task.detached(priority: .userInitiated) {
@@ -665,8 +644,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if let confirmedSample = outcome.verifiedSample, model.confirmedWrite == request {
                         previous = confirmedSample
                         previousDevice = confirmedSample.preferredOutput(uid: preferredUID)
-                        verified = request
-                        confirmedAt = readback.at
                         let elapsed = Int(((readback.at - request.requestedAt) * 1_000).rounded())
                         appendLog("Readback confirmed \(request.rate) Hz in \(elapsed) ms; playback and route rechecked")
                     }
@@ -677,9 +654,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 writeWarning = "Music or the selected device disappeared before the rate write."
             }
         }
-        verifier.advance(epoch: epoch, target: resolution.format.rate, state: writeWarning == nil ? model.state : .failed,
-                         write: verified, trackChanged: observedTrackChange, profile: profile,
-                         now: ProcessInfo.processInfo.systemUptime, confirmedAt: confirmedAt)
         let message = status(sample: previous)
         if message != lastMessage {
             appendLog(message)
@@ -754,13 +728,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 || next.authorizedAudioPath != settings.authorizedAudioPath {
                 preferenceGeneration += 1
                 permissionMessage = nil
-            }
-            // Verification toggles can also arrive from `config set`; apply them as the menu would.
-            if next.cameraVerification != settings.cameraVerification
-                || next.relayVerification != settings.relayVerification {
-                preferenceGeneration += 1
-                if (settings.cameraVerification && !next.cameraVerification)
-                    || (settings.relayVerification && !next.relayVerification) { verifier.stop() }
             }
             if next.invalidatesAutomaticPanelRead(comparedTo: settings) {
                 automaticPanelTask?.cancel()
@@ -892,7 +859,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
         }
         let warning = [.unavailable, .failed, .drift, .unsupportedRate, .unsupportedRoute, .unavailableReadback].contains(model.state)
-            || writeWarning != nil || verifier.outcome == .failed
+            || writeWarning != nil
             // Another app switching the same device is a conflict only while RateCue switches too.
             || OtherRateSwitchers.warns(of: otherSwitchers, rateCueSwitches: rateCueSwitches)
             // Below full scale Music's digital volume makes the samples smaller: the format still matches.

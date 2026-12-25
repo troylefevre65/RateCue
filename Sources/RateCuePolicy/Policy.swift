@@ -49,7 +49,7 @@ public enum FormatText {
 }
 
 public enum EvidenceSource: Int, Sendable {
-    case sourceStream = 1, musicMetadata, dacLED, relay
+    case sourceStream = 1, musicMetadata
 }
 
 public struct Evidence: Sendable {
@@ -75,10 +75,7 @@ public struct Resolution: Equatable, Sendable {
 
 public enum Confidence {
     public static func resolve(_ observations: [Evidence], epoch: Epoch, since: TimeInterval, now: TimeInterval) -> Resolution {
-        let current = observations.filter {
-            $0.epoch == epoch && $0.at >= since && $0.at <= now
-                && ($0.source == .sourceStream || $0.source == .musicMetadata)
-        }
+        let current = observations.filter { $0.epoch == epoch && $0.at >= since && $0.at <= now }
         func decide(_ field: KeyPath<Format, Int?>, using evidence: [Evidence]) -> (Int?, Bool, Bool) {
             let values = evidence.compactMap { item in
                 item.format[keyPath: field].flatMap { $0 > 0 ? ($0, item.source.rawValue) : nil }
@@ -479,73 +476,5 @@ public struct AlignmentMachine: Sendable {
         flight = request
         state = .aligning
         return request
-    }
-}
-
-public struct LEDReading: Sendable {
-    public let epoch: Epoch
-    public let at: TimeInterval
-    public let rate: Int
-    public let lockedAndStable: Bool
-    public let confidence: Double
-
-    public init(epoch: Epoch, at: TimeInterval, rate: Int, lockedAndStable: Bool, confidence: Double) {
-        self.epoch = epoch
-        self.at = at
-        self.rate = rate
-        self.lockedAndStable = lockedAndStable
-        self.confidence = confidence
-    }
-}
-
-public struct RelayReading: Sendable {
-    public let epoch: Epoch
-    public let at: TimeInterval
-
-    public init(epoch: Epoch, at: TimeInterval) {
-        self.epoch = epoch
-        self.at = at
-    }
-}
-
-public enum VerificationState: String, Equatable, Sendable {
-    case pending = "Awaiting hardware evidence"
-    case incomplete = "Verification incomplete"
-    case failed = "Verification failed"
-    case dacRateConfirmed = "DAC rate confirmed"
-    case transitionVerified = "Transition verified"
-}
-
-public struct TransitionVerification: Sendable {
-    public let epoch: Epoch
-    public let rate: Int
-    public let confirmedAt: TimeInterval
-    public let trackChanged: Bool
-    public let writeStarted: TimeInterval?
-
-    public init(epoch: Epoch, rate: Int, confirmedAt: TimeInterval, trackChanged: Bool, writeStarted: TimeInterval?) {
-        self.epoch = epoch
-        self.rate = rate
-        self.confirmedAt = confirmedAt
-        self.trackChanged = trackChanged
-        self.writeStarted = writeStarted
-    }
-
-    public func evaluate(led: [LEDReading], relay: [RelayReading], now: TimeInterval) -> VerificationState {
-        let deadline = confirmedAt + 2
-        let end = min(deadline, now)
-        guard end >= confirmedAt else { return .pending }
-        let validLED = led.filter {
-            $0.epoch == epoch && (confirmedAt...end).contains($0.at) && $0.lockedAndStable
-                && $0.confidence > 0.95 && $0.confidence <= 1
-        }
-        if validLED.contains(where: { $0.rate != rate }) { return .failed }
-        if validLED.contains(where: { $0.rate == rate }) {
-            if trackChanged, let writeStarted, relay.contains(where: {
-                $0.epoch == epoch && $0.at >= writeStarted && $0.at <= end
-            }) { return .transitionVerified }
-            return .dacRateConfirmed
-        }
-        return now < deadline ? .pending : .incomplete
     }
 }

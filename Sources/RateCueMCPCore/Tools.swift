@@ -40,8 +40,7 @@ public enum MCPToolset {
         return [
             "monitorMusic": value.monitorMusic, "autoSwitch": value.autoSwitch,
             "showSampleRate": value.showSampleRate, "showBitDepth": value.showBitDepth,
-            "autoReadMusicPanel": value.autoReadMusicPanel, "cameraVerification": value.cameraVerification,
-            "relayVerification": value.relayVerification,
+            "autoReadMusicPanel": value.autoReadMusicPanel,
             "developerMode": value.developerMode,
             "midiSetupSwitcher": value.midiSetupSwitcher,
             "midiMatchBitDepth": value.midiSetupMatchBitDepth,
@@ -173,8 +172,8 @@ public enum MCPToolset {
         let integer: [String: Any] = ["type": ["integer", "null"], "minimum": 0]
         let outcome: [String: Any] = ["enum": ["observedByDeadline", "observedAfterDeadline", "notObservedByDeadline", "inconclusive"]]
         var settingsProperties = Dictionary(uniqueKeysWithValues: (preferences + [
-            "autoReadMusicPanel", "cameraVerification", "relayVerification", "preferredDeviceSelected",
-            "localAudioAuthorized", "automaticUpdateCheck", "presentationMode", "developerMode"
+            "autoReadMusicPanel", "preferredDeviceSelected", "localAudioAuthorized", "automaticUpdateCheck",
+            "presentationMode", "developerMode"
         ]).map { ($0, boolean as Any) })
         settingsProperties["midiSwitchAheadMilliseconds"] = ["type": ["integer", "null"], "minimum": 0, "maximum": 1_000]
         let settingsOutput = object(settingsProperties)

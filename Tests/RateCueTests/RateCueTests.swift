@@ -53,7 +53,6 @@ struct RateCueTests {
         let evidence = [
             Evidence(epoch: epoch, source: .musicMetadata, at: 5, format: Format(rate: 44_100, depth: 16)),
             Evidence(epoch: epoch, source: .sourceStream, at: 5, format: Format(rate: 96_000)),
-            Evidence(epoch: epoch, source: .dacLED, at: 5, format: Format(rate: 48_000, depth: 24)),
             Evidence(epoch: next, source: .sourceStream, at: 5, format: Format(rate: 192_000)),
             Evidence(epoch: epoch, source: .sourceStream, at: 3, format: Format(rate: 192_000))
         ]
@@ -61,8 +60,6 @@ struct RateCueTests {
         #expect(result.format == Format(rate: 96_000))
         #expect(result.lowerTierDisagrees)
         #expect(result == Confidence.resolve(evidence.reversed(), epoch: epoch, since: 4, now: 6))
-        let onlyHardware = evidence.filter { $0.source == .dacLED }
-        #expect(Confidence.resolve(onlyHardware, epoch: epoch, since: 4, now: 6).format == Format())
     }
 
     @Test func depthCorrelationRequiresFreshSamePlaybackEvidence() {
@@ -343,21 +340,6 @@ struct RateCueTests {
         machine.receive(.failed, for: write)
         #expect(machine.step(reread, now: 10.8) == nil)
         #expect(machine.state == .aligning)
-    }
-
-    @Test func requiresActualWriteAndFreshCorrelatedHardwareEvidence() {
-        let verifier = TransitionVerification(epoch: epoch, rate: 96_000, confirmedAt: 10.2, trackChanged: true, writeStarted: 10)
-        let below = LEDReading(epoch: epoch, at: 10.3, rate: 96_000, lockedAndStable: true, confidence: 0.95)
-        let good = LEDReading(epoch: epoch, at: 10.3, rate: 96_000, lockedAndStable: true, confidence: 0.96)
-        let wrong = LEDReading(epoch: epoch, at: 10.4, rate: 48_000, lockedAndStable: true, confidence: 0.99)
-        let beforeWrite = RelayReading(epoch: epoch, at: 9.99)
-        let click = RelayReading(epoch: epoch, at: 10.1)
-        #expect(verifier.evaluate(led: [below], relay: [click], now: 12.2) == .incomplete)
-        #expect(verifier.evaluate(led: [good], relay: [beforeWrite], now: 12.2) == .dacRateConfirmed)
-        #expect(verifier.evaluate(led: [good], relay: [click], now: 10.4) == .transitionVerified)
-        #expect(verifier.evaluate(led: [good, wrong], relay: [click], now: 10.5) == .failed)
-        let sameRate = TransitionVerification(epoch: epoch, rate: 96_000, confirmedAt: 10.2, trackChanged: true, writeStarted: nil)
-        #expect(sameRate.evaluate(led: [good], relay: [click], now: 10.4) == .dacRateConfirmed)
     }
 
     @Test func menuNeverSubstitutesAnUnknownField() {
@@ -993,22 +975,6 @@ struct RateCueTests {
         }, now: { time }, sleep: { time += $0 })
         #expect(!unchanged.confirmed && unchanged.trackChanged == false)
         #expect(commands == 2)
-    }
-
-    @Test func classifierNeedsLockAndDistinctRateAndUsesCalibrationScore() throws {
-        let data = Data("""
-            {"deviceUID":"dac","camera":{"deviceID":"camera","lock":{"x":0,"y":0,"width":0.1,"height":0.1},
-             "minimumBrightness":0.5,"minimumMargin":0.2,"indicators":[
-              {"rate":44100,"confidence":0.98,"region":{"x":0.1,"y":0,"width":0.1,"height":0.1}},
-              {"rate":96000,"confidence":0.95,"region":{"x":0.2,"y":0,"width":0.1,"height":0.1}}]}}
-            """.utf8)
-        let profile = try JSONDecoder().decode(SensorProfile.self, from: data)
-        let camera = try #require(profile.camera)
-        #expect(camera.isValid)
-        #expect(camera.classify(lockBrightness: 0.4, levels: [0.9, 0.1]) == nil)
-        #expect(camera.classify(lockBrightness: 0.9, levels: [0.9, 0.85]) == nil)
-        #expect(camera.classify(lockBrightness: 0.9, levels: [0.9, 0.2])?.rate == 44_100)
-        #expect(camera.classify(lockBrightness: 0.9, levels: [0.1, 0.8])?.confidence == 0.95)
     }
 
     @Test(arguments: [44_100, 48_000, 88_200, 96_000, 176_400, 192_000])
