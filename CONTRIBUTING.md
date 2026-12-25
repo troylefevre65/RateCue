@@ -17,7 +17,7 @@ The [developer and engineer guide](DEVELOPER-ENGINEER.md#code-map) maps the file
 | --- | --- |
 | [`Sources/RateCue`](Sources/RateCue) | Menu bar, preferences, and user-facing diagnostics. |
 | [`Sources/RateCuePlatform`](Sources/RateCuePlatform) | Public macOS interfaces, CLI commands, fixture generation, and device readback. |
-| [`Sources/RateCuePolicy`](Sources/RateCuePolicy) | Testable evidence ranking, rate-write decisions, and verification rules. |
+| [`Sources/RateCuePolicy`](Sources/RateCuePolicy) | Testable evidence ranking and rate-write decisions. |
 | [`Tests/RateCueTests`](Tests/RateCueTests) | Regression tests and synthetic format controls. |
 
 ## Evidence and reporting

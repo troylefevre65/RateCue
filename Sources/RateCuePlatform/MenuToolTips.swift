@@ -61,12 +61,6 @@ public enum MenuToolTips {
         "showAccessibilityAccess": "Says whether macOS lets RateCue read Music's window, which the panel readers "
             + "need, and how to give that access.",
 
-        // Verification
-        "toggleCamera": "Watches the DAC's indicator lights with a camera, by the profile calibrated for this "
-            + "device. macOS asks for access to the camera.",
-        "toggleRelay": "Listens for the DAC's relay with a microphone when its rate changes, by the profile "
-            + "calibrated for this device. macOS asks for access to the microphone.",
-
         // Advanced Diagnostics
         "showLogs": "Shows this session's log: what RateCue saw and did, with the times.",
         "copyDiagnostics": "Copies a summary of the evidence, the settings and the device to the clipboard. It "
@@ -141,15 +135,13 @@ public enum MenuToolTips {
         // The head of the menu
         case version, trackFormat, evidence, detection, upNext, status, preferredDevice, activeOutput
         // Submenus
-        case selectOutputDevice, switchAhead, displayOptions, musicEvidence, verification
+        case selectOutputDevice, switchAhead, displayOptions, musicEvidence
         case advancedDiagnostics, developerMode, agentModel, editModel, removeModel
         // Rows that stand where there is nothing to choose
         case noOutputDevices, savedModels, checkingForUpdates
-        // Verification
-        case verificationProfile, sampleIntegrity
         // Advanced Diagnostics
         case depthEstimate, depthCorrelation, depthPrior, depthInfluence, automaticDepth
-        case switcherStatus, preferredDeviceFormat, deviceBitDepths, decoderFeed, musicMessage
+        case switcherStatus, preferredDeviceFormat, deviceBitDepths, sampleIntegrity, decoderFeed, musicMessage
         // Developer Mode
         case developerStatus, developerChecking, developerOff
         // RateCue Remote's helper
@@ -185,9 +177,6 @@ public enum MenuToolTips {
                 "What the menu bar shows."
             case .musicEvidence:
                 "Reading the format from Music's own Lossless panel, and the access that needs."
-            case .verification:
-                "Checks of the DAC itself, by camera or microphone. They need a profile calibrated for the "
-                    + "device."
             case .advancedDiagnostics:
                 "The evidence behind the display, the device's formats, what RateCue uses of this Mac, the "
                     + "session log, and tools for local test files."
@@ -205,11 +194,6 @@ public enum MenuToolTips {
                 "The models saved for the StreamWatch agent."
             case .checkingForUpdates:
                 "RateCue is asking GitHub for its list of releases."
-            case .verificationProfile:
-                "Whether the preferred device has a calibrated sensor profile, and what the sensors last "
-                    + "found."
-            case .sampleIntegrity:
-                "RateCue shows and sets formats. It does not show that the samples reach the DAC unchanged."
             case .depthEstimate:
                 "How likely the track is 16-bit or 24-bit, from all the evidence RateCue has for it."
             case .depthCorrelation:
@@ -227,6 +211,8 @@ public enum MenuToolTips {
                 "The sample rate and bit depth the preferred device is set to now."
             case .deviceBitDepths:
                 "The bit depths the preferred device offers at the track's sample rate."
+            case .sampleIntegrity:
+                "RateCue shows and sets formats. It does not show that the samples reach the DAC unchanged."
             case .decoderFeed:
                 "Whether RateCue is following the records Music's decoder writes to the system log, and "
                     + "since when."

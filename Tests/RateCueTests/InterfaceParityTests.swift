@@ -502,11 +502,11 @@ struct InterfaceParityTests {
                     #expect(try read() == value)
                 }
             }
-            // Not offered to a model: options that name a device or path, that operate Music's interface or
-            // capture hardware, the two a person must confirm before they are turned on, and Developer Mode,
-            // which is the condition for the StreamWatch tools.
-            for name in ["presentationMode", "automaticUpdateCheck", "autoReadMusicPanel", "cameraVerification",
-                         "relayVerification", "preferredOutputUID", "localAudio", "developerMode"] {
+            // Not offered to a model: options that name a device or path, the one that operates Music's
+            // interface, the two a person must confirm before they are turned on, and Developer Mode, which
+            // is the condition for the StreamWatch tools.
+            for name in ["presentationMode", "automaticUpdateCheck", "autoReadMusicPanel", "preferredOutputUID",
+                         "localAudio", "developerMode"] {
                 #expect(!set.accepts(["name": name, "enabled": true]), "\(name)")
                 #expect(!set.accepts(["name": name, "enabled": false]), "\(name)")
             }

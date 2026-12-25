@@ -313,7 +313,7 @@ not an access control.
 | Check for Updates Automatically | `config set --automatic-update-check` | Read with `ratecue_get_settings`. Set by a person only: the specification requires their confirmation. |
 | Check for updates | `check-for-updates` | A person only: it is a network request. `ratecue_get_app_info` reports a newer release the app has already found. |
 | Preferred device, authorized local audio | `config set --device`, `--local-audio` | CLI only: identifiers and paths |
-| Automatic panel reading, camera and relay verification | `config set --auto-read-panel`, `--camera-verification`, `--relay-verification` | CLI only: they operate Music's interface or capture hardware |
+| Automatic panel reading | `config set --auto-read-panel` | CLI only: it operates Music's interface |
 | Music panel and log evidence | `probe-format`, `log-format` | CLI only |
 | StreamWatch services/model status | `developer status` | `ratecue_get_streamwatch_status` (Developer Mode required) |
 | Check the model endpoint | `developer model check` | `ratecue_get_streamwatch_status` asks an endpoint on this Mac or the local network, never a hosted one |
@@ -371,8 +371,7 @@ stated reason:
 
 - **Identifiers and paths** (the preferred device, authorized local audio):
   no tool takes or returns one.
-- **Options that operate Music's interface or capture hardware** (automatic
-  panel reading, camera and relay verification).
+- **The option that operates Music's interface** (automatic panel reading).
 - **Options the specification lets only a person turn on**, after a
   confirmation: Presentation Mode, which stops the screen locking on its own,
   and the automatic update check, which uses the network.

@@ -125,7 +125,7 @@ The bundle is an allow-list. A value not named in this section is not written, a
 | `ratecueVersion`, `ratecueBuild`, `distribution` | Version and build; `release` or `localBuild` |
 | `macOSVersion`, `macOSBuild`, `architecture`, `hardwareModel` | As the system reports; `arm64` or `x86_64` |
 | `logPrivacyProfile` | `installed`, `notInstalled` or `unknown` |
-| `permissions` | For Music automation, Accessibility, camera and microphone: `granted`, `denied` or `notDetermined` |
+| `permissions` | For Music automation and Accessibility: `granted`, `denied` or `notDetermined` |
 | `settings` | Each on/off setting in RateCue's menu, by its settings name, and the Switch Ahead lead in milliseconds or null |
 | `preferredDeviceSelected`, `localFileAuthorized` | Booleans. Neither the device's identifier nor the file's path is written. |
 | `otherRateSwitchers` | See named strings |

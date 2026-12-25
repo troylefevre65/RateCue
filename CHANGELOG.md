@@ -2,6 +2,18 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Removed
+
+- **The checks of a DAC by camera and microphone, which are now [StreamWatch's](https://github.com/troylefevre65/StreamWatch/blob/main/DEVELOPER-ENGINEER.md#the-dac-sensors).** They were to confirm the rate a DAC had locked to, by its lights and by the click of its relay. They needed a profile calibrated for that DAC and no build had one, so the **Verification** submenu said **No calibrated profile for the preferred device** and offered nothing to turn on. Every build was entitled to the camera and the microphone all the same ([#34](https://github.com/troylefevre65/RateCue/issues/34)). This replaces the decision of Dec 6, 2026, by which the two entitlements were to stay.
+  - **RateCue is entitled to send Apple Events, which is how it reads Music, and to nothing else.** `codesign -d --entitlements - RateCue.app` shows that one entry. The two texts that would have asked for the camera and the microphone are gone as well.
+  - **In the menu,** the **Verification** submenu is gone. Its other line, **Digital sample integrity not established**, is under **Advanced Diagnostics**.
+  - **For scripts:** `config set` refuses `--camera-verification` and `--relay-verification` as unknown options. `config show` and the MCP adapter's `ratecue_get_settings` no longer have `cameraVerification` and `relayVerification`.
+  - **What does not change.** No format on display and no write to a device ever rested on the sensors.
+
+  Checked on a universal release build made from this source: its entitlements, its usage texts, the two refused options and the two outputs. Not covered: an update from 0.9.5. macOS is expected to keep what it allowed RateCue, because the signature stays the same, and that has not been seen.
+
 ## [0.9.5] - 2026-12-24
 
 One fix, for a fault heard that day. **Nothing of it had been tried on a device when this was released:** the tests use the records Music logged for the fault, and the entry below says what is still to be heard. The update from 0.9.4 keeps the signature. An account that uses the log helper runs `RateCue log-helper install` once more after it, as the entry says. The build number goes from 31 to 33: build 32 was a trial build of the same source.

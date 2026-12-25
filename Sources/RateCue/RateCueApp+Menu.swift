@@ -144,24 +144,6 @@ extension RateCueApp {
         append("Log Helper…", action: #selector(showLogHelper), to: musicEvidence)
         append("Music Evidence", line: .musicEvidence).submenu = musicEvidence
 
-        let verification = NSMenu(title: "Verification")
-        append(
-            profile == nil ? "No calibrated profile for the preferred device" : verifier.description,
-            line: .verificationProfile, to: verification
-        )
-        if let profile {
-            if profile.camera?.isValid == true {
-                append("Verify DAC LEDs with Camera", action: #selector(toggleCamera), to: verification)
-                    .state = defaults.bool(forKey: "cameraVerification") ? .on : .off
-            }
-            if profile.microphone?.isValid == true {
-                append("Confirm DAC Relay with Microphone", action: #selector(toggleRelay), to: verification)
-                    .state = defaults.bool(forKey: "relayVerification") ? .on : .off
-            }
-        }
-        append("Digital sample integrity not established", line: .sampleIntegrity, to: verification)
-        append("Verification", line: .verification).submenu = verification
-
         let diagnostics = NSMenu(title: "Advanced Diagnostics")
         if let resolution = depthResolution(for: sample) {
             let candidate = resolution.candidate.map { "\($0.rawValue)-bit" } ?? "unknown"
@@ -213,6 +195,7 @@ extension RateCueApp {
                 line: .deviceBitDepths, to: diagnostics
             )
         }
+        append("Digital sample integrity not established", line: .sampleIntegrity, to: diagnostics)
         append("Decoder feed: \(decoderFeedDescription)", line: .decoderFeed, to: diagnostics)
         if let upNext = upNextText() {
             append("Up Next: \(upNext)", line: .upNext, to: diagnostics)
