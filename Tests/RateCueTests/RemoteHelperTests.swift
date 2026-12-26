@@ -612,7 +612,7 @@ struct RemoteHelperTests {
                 "Waiting for a handset. The pairing stays open for 2 minutes."
             ])
             #expect(pictures(in: card.view).count == 1)
-            #expect(pictures(in: card.view).first?.image?.size == NSSize(width: 240, height: 240))
+            #expect(pictures(in: card.view).first?.image?.size == NSSize(width: 320, height: 320))
             card.show(.paired(id: "5a1b2c3d", name: "Living room remote"))
             #expect(card.statusText == "Paired with Living room remote.")
             #expect(texts(in: card.view).last == "Paired with Living room remote.")
@@ -636,15 +636,15 @@ struct RemoteHelperTests {
 
     // On the main actor, as the card is: a picture is not handed from one actor to another.
     @MainActor @Test func theQRCodeReadsBackAsTheLinkAndHasAQuietMargin() throws {
-        // As long as a link the helper makes: an address, a port, a code and a certificate's fingerprint.
-        let link = "ratecue-remote://pair?h=192.0.2.7&h=198.51.100.23&p=47826&c=123456&f="
-            + String(repeating: "0123456789abcdef", count: 4)
-        let image = try #require(RemotePairingCard.qrCode(for: link, side: 240))
-        #expect(image.size == NSSize(width: 240, height: 240))
+        // As the helper makes one, and as long as it gets: an address, a port, a certificate's fingerprint and a secret.
+        let link = "ratecue-remote://pair?host=198.51.100.123&port=47826&cert=" + String(repeating: "0123456789abcdef", count: 4)
+            + "&secret=" + String(repeating: "0123456789abcdef", count: 2)
+        let image = try #require(RemotePairingCard.qrCode(for: link, side: RemotePairingCard.codeSide))
+        #expect(image.size == NSSize(width: 320, height: 320))
         let picture = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
         // Two pixels to the point, so the modules stay sharp on a display that draws that way.
-        #expect(picture.width == 480)
-        #expect(picture.height == 480)
+        #expect(picture.width == 640)
+        #expect(picture.height == 640)
         let detector = try #require(CIDetector(
             ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
         ))
@@ -682,10 +682,12 @@ struct RemoteHelperTests {
         #expect(picture.width - 1 - right >= margin)
         #expect(picture.height - 1 - bottom >= margin)
         #expect((right - left + 1) % (module / 7) == 0)
+        // Five points to the module. A phone that is not sharp from nearby has to read them from further away.
+        #expect(module == 7 * 5 * 2)
     }
 
     @MainActor @Test func textTooLongForACodeMakesNoPicture() {
-        #expect(RemotePairingCard.qrCode(for: String(repeating: "a", count: 5000), side: 240) == nil)
+        #expect(RemotePairingCard.qrCode(for: String(repeating: "a", count: 5000), side: RemotePairingCard.codeSide) == nil)
     }
 
     // MARK: - The command line
