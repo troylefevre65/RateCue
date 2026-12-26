@@ -6,8 +6,10 @@ import CoreImage
 /// camera, the code that can be typed instead, the check number, and how the pairing stands.
 @MainActor
 public final class RemotePairingCard {
-    public static let width: CGFloat = 340
-    public static let codeSide: CGFloat = 240
+    public static let width: CGFloat = 380
+    /// Some 5 cm of code on a MacBook's display. The main camera of a large new phone is sharp only from
+    /// some 20 to 24 cm on, and a smaller code is hard for it to read from there.
+    public static let codeSide: CGFloat = 320
 
     public let view: NSView
     private let status: NSTextField

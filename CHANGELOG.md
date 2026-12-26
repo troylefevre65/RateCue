@@ -4,6 +4,12 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **The QR code for pairing a handset is drawn larger,** 320 points wide where it was 240, and its window is 40 points wider. The main camera of a large new phone is sharp only from some 20 to 24 cm on. From there the code on a MacBook's display was small enough to be missed, and nearer by it was blurred.
+
+  Checked with pictures made to look as such a camera sees a MacBook's display, forty codes at each distance, read by two of Apple's readers. At the old size `CIDetector` read 25 to 27 of the forty from 20 to 24 cm and 5 at 30 cm, and Vision 39 or 40 and then 31. At the new one each read 36 or more at every distance from 18 to 30 cm. The figures for the lens are estimates, and no real camera was tried.
+
 ### Fixed
 
 - **When Music drops a track to a lossy stream, the device stays as it is.** Music goes down to a lossy stream when a track's data comes too slowly, and back up when it can. **MIDI Setup Switcher** followed it both ways. A DAC is silent for most of a second while it changes format, so that was two breaks inside the track. The device is now left alone until the track is lossless again or the next one begins.
