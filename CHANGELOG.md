@@ -2,7 +2,13 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.10.1] - 2026-12-26
+
+Four repairs, a larger QR code for pairing a handset, and a FAQ. One repair is heard: when Music takes a track down to a lossy stream and back up, the device is left as it is, where it was silent twice. The other three are for those who use StreamWatch and for developers. The update from 0.10.0 keeps the signature, and the log helper stays as it is. **That first repair had not met its case on a device when this was released.** Music goes down when the connection fails it, which cannot be asked of it. The build number goes from 34 to 35.
+
+### Added
+
+- [FAQ](FAQ.md): 23 short answers, about the display, switching a DAC, gapless albums, other apps and permissions. It came of the first questions to RateCue's thread on the MacRumors forums. Nothing in the app changes.
 
 ### Changed
 
@@ -503,6 +509,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.10.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.1
 [0.10.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.0
 [0.9.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.5
 [0.9.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.4
