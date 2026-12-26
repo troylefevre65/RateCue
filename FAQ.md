@@ -1,0 +1,150 @@
+# RateCue FAQ
+
+Short answers to common questions about RateCue. For what changed in each version, see the [releases page](https://github.com/troylefevre65/RateCue/releases).
+
+## The basics
+
+### What does RateCue do?
+
+RateCue is a macOS menu bar app and command-line tool for people who play Apple Music on a Mac, usually through an external DAC. It shows the sample rate and bit depth of the current track, shows the format of the next one, and can set your DAC to match.
+
+It is free and open source under GPL-3.0. It is a preview, so expect rough edges.
+
+### Does RateCue touch the audio?
+
+No. It installs no audio driver, creates no virtual device and opens no audio stream. It reads what Music reports about each track. If you turn on switching, it changes your DAC's format setting, the same setting you would change by hand in Audio MIDI Setup. One further option, off by default, pauses Music while the DAC switches.
+
+### What do I need to run it?
+
+A Mac and the Music app. A DAC is optional: without one, RateCue still shows what is playing. The [installation guide](INSTALL.md) has the macOS requirement and the steps.
+
+## Reading the display
+
+### What do green and amber mean?
+
+- **Green:** Music's own records confirm the format.
+- **Amber with ≈:** the format is an estimate.
+- **A dash (—):** RateCue doesn't know the value. It does not guess.
+
+### Does green mean bit-perfect?
+
+No. Not resampled does not mean unprocessed.
+
+Green means Music's own records confirm the format. RateCue can't see the samples that reach your DAC, so it can't prove that nothing else changed them. For example, your DAC can show 96 kHz for a 96 kHz track while Music's own volume slider, set below 100%, is changing every sample.
+
+### Why does RateCue warn me about Music's volume?
+
+Music has its own volume slider, separate from the Mac's volume. Below 100%, it makes every sample smaller before the audio reaches your DAC. The sample rate and bit depth still match, but the DAC no longer gets the samples Music decoded. Set the slider in Music's window to full and set the listening level on your DAC or amplifier.
+
+RateCue shows this warning only while one of its switching options is on, and it never changes Music's volume.
+
+### Why does a track I expected to be lossless have no bit depth?
+
+Music may be playing its Dolby Atmos mix. That is a separate, lossy stream, and Music plays it in place of the lossless one when its Dolby Atmos setting allows. RateCue names it as Dolby Atmos. To hear the lossless stereo stream, turn Dolby Atmos off in Music's settings under **Playback**. RateCue does not change Music's settings.
+
+### Why are the first tracks amber after I open RateCue?
+
+This is expected. RateCue confirms a format by checking Music's decoder report against a label Music logs when it queues the track. Music logs that label once, so a track queued before RateCue was running can only be an estimate. Green returns with the first track Music queues while RateCue runs.
+
+### Why is every track amber?
+
+Check whether your Mac account is an administrator. macOS lets only administrator accounts read the system log, which is where Music writes the records RateCue uses to confirm a format.
+
+On a standard account, the RateCue menu tells you this and offers a **log helper**. It is a small system service that copies Music's decoder records into a file RateCue can read. Your account stays a standard one. The [installation guide](INSTALL.md#the-log-helper-for-an-account-that-is-not-an-administrator) says what the helper adds to your Mac and how to remove it.
+
+## Switching your DAC
+
+### Do I have to let RateCue change my DAC?
+
+No. Switching is off until you choose your DAC under **Select Output Device** and turn on **MIDI Setup Switcher**, which is in beta. Without it, RateCue shows you the format and leaves your DAC's format alone.
+
+### Does Switch Ahead wait for a gap between songs?
+
+No. It changes the DAC just before the current track ends, using a lead time you choose. Sample rate and bit depth are set together.
+
+**Switch Ahead of Track Change** is in beta and off by default.
+
+### What happens on a gapless album?
+
+It depends on the format.
+
+- **Same format all the way through:** the DAC doesn't change and Music isn't paused, so the album stays gapless.
+- **The format changes between two tracks:** it can't be fully seamless, because the DAC has to switch.
+
+For the second case, you can turn on **Pause Music While the Device Switches**, which is also in beta and off by default. Music pauses about a tenth of a second before the end of the track, the DAC switches, and the next track starts from its beginning. The cost is a silence, about a second when the sample rate changes, and that last tenth of a second isn't played. With some purchased or uploaded files, Music plays that last tenth after the silence instead.
+
+With the pause off, the DAC switches while Music keeps playing. The end of the track can lose up to the lead time you chose. If the DAC takes longer than that to switch, the rest is missing from the start of the next track.
+
+### Does it work when I skip or go back?
+
+Usually. With Switch Ahead on, RateCue changes the DAC as soon as Music is told to skip or go back, so the change normally lands before the new track starts. Music isn't paused for these changes, even with the pause option on.
+
+The change can still land after the track begins if you:
+
+- pick a different track by hand
+- skip before Music has queued the next track
+- go back in the last seconds of a track, or go back twice within a second
+
+### Will I still hear my DAC click?
+
+If your DAC switches with relays, yes. RateCue changes when the switch happens, not how your DAC makes it. With Switch Ahead on, the aim is for the click to come before the new track starts, not a moment into it.
+
+### Which devices can RateCue switch?
+
+USB and Thunderbolt devices, and only while Music is playing to the device and no other app is.
+
+### My DAC sits behind a USB converter. What does RateCue see?
+
+The converter. RateCue sets and reads back the device your Mac is connected to. A DAC behind it follows on its own and reports nothing to the Mac, so any extra time it takes to lock is not something RateCue can measure.
+
+### Can I run RateCue and LosslessSwitcher together?
+
+You can, but let only one of them do the switching. Both change the device's sample rate, so each can undo the other's change. While RateCue's switching is on and LosslessSwitcher is open, RateCue shows a warning in its menu.
+
+### Why do my Mac's alert sounds no longer play through my DAC?
+
+**Keep Alerts Off the Output Device** is on by default. When macOS is set to play alerts and sound effects through the DAC you chose in RateCue, RateCue sends them to the Mac's own speakers, so they don't interrupt your music. You can turn it off in the menu.
+
+RateCue doesn't move alerts back when you turn the option off or quit. To move them yourself, use Audio MIDI Setup or System Settings.
+
+## How it compares
+
+### Why use RateCue instead of another app?
+
+Use RateCue if you want to see what Apple Music is playing, and how sure the app is about it, without anything added to the audio path.
+
+- **LosslessSwitcher** is the well-known app for this, and it inspired RateCue. RateCue is written from scratch and focuses on showing how sure it is about each format.
+- **Nativerate** has an Exclusive Mode that sends Music through its own virtual output device and aims for bit-perfect playback. If that is your goal, look at Nativerate.
+- **MyAudioFormat** is a broader tool for managing audio devices, formats and presets. RateCue is only about Apple Music.
+
+[How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher, Nativerate and eight other projects, and says where they are ahead.
+
+## Permissions and feedback
+
+### What permissions does RateCue ask for?
+
+- **Automation, for Music:** needed. This is how RateCue reads what Music is playing.
+- **Accessibility:** needed only for the optional readers of Music's Lossless panel, such as **Automatically Read Music Panel**. Some versions of macOS give this access in a different place in System Settings.
+
+The [installation guide](INSTALL.md#what-macos-will-ask-for) has the details.
+
+### What has it been tested on?
+
+Switching has been tried on one setup: a Mac connected to a Schiit Eitr 2, feeding a Schiit Yggdrasil. The display has also been used on a MacBook Air playing through its own speakers. Reports from other hardware are very welcome.
+
+### How do I report a problem or a result?
+
+Open an [issue](https://github.com/troylefevre65/RateCue/issues) and include:
+
+- your Mac, macOS version and RateCue version
+- your DAC, and any converter in front of it
+- which switching options are on
+- the format you expected, what RateCue showed and in what color, and what your DAC showed
+- what you heard, if the problem was at a track change
+- the text from **Advanced Diagnostics → Copy Diagnostics**
+
+Issues are public, so leave out track titles, personal file paths and device identifiers. Copy Diagnostics is designed to omit them, but look it over before you post.
+
+### Is RateCue affiliated with Apple?
+
+No. It is an independent project, and it is not affiliated with Apple or LosslessSwitcher.
