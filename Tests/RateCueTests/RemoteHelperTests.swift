@@ -674,33 +674,30 @@ struct RemoteHelperTests {
         }
     }
 
+    /// What stands above the window's button. In macOS 15 a button has its title in a text field of its own.
     @MainActor
     private func texts(in window: RemotePairingWindow) -> [String] {
-        window.panel.contentView.map { texts(in: $0) } ?? []
+        (window.panel.contentView as? NSStackView)?.arrangedSubviews.first.map { texts(in: $0) } ?? []
     }
 
-    /// Waits until `holds`, five seconds at the most.
+    /// Waits until `holds`, a minute at the most: a Mac with few processors and many tests is slow to it.
     @MainActor
     private func wait(until holds: () -> Bool) async throws {
-        for _ in 0..<250 where !holds() { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<3000 where !holds() { try await Task.sleep(for: .milliseconds(20)) }
     }
 
     @MainActor @Test func theWindowComesForwardInTheClickAndNotWhenTheHelperHasAnswered() async throws {
-        let answer = DispatchSemaphore(value: 0)
-        let trial = Trial {
-            answer.wait()
-            throw RemoteHelper.Error(message: "The helper is not running. Start it, then pair.")
-        }
+        let trial = Trial { throw RemoteHelper.Error(message: "The helper is not running. Start it, then pair.") }
         #expect(trial.broughtForward == 0)
         trial.window.begin()
-        // The click on the menu is over here, and with it macOS's leave to come to the front.
+        // The click on the menu is over here, and with it macOS's leave to come to the front. What the
+        // helper answered is not seen before this test waits, since both are on the main actor.
         #expect(trial.broughtForward == 1)
         #expect(texts(in: trial.window) == ["Asking the helper to open a pairing…"])
         // As wide as it is with the code in it: it grows downwards only.
         #expect(trial.window.panel.contentView?.frame.width == RemotePairingCard.width)
         // Nor does it go when another app is in front, as a panel does unless it is told not to.
         #expect(!trial.window.panel.hidesOnDeactivate)
-        answer.signal()
         try await wait { texts(in: trial.window) != ["Asking the helper to open a pairing…"] }
         #expect(texts(in: trial.window) == ["The helper is not running. Start it, then pair."])
         trial.window.panel.close()
@@ -724,16 +721,17 @@ struct RemoteHelperTests {
     @MainActor @Test func aWindowClosedBeforeTheHelperAnsweredOpensNoPairing() async throws {
         let marker = FileManager.default.temporaryDirectory.appendingPathComponent("ratecue-pairing-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: marker) }
-        let answer = DispatchSemaphore(value: 0)
+        let asked = Heard()
         let trial = Trial {
-            answer.wait()
+            asked.add(.closed)
             return RemoteHelper.PairingSession(command: ["/usr/bin/touch", marker.path])
         }
         trial.window.begin()
+        // Closed before the answer is seen: this test has not waited for anything yet.
         trial.window.panel.close()
-        try await wait { !trial.ended.isEmpty }
+        try await wait { !asked.all.isEmpty && !trial.ended.isEmpty }
+        #expect(asked.all.count == 1)
         #expect(trial.ended == [false])
-        answer.signal()
         try await Task.sleep(for: .milliseconds(300))
         #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
