@@ -7,29 +7,35 @@ import AppKit
 public final class RemotePairingWindow: NSObject, NSWindowDelegate {
     private let open: @Sendable () throws -> RemoteHelper.PairingSession
     private let toFront: (NSPanel) -> Void
-    private let ended: (Bool) -> Void
+    private let paired: () -> Void
+    private let ended: () -> Void
     let panel: NSPanel
     private var session: RemoteHelper.PairingSession?
     private var card: RemotePairingCard?
-    private var paired = false
-    private var finished = false
     private var closed = false
 
+    /// Whether a pairing is open, or the helper is being asked for one. The window stays after that,
+    /// with how the pairing ended.
+    public private(set) var isPairing = false
+
     /// `open` has the helper open a pairing. It waits for the helper, so it is called off the main
-    /// thread. `ended` is called once, when the window has closed, with whether a handset paired.
+    /// thread. `paired` is called for each handset that pairs, and `ended` once, when the window has closed.
     public convenience init(
-        open: @escaping @Sendable () throws -> RemoteHelper.PairingSession, ended: @escaping (Bool) -> Void
+        open: @escaping @Sendable () throws -> RemoteHelper.PairingSession,
+        paired: @escaping () -> Void, ended: @escaping () -> Void
     ) {
-        self.init(open: open, toFront: Self.bringToFront, ended: ended)
+        self.init(open: open, toFront: Self.bringToFront, paired: paired, ended: ended)
     }
 
     /// The tests give a `toFront` of their own, and show nothing on the screen.
     init(
         open: @escaping @Sendable () throws -> RemoteHelper.PairingSession,
-        toFront: @escaping (NSPanel) -> Void, ended: @escaping (Bool) -> Void
+        toFront: @escaping (NSPanel) -> Void,
+        paired: @escaping () -> Void, ended: @escaping () -> Void
     ) {
         self.open = open
         self.toFront = toFront
+        self.paired = paired
         self.ended = ended
         panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: RemotePairingCard.width, height: 120),
@@ -42,23 +48,24 @@ public final class RemotePairingWindow: NSObject, NSWindowDelegate {
         // mostly is. This one stays: its code is for a person with a handset in the hand.
         panel.hidesOnDeactivate = false
         panel.delegate = self
-        say("Asking the helper to open a pairing…")
     }
 
     /// Shows the window, and then has the helper open a pairing. It is called in the click on the menu,
     /// and it is in this order for the sake of that click: macOS lets a menu bar app come to the front
     /// in it, and leaves the app in the background once it has waited for something first.
+    ///
+    /// Called again, it brings the window forward, and opens the next pairing once the last one has ended.
     public func begin() {
+        guard !isPairing else { return toFront(panel) }
+        isPairing = true
+        card = nil
+        say("Asking the helper to open a pairing…")
         panel.center()
-        bringForward()
+        toFront(panel)
         Task.detached { [open] in
             let answer = Result { try open() }
             await self.follow(answer)
         }
-    }
-
-    public func bringForward() {
-        toFront(panel)
     }
 
     private static func bringToFront(_ panel: NSPanel) {
@@ -91,8 +98,7 @@ public final class RemotePairingWindow: NSObject, NSWindowDelegate {
             // The window was centered for one line of text, a moment ago.
             panel.center()
         case .paired, .closed, .failed:
-            if case .paired = event { paired = true }
-            finished = true
+            isPairing = false
             if let card {
                 card.show(event)
                 show(card.view)
@@ -100,6 +106,7 @@ public final class RemotePairingWindow: NSObject, NSWindowDelegate {
                 // The helper refused before it opened anything.
                 say(RemotePairingCard.statusText(for: event) ?? "")
             }
+            if case .paired = event { paired() }
         }
     }
 
@@ -127,9 +134,9 @@ public final class RemotePairingWindow: NSObject, NSWindowDelegate {
     public func windowWillClose(_ notification: Notification) {
         closed = true
         // A pairing that is still open stays open in the helper for the rest of its two minutes.
-        if !finished { session?.cancel() }
+        if isPairing { session?.cancel() }
         // Told after the window has finished closing: the one told lets go of this object, and of
         // the window with it.
-        Task { @MainActor in self.ended(self.paired) }
+        Task { @MainActor in self.ended() }
     }
 }

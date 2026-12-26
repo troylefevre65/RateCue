@@ -10,6 +10,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
   That may be what happened on Dec 26, 2026 with 0.10.1: a new handset paired by the typed code and never connected. It tried the used-up pairing twice more, was then removed at the Mac, and paired at once by a new QR code. What its screen said was not seen.
 
+- **Once a pairing has ended, Pair a Handset… opens the next one.** The window stays after that, with how the pairing ended, until it is closed. Choosing the item again only brought that window forward, so the next handset took a close and one more choice. The next pairing now opens in the same window, and the menu says **Pairing a Handset…** only while one is open. The session log has its line about a paired handset when the handset pairs, and not when the window is closed.
+
+  Checked by tests, and with a small program and a made-up helper: two pairings one after the other in one window, on the screen both times. **Not yet clicked in the running app.**
+
 ### Fixed
 
 - **Pair a Handset… shows its window at the first click.** The window came up only when the item was chosen a second time. RateCue asked the helper how it stands before it opened the window, and by then macOS no longer took that for a part of the click: RateCue stayed in the background. The window is of a kind that leaves the screen while its app is in the background, so there was nothing to see, and the two minutes of the pairing had begun. The window now opens in the click, says that it asks the helper, and shows the code when the helper has answered.
