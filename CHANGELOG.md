@@ -2,6 +2,22 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Changed
+
+- **Once a handset has paired, the pairing window shows the check number alone, in large digits.** The QR code and the six-digit code are gone then, as they are when the two minutes have run out: nobody can use them any more. A handset that paired by the typed code asks for the check number at that moment, and keeps the pairing only when the person there says that the two are the same. The window still had the code in large digits, and the check number, which has six digits too, in a line of small text above the last. Whoever compared the large one found a difference, and the handset kept nothing, while the Mac said that it had paired.
+
+  That may be what happened on Dec 26, 2026 with 0.10.1: a new handset paired by the typed code and never connected. It tried the used-up pairing twice more, was then removed at the Mac, and paired at once by a new QR code. What its screen said was not seen.
+
+### Fixed
+
+- **Pair a Handset… shows its window at the first click.** The window came up only when the item was chosen a second time. RateCue asked the helper how it stands before it opened the window, and by then macOS no longer took that for a part of the click: RateCue stayed in the background. The window is of a kind that leaves the screen while its app is in the background, so there was nothing to see, and the two minutes of the pairing had begun. The window now opens in the click, says that it asks the helper, and shows the code when the helper has answered.
+  - It stands before the windows of the other apps also when macOS keeps RateCue in the background, and it stays on the screen when another app is brought to the front. Before, it was gone then.
+  - A helper that cannot open a pairing, as one that is stopped, is answered in that window. It was an alert.
+
+  Read in macOS's log on Dec 26, 2026, with 0.10.1 on a Mac mini with macOS 27.3.1: the window was ordered off the screen 10 milliseconds after the first click had opened it, and RateCue came to the front with the second click, eight seconds later. Checked by tests that the window comes forward before the helper is asked, and that it does not leave with its app. On that Mac a trial app in the background showed such a window as 0.10.1 opened it, not at all, and as it is opened now, before the windows of the app in front. **Not yet clicked in the running app.**
+
 ## [0.10.1] - 2026-12-26
 
 Four repairs, a larger QR code for pairing a handset, and a FAQ. One repair is heard: when Music takes a track down to a lossy stream and back up, the device is left as it is, where it was silent twice. The other three are for those who use StreamWatch and for developers. The update from 0.10.0 keeps the signature, and the log helper stays as it is. **That first repair had not met its case on a device when this was released.** Music goes down when the connection fails it, which cannot be asked of it. The build number goes from 34 to 35.

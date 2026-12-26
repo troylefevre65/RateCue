@@ -613,12 +613,36 @@ struct RemoteHelperTests {
             ])
             #expect(pictures(in: card.view).count == 1)
             #expect(pictures(in: card.view).first?.image?.size == NSSize(width: 320, height: 320))
-            card.show(.paired(id: "5a1b2c3d", name: "Living room remote"))
-            #expect(card.statusText == "Paired with Living room remote.")
-            #expect(texts(in: card.view).last == "Paired with Living room remote.")
             // The line that opens a pairing changes nothing that is shown.
             card.show(.opened(Self.pairing))
-            #expect(card.statusText == "Paired with Living room remote.")
+            #expect(card.statusText == "Waiting for a handset. The pairing stays open for 2 minutes.")
+            #expect(pictures(in: card.view).count == 1)
+        }
+    }
+
+    private static let afterAPairing = [
+        "Paired with Living room remote.",
+        "If you typed the code, the handset now shows a check number. Confirm there that it is this one:",
+        "1234 5678"
+    ]
+
+    @MainActor @Test func aCodeThatIsUsedUpIsTakenAway() throws {
+        let card = RemotePairingCard(Self.pairing)
+        card.show(.paired(id: "5a1b2c3d", name: "Living room remote"))
+        // The handset asks for the check number now, and no other number stands beside it.
+        #expect(texts(in: card.view) == Self.afterAPairing)
+        #expect(pictures(in: card.view).isEmpty)
+        let number = try #require(card.view.subviews.last as? NSTextField)
+        #expect(number.font?.pointSize == 28)
+
+        for (event, words) in [
+            (RemoteHelper.PairingEvent.closed, "The pairing closed with no handset paired."),
+            (.failed("The helper stopped."), "The helper stopped.")
+        ] {
+            let card = RemotePairingCard(Self.pairing)
+            card.show(event)
+            #expect(texts(in: card.view) == [words])
+            #expect(pictures(in: card.view).isEmpty)
         }
     }
 
@@ -632,6 +656,86 @@ struct RemoteHelperTests {
                 "123 456"
             ])
         }
+    }
+
+    // MARK: - The pairing window
+
+    /// A pairing window that is never put on the screen, and what became of it.
+    @MainActor
+    private final class Trial {
+        private(set) var broughtForward = 0
+        private(set) var ended: [Bool] = []
+        private(set) var window: RemotePairingWindow!
+
+        init(open: @escaping @Sendable () throws -> RemoteHelper.PairingSession) {
+            window = RemotePairingWindow(
+                open: open, toFront: { [unowned self] _ in broughtForward += 1 }, ended: { [unowned self] in ended.append($0) }
+            )
+        }
+    }
+
+    @MainActor
+    private func texts(in window: RemotePairingWindow) -> [String] {
+        window.panel.contentView.map { texts(in: $0) } ?? []
+    }
+
+    /// Waits until `holds`, five seconds at the most.
+    @MainActor
+    private func wait(until holds: () -> Bool) async throws {
+        for _ in 0..<250 where !holds() { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    @MainActor @Test func theWindowComesForwardInTheClickAndNotWhenTheHelperHasAnswered() async throws {
+        let answer = DispatchSemaphore(value: 0)
+        let trial = Trial {
+            answer.wait()
+            throw RemoteHelper.Error(message: "The helper is not running. Start it, then pair.")
+        }
+        #expect(trial.broughtForward == 0)
+        trial.window.begin()
+        // The click on the menu is over here, and with it macOS's leave to come to the front.
+        #expect(trial.broughtForward == 1)
+        #expect(texts(in: trial.window) == ["Asking the helper to open a pairing…"])
+        // As wide as it is with the code in it: it grows downwards only.
+        #expect(trial.window.panel.contentView?.frame.width == RemotePairingCard.width)
+        // Nor does it go when another app is in front, as a panel does unless it is told not to.
+        #expect(!trial.window.panel.hidesOnDeactivate)
+        answer.signal()
+        try await wait { texts(in: trial.window) != ["Asking the helper to open a pairing…"] }
+        #expect(texts(in: trial.window) == ["The helper is not running. Start it, then pair."])
+        trial.window.panel.close()
+        try await wait { !trial.ended.isEmpty }
+        #expect(trial.ended == [false])
+    }
+
+    @MainActor @Test func theWindowFollowsAPairingToTheHandsetThatPaired() async throws {
+        let script = "echo '\(Self.opening)'; echo '\(Self.paired)'"
+        let trial = Trial { RemoteHelper.PairingSession(command: ["/bin/sh", "-c", script]) }
+        trial.window.begin()
+        try await wait { texts(in: trial.window) == Self.afterAPairing }
+        #expect(texts(in: trial.window) == Self.afterAPairing)
+        // Coming forward once more is the menu's doing, and nothing else's.
+        #expect(trial.broughtForward == 1)
+        trial.window.panel.close()
+        try await wait { !trial.ended.isEmpty }
+        #expect(trial.ended == [true])
+    }
+
+    @MainActor @Test func aWindowClosedBeforeTheHelperAnsweredOpensNoPairing() async throws {
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("ratecue-pairing-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let answer = DispatchSemaphore(value: 0)
+        let trial = Trial {
+            answer.wait()
+            return RemoteHelper.PairingSession(command: ["/usr/bin/touch", marker.path])
+        }
+        trial.window.begin()
+        trial.window.panel.close()
+        try await wait { !trial.ended.isEmpty }
+        #expect(trial.ended == [false])
+        answer.signal()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
 
     // On the main actor, as the card is: a picture is not handed from one actor to another.
