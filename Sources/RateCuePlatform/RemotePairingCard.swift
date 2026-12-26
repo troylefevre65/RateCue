@@ -12,7 +12,9 @@ public final class RemotePairingCard {
     public static let codeSide: CGFloat = 320
 
     public let view: NSView
+    private let stack: NSStackView
     private let status: NSTextField
+    private let check: String
 
     public init(_ pairing: RemoteHelper.Pairing) {
         var rows: [NSView] = []
@@ -29,30 +31,44 @@ public final class RemotePairingCard {
             rows.append(Self.text("This Mac has no address on a home network, so there is no QR code to read."))
             rows.append(Self.text("Type this code on the handset:"))
         }
-        let digits = Self.text(Self.spaced(pairing.code))
-        digits.font = .monospacedDigitSystemFont(ofSize: 28, weight: .semibold)
-        digits.isSelectable = true
-        rows.append(digits)
+        rows.append(Self.digits(Self.spaced(pairing.code)))
         rows.append(Self.text(
             "A handset that pairs by the typed code shows a check number. It must read: \(pairing.check)"
         ))
         status = Self.text(Self.waiting(seconds: pairing.seconds))
         status.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
         rows.append(status)
+        check = pairing.check
+        stack = Self.page(rows)
+        view = stack
+    }
 
+    /// `rows` under one another, as wide as the window is from its first sentence to its last.
+    static func page(_ rows: [NSView]) -> NSStackView {
         let stack = NSStackView(views: rows)
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 12, right: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
-        view = stack
+        stack.widthAnchor.constraint(equalToConstant: width).isActive = true
+        return stack
     }
 
-    /// Says how the pairing ended, in the place of the line that said it was waiting.
+    /// Says how the pairing ended, and takes the code away, which nobody can use any more.
+    ///
+    /// When a handset paired, the check number stays, as the one number there is. A handset that paired
+    /// by the typed code asks for it now, and keeps the pairing only when the person there says that the
+    /// two are the same. Beside the code, which has six digits too, it was the smaller one.
     public func show(_ event: RemoteHelper.PairingEvent) {
-        if let text = Self.statusText(for: event) { status.stringValue = text }
+        guard let text = Self.statusText(for: event) else { return }
+        status.stringValue = text
+        for row in stack.arrangedSubviews where row !== status { row.removeFromSuperview() }
+        guard case .paired = event else { return }
+        stack.addArrangedSubview(Self.text(
+            "If you typed the code, the handset now shows a check number. Confirm there that it is this one:"
+        ))
+        stack.addArrangedSubview(Self.digits(check))
     }
 
     public var statusText: String { status.stringValue }
@@ -78,7 +94,15 @@ public final class RemotePairingCard {
         return "\(code.prefix(3)) \(code.suffix(3))"
     }
 
-    private static func text(_ string: String) -> NSTextField {
+    /// A number for a person to copy or to compare.
+    private static func digits(_ number: String) -> NSTextField {
+        let field = text(number)
+        field.font = .monospacedDigitSystemFont(ofSize: 28, weight: .semibold)
+        field.isSelectable = true
+        return field
+    }
+
+    static func text(_ string: String) -> NSTextField {
         let field = NSTextField(wrappingLabelWithString: string)
         field.alignment = .center
         field.preferredMaxLayoutWidth = width - 32

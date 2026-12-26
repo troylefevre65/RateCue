@@ -157,23 +157,9 @@ extension RateCueApp {
             remotePairingWindow.bringForward()
             return
         }
-        // The helper is asked once more before anything opens: the menu's rows are as old as the menu.
-        Task.detached { [remoteHelper] in
-            let outcome = Result { try remoteHelper.pairing() }
-            Task { @MainActor in
-                switch outcome {
-                case let .success(session): self.showPairing(session)
-                case let .failure(error):
-                    self.alert("A pairing could not be opened", detail: error.localizedDescription)
-                    self.refreshRemoteHelper()
-                }
-            }
-        }
-    }
-
-    private func showPairing(_ session: RemoteHelper.PairingSession) {
-        guard remotePairingWindow == nil else { return }
-        let window = RemotePairingWindow(session: session) { [weak self] paired in
+        // The window opens in this click and asks the helper from there, once more: the menu's rows are as
+        // old as the menu.
+        let window = RemotePairingWindow(open: { [remoteHelper] in try remoteHelper.pairing() }) { [weak self] paired in
             guard let self else { return }
             self.remotePairingWindow = nil
             if paired { self.appendLog("RateCue Remote helper: a handset was paired") }
