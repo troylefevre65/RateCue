@@ -163,6 +163,7 @@ public enum FormatOutput {
               s.stepUpWait.map({
                   better($0.rateHz, $0.bitDepth, than: $0.startsAtRateHz, $0.startsAtBitDepth)
               }) ?? true,
+              s.droppedFrom.map({ rates.contains($0.rateHz) && depths.contains($0.bitDepth) }) ?? true,
               (s.otherRateSwitchers ?? []).count <= 8,
               (s.otherRateSwitchers ?? []).allSatisfy(OtherRateSwitchers.knownNames.contains),
               s.musicVolume.map({ MusicVolume.reading($0) != nil }) ?? true,
@@ -183,6 +184,8 @@ public enum FormatOutput {
         guard !dolbyAtmos || (lossy && (certainty == .decoderConfirmed || certainty == .decoderReported)),
               s.upcomingDolbyAtmos == nil || s.upcoming == nil
         else { throw SnapshotError.invalid }
+        // Music dropped the track to the stream on display, which is then lossy and not Dolby Atmos.
+        guard s.droppedFrom == nil || (lossy && !dolbyAtmos) else { throw SnapshotError.invalid }
         // Only a format Music's decoder confirmed can rest on a kept label, and only while one is held.
         guard s.labelFromEarlierRun != true || (certainty == .decoderConfirmed && s.keptStreamLabels != nil)
         else { throw SnapshotError.invalid }
@@ -210,6 +213,10 @@ public enum FormatOutput {
             "stepUpWait": s.stepUpWait.map {
                 ["rateHz": $0.rateHz, "bitDepth": $0.bitDepth, "startsAtRateHz": $0.startsAtRateHz,
                  "startsAtBitDepth": $0.startsAtBitDepth as Any? ?? null] as [String: Any]
+            } ?? null,
+            // While this is given, the device was left as it is on purpose.
+            "droppedFrom": s.droppedFrom.map {
+                ["rateHz": $0.rateHz, "bitDepth": $0.bitDepth] as [String: Any]
             } ?? null,
             "decoderFeed": s.decoderFeed as Any? ?? null,
             "displayKeptAwake": s.displayKeptAwake as Any? ?? null,
@@ -244,7 +251,8 @@ public enum FormatOutput {
         let boolean: [String: Any] = ["type": "boolean"]
         let streamRate: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 768_000]
         let streamDepth: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 32]
-        let setAside: [String: Any] = [
+        // A lossless stream or null: one Music set aside, or the one it dropped the track from.
+        let losslessStream: [String: Any] = [
             "type": ["object", "null"], "additionalProperties": false, "required": ["bitDepth", "rateHz"],
             "properties": ["rateHz": streamRate, "bitDepth": streamDepth]
         ]
@@ -253,7 +261,7 @@ public enum FormatOutput {
             "required": ["bitDepth", "changesCurrentItem", "rateHz", "setAside", "stage"],
             "properties": [
                 "stage": ["enum": stages], "rateHz": streamRate, "bitDepth": streamDepth,
-                "changesCurrentItem": boolean, "setAside": setAside
+                "changesCurrentItem": boolean, "setAside": losslessStream
             ]
         ]
         let stepUpWait: [String: Any] = [
@@ -279,6 +287,7 @@ public enum FormatOutput {
             "certainty": ["enum": FormatDisplay.Certainty.allCases.map(\.level)],
             "confirmed": boolean, "estimate": boolean, "upcoming": upcoming,
             "deviceRateHz": rate, "deviceBitDepth": depth, "stepUpWait": stepUpWait,
+            "droppedFrom": losslessStream,
             "decoderFeed": ["enum": feeds + [null] as [Any]],
             "displayKeptAwake": ["type": ["boolean", "null"]],
             "otherRateSwitchers": [

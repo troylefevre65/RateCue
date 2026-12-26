@@ -156,12 +156,17 @@ extension RateCueApp {
             displayDolbyAtmos: display.dolbyAtmos,
             upcomingDolbyAtmos: decoderTracker.upcomingDolbyAtmos(now: Date())?.stage.rawValue,
             // The device is ahead of the track on purpose while this wait is under way.
-            stepUpWait: stepUpWait.map { MenuDiagnosticsSnapshot.StepUp($0) }
+            stepUpWait: stepUpWait.map { MenuDiagnosticsSnapshot.StepUp($0) },
+            // And it is left as it was while Music plays a lossy stream it dropped the track to.
+            droppedFrom: display.lossy && !display.dolbyAtmos
+                ? streamDroppedFrom.flatMap { from in from.depth.map { .init(rateHz: from.rate, bitDepth: $0) } }
+                : nil
         )
         let stepUpSignature = "\(snapshot.upcoming?.setAside.map { "\($0.rateHz):\($0.bitDepth)" } ?? "")|"
             + (snapshot.stepUpWait.map {
                 "\($0.rateHz):\($0.bitDepth):\($0.startsAtRateHz):\($0.startsAtBitDepth ?? 0)|"
             } ?? "|")
+            + (snapshot.droppedFrom.map { "\($0.rateHz):\($0.bitDepth)|" } ?? "|")
         let dolbyAtmosSignature = "\(snapshot.displayDolbyAtmos ?? false)|\(snapshot.upcomingDolbyAtmos ?? "")|"
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"

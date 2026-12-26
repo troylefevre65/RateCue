@@ -235,6 +235,14 @@ extension RateCueApp {
         return Format(rate: evidence.report.rate, depth: evidence.report.depth)
     }
 
+    /// The lossless stream Music dropped the current track from, while it plays the track in one that is
+    /// not lossless. MIDI Setup Switcher leaves the device as it is for that time. Nil at every other.
+    var streamDroppedFrom: DecoderLifecycleTracker.Stamp? {
+        guard let (_, reportedRate, evidence) = currentDecoderEvidence(),
+              evidence.agrees(withTrackRate: reportedRate) else { return nil }
+        return evidence.droppedFrom
+    }
+
     /// True when the report shown as confirmed is backed by a stream label kept from an earlier run of
     /// RateCue. The conditions are those of `decoderConfirmation()`.
     var confirmationRestsOnKeptLabel: Bool {
@@ -297,7 +305,7 @@ extension RateCueApp {
         considerMIDISetupSwitch(
             rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
             boundary: boundary, trackID: trackID, observedSample: previous, trackRate: reportedRate,
-            lifecycle: evidence.lifecycle
+            lifecycle: evidence.lifecycle, streamDropped: evidence.droppedFrom != nil
         )
     }
 

@@ -82,6 +82,17 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    /// The lossless stream Music dropped the current track from, to one that is not lossless.
+    public struct DroppedFrom: Codable, Equatable, Sendable {
+        public let rateHz: Int
+        public let bitDepth: Int
+
+        public init(rateHz: Int, bitDepth: Int) {
+            self.rateHz = rateHz
+            self.bitDepth = bitDepth
+        }
+    }
+
     /// The stream labels read back from the file an earlier run of RateCue wrote, that this run has not
     /// read for itself.
     public struct KeptStreamLabels: Codable, Equatable, Sendable {
@@ -320,6 +331,11 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// until Music steps up, the item goes elsewhere, or the wait runs out. `deviceRateHz` and
     /// `displayRateHz` can differ for that time without anything being wrong. Absent otherwise.
     public let stepUpWait: StepUp?
+    /// Present while Music plays the current track in a stream that is not lossless, to which it dropped
+    /// the track from this lossless one. MIDI Setup Switcher leaves the device as it is for that time, so
+    /// `deviceRateHz` and `displayRateHz` can differ without anything being wrong. `displayLossy` is true
+    /// with it, and `displayDolbyAtmos` is not. Absent otherwise.
+    public let droppedFrom: DroppedFrom?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -338,7 +354,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil,
         filePlayerCodec: String? = nil, musicVolume: Int? = nil, switchesDevice: Bool? = nil,
         labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil, logHelper: String? = nil,
-        displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil, stepUpWait: StepUp? = nil
+        displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil, stepUpWait: StepUp? = nil,
+        droppedFrom: DroppedFrom? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -390,6 +407,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.displayDolbyAtmos = displayDolbyAtmos
         self.upcomingDolbyAtmos = upcomingDolbyAtmos
         self.stepUpWait = stepUpWait
+        self.droppedFrom = droppedFrom
     }
 }
 

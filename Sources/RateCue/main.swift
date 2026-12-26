@@ -815,10 +815,14 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } ?? true
             if deviceRate == rate, depthMatches { return "Device matches the track format" }
             // With Switch for the Stream Music Steps Up To, the device is ahead of the track on purpose.
-            let ahead = stepUpWait.map { $0.rate == deviceRate && $0.trackID == sample?.playback?.trackID } ?? false
-            return ahead
-                ? "Device is at \(deviceFormatText(device)) for the stream Music set aside; track is \(display.text())"
-                : "Device is at \(deviceFormatText(device)); track is \(display.text())"
+            if let wait = stepUpWait, wait.rate == deviceRate, wait.trackID == sample?.playback?.trackID {
+                return "Device is at \(deviceFormatText(device)) for the stream Music set aside; track is \(display.text())"
+            }
+            // It is also left on purpose while Music plays a lossy stream it dropped the track to.
+            if settings.midiSetupSwitcher, streamDroppedFrom != nil {
+                return "Device was left at \(deviceFormatText(device)); Music dropped the track to \(display.text())"
+            }
+            return "Device is at \(deviceFormatText(device)); track is \(display.text())"
         }
         return model.state.rawValue
     }

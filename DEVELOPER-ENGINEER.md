@@ -1182,6 +1182,47 @@ stable, route-confirmed, writable and exclusive to Music, and the track, rate
 and route must remain unchanged through readback. A write is skipped when the
 device already has the requested format.
 
+**When Music drops the track to a lossy stream.** Music goes down to a lossy
+stream when a track's data comes too slowly, and back up when it can. Both
+ways the decoder reports a new rate inside the track. Through 0.10.0 the
+switcher followed both, and a DAC is silent while it changes format. On
+Dec 26, 2026 that was 0.69 seconds on the way down from 192 kHz to 48 kHz and
+0.70 seconds on the way back, 15 seconds later, on a Schiit Eitr 2. The device
+is now left as it is. `Evidence.droppedFrom` in
+[`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift) is
+the lossless stream the item was last heard in, while its latest report is of
+one that is neither lossless nor Dolby Atmos. `MIDISetupSwitcher.decide` then
+answers `streamDropped` and makes no request, whatever format the device has.
+The next report of another kind is weighed as any other: when Music returns to
+the stream it left, the device already has that format and nothing is written.
+
+The rule is for a drop inside a track. An item that begins in a lossy stream
+is set for as before, since the device would otherwise stay at the format of
+the track before it. So is one that went down while Music was still preparing
+it on its other player: of what such an item reported before its track began,
+only the last is heard. A track started over in a lossy stream after it was
+lossless counts as dropped, and Music steps up from there. A drop during the
+wait for a better stream, which is described further down, leaves the device
+at the format of that stream.
+
+macOS converts the lossy stream to the device's rate for as long as the drop
+lasts, which is to the end of the track when Music does not go back up. There
+is no time limit, because a limit would only move the break. The status line
+reads `Device was left at 192 kHz / 24-bit; Music dropped the track to 48 kHz /
+lossy`, and the session log `Music dropped the track to a lossy stream at
+48 kHz; the device was left at 192 kHz / 24-bit.` For the same time
+`menu-status` and `ratecue_get_format` give `droppedFrom`, with `rateHz` and
+`bitDepth` of the lossless stream. It says what Music did, so it is there with
+the switcher off as well.
+
+What has been checked, and what has not. The tests replay Music's records of
+Dec 26 ([`StreamDropTests.swift`](Tests/RateCueTests/StreamDropTests.swift)):
+with the rule nothing is written, and without it 48 kHz and then 192 kHz. The
+part in the app, which passes the drop on and words the two lines, has no
+test. No drop has been met by a build with the rule. A drop to a lesser
+lossless stream is followed as before: StreamWatch's record of 30 days has two
+of those, and ten to a lossy stream.
+
 **Switching ahead of the track change.** Off by default. Music buffers the
 next track early and logs the variant it chose, and a track that plays to its
 end finishes when its position reaches its stop time. With this option the
@@ -2153,7 +2194,7 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher and about Music's volume are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher and about Music's volume are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the lossless stream Music dropped the current track from while it plays the track in a lossy one (`droppedFrom`, absent at every other time), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -2890,8 +2931,9 @@ By default the helper offers seven read-only tools:
   confirmed or an estimate, the next track's buffered or queued format, with a
   better stream Music set aside for it, or that it is a Dolby Atmos stream, the
   device's format, the stream the device is kept at while RateCue waits for
-  Music to step up to it (`stepUpWait`), which other rate switchers
-  are running, Music's own volume, whether RateCue is set to change the device
+  Music to step up to it (`stepUpWait`), the lossless stream Music dropped the
+  track from while it plays a lossy one (`droppedFrom`), which other rate
+  switchers are running, Music's own volume, whether RateCue is set to change the device
   itself, whether a confirmation rests on a stream label kept from an earlier
   run, and RateCue's processor and memory use.
 - `ratecue_get_diagnostics`: the redacted menu snapshot, with the bit-depth
@@ -3094,6 +3136,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | --- | --- |
 | [`RateCueTests.swift`](Tests/RateCueTests/RateCueTests.swift) | The broad suite: evidence ranking, the bit-depth model, alignment, the display, Apple Event construction, transport, fixtures, the switcher, the `check` command and switch trials. |
 | [`DecoderLifecycleTests.swift`](Tests/RateCueTests/DecoderLifecycleTests.swift) | The parser and the lifecycle tracker. |
+| [`StreamDropTests.swift`](Tests/RateCueTests/StreamDropTests.swift) | A track Music drops to a lossy stream and takes back up, from Music's records of Dec 26, 2026, with no track metadata: what counts as a drop, that the device is left as it is, and `droppedFrom` in the snapshot and in `ratecue_get_format`. |
 | [`StreamStepUpTests.swift`](Tests/RateCueTests/StreamStepUpTests.swift) | Switch for the Stream Music Steps Up To: the record Music logs when it chooses a stream, what the tracker keeps of it, and the wait for Music to take up the stream it set aside. [`StreamChoiceFixtures.swift`](Tests/RateCueTests/StreamChoiceFixtures.swift) has the records Music logged for one item, with no track metadata. |
 | [`TrackEndHoldTests.swift`](Tests/RateCueTests/TrackEndHoldTests.swift) | Pause Music While the Device Switches, at a track's end: when the pause goes out, when Music is moved to the end of the track it holds, and that it is not moved to an end that is not its own `finish`. |
 | [`MusicLogHelperTests.swift`](Tests/RateCueTests/MusicLogHelperTests.swift) | The log helper: what is installed as root, what the daemon does, and how RateCue reads its file, with stand-ins for `log`, `chown` and `launchctl`. Nothing in it runs as root. |
