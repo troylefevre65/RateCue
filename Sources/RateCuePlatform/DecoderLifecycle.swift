@@ -517,6 +517,16 @@ public struct DecoderLifecycleTracker: Sendable {
             return reports.reversed().prefix { $0.sameFormat(as: last) }.last?.at
         }
 
+        /// The lossless stream the item was last heard in, when the stream it plays now is neither
+        /// lossless nor Dolby Atmos: Music dropped the item to it. Nil for an item that has played no
+        /// lossless stream. Of what an item Music prepared ahead reported before `start`, when its
+        /// track began, only the last was heard.
+        fileprivate func droppedFrom(heardSince start: Date?) -> Stamp? {
+            guard let last = reports.last, last.depth == nil, !last.atmos else { return nil }
+            let first = start.flatMap { start in reports.lastIndex { $0.at <= start } } ?? reports.startIndex
+            return reports[first...].last { $0.depth != nil }
+        }
+
         /// The buffered selection that has not started rendering yet: the latest one, when it is a
         /// lossless variant or a Dolby Atmos stream. A later selection of any other stream cancels it.
         fileprivate var armed: Buffering? {
@@ -560,6 +570,11 @@ public struct DecoderLifecycleTracker: Sendable {
         /// had prepared it on its other player while the track before was playing. `since` is then the
         /// start of the track, when the format began to be heard. See `DecoderLifecycleTracker.preparedItem`.
         public let preparedAhead: Bool
+        /// The lossless stream the track was playing before Music dropped it to the one in `report`, which
+        /// is neither lossless nor Dolby Atmos. Music does that when the data does not come fast enough,
+        /// and goes back when it can. Nil for a track that began in such a stream and has played no
+        /// other, and for a report of any other kind.
+        public let droppedFrom: Stamp?
 
         /// Whether Music's track rate stands behind this report: it gives the same rate now, or it did when
         /// the item was confirmed and the item has since changed to the variant Music switched it to.
@@ -1154,7 +1169,8 @@ public struct DecoderLifecycleTracker: Sendable {
             selection: selected.lifecycle.comparedSelection?.selection ?? .unseen,
             labelFromEarlierRun: selected.lifecycle.comparedSelection?.fromEarlierRun ?? false,
             rateAgreed: selected.lifecycle.rateAgreed && selected.lifecycle.trackID == trackID,
-            preparedAhead: heardSince.map { report.at < $0 } ?? false
+            preparedAhead: heardSince.map { report.at < $0 } ?? false,
+            droppedFrom: selected.lifecycle.droppedFrom(heardSince: heardSince)
         )
     }
 

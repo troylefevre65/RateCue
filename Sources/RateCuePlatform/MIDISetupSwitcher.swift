@@ -47,6 +47,9 @@ public struct MIDISetupSwitchCandidate: Sendable {
     /// How long the write may wait before it is made: a write that pauses Music at the track's end
     /// waits for that moment first. The deadline is that much later.
     public let writeDelay: TimeInterval
+    /// True when Music dropped the track to this stream from a lossless one, and the stream is neither
+    /// lossless nor Dolby Atmos: `DecoderLifecycleTracker.Evidence.droppedFrom`.
+    public let streamDropped: Bool
 
     public var deadline: TimeInterval {
         min(playbackBoundary + source.maximumSwitchAge, observedAt + 0.5) + writeDelay
@@ -55,7 +58,7 @@ public struct MIDISetupSwitchCandidate: Sendable {
     public init(
         epoch: Epoch, trackID: String, rate: Int, depth: Int? = nil, source: MIDISetupEvidenceSource,
         playbackBoundary: TimeInterval, observedAt: TimeInterval, endpoint: String, trackRate: Int? = nil,
-        writeDelay: TimeInterval = 0
+        writeDelay: TimeInterval = 0, streamDropped: Bool = false
     ) {
         self.epoch = epoch
         self.trackID = trackID
@@ -67,6 +70,7 @@ public struct MIDISetupSwitchCandidate: Sendable {
         self.endpoint = endpoint
         self.trackRate = trackRate == rate ? nil : trackRate
         self.writeDelay = max(0, writeDelay)
+        self.streamDropped = streamDropped
     }
 }
 
@@ -80,6 +84,8 @@ public enum MIDISetupSwitchReason: String, Sendable, Codable {
     case unsupportedRate
     case tooLate
     case alreadyAligned
+    /// Music dropped the track to a stream that is not lossless, and the device is left as it is.
+    case streamDropped
     case ready
 }
 
@@ -398,6 +404,11 @@ public enum MIDISetupSwitcher {
         if currentRate == candidate.rate, depthAligned {
             return .init(reason: .alreadyAligned, request: nil)
         }
+        // A device is silent for most of a second while it changes format. To follow Music down to a
+        // lossy stream and back up again is two such breaks inside the track, for a few seconds that
+        // are not lossless on any setting. What the device is at does not matter: the stream that
+        // comes next, or the next track, says what it needs.
+        guard !candidate.streamDropped else { return .init(reason: .streamDropped, request: nil) }
         guard now < candidate.deadline else { return .init(reason: .tooLate, request: nil) }
         return .init(
             reason: .ready,

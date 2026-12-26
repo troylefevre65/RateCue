@@ -9,10 +9,12 @@ import RateCuePolicy
 extension RateCueApp {
     /// `lifecycle` is the item a decoder report is of. With Switch for the Stream Music Steps Up To, an
     /// item that began in a lesser stream than the best Music listed for it is given the device format
-    /// of the best one, for as long as `StepUpWait` allows.
+    /// of the best one, for as long as `StepUpWait` allows. `streamDropped` is true for a report of the
+    /// lossy stream Music dropped the track to from a lossless one: the device is then left as it is.
     func considerMIDISetupSwitch(
         rate reportedRate: Int, depth reportedDepth: Int?, source: MIDISetupEvidenceSource, boundary: TimeInterval,
-        trackID: String, observedSample: PlaybackSample?, trackRate: Int? = nil, lifecycle: String? = nil
+        trackID: String, observedSample: PlaybackSample?, trackRate: Int? = nil, lifecycle: String? = nil,
+        streamDropped: Bool = false
     ) {
         // While a predicted write stands, the device is deliberately ahead of the track that is ending.
         guard predictiveSwitch?.endingTrackID != trackID else { return }
@@ -41,7 +43,9 @@ extension RateCueApp {
             epoch: epoch, trackID: trackID, rate: rate, depth: depth, source: source,
             playbackBoundary: boundary,
             observedAt: ProcessInfo.processInfo.systemUptime,
-            endpoint: preferred.endpoint, trackRate: trackRate
+            endpoint: preferred.endpoint, trackRate: trackRate,
+            // With a wait, the device is set for the stream Music set aside, not for the one it plays.
+            streamDropped: wait == nil && streamDropped
         )
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate,
@@ -75,6 +79,12 @@ extension RateCueApp {
             } else {
                 report("Device already at \(device); no change needed.")
             }
+            return
+        case .streamDropped:
+            // Recorded as weighed, so that the lossless stream is weighed again when Music returns to it.
+            midiSetupAttempt = attempt
+            report("Music dropped the track to a lossy stream at \(target); "
+                + "the device was left at \(deviceFormatText(preferred)).")
             return
         case .tooLate:
             report("Switch deadline passed for \(target); late evidence was not applied.")
