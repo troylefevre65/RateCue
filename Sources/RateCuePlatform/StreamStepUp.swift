@@ -267,6 +267,13 @@ public struct StepUpWait: Equatable, Sendable {
         return belowTarget && aboveStart
     }
 
+    /// Whether a format read from Music's panel for the track `trackID` is of the item waited for. Until
+    /// the item is known to be a track's, only a stream the wait goes on through says so.
+    public func explains(rate: Int, depth: Int?, trackID: String) -> Bool {
+        if let confirmed = self.trackID { return confirmed == trackID }
+        return began(rate: rate, depth: depth) || isOnTheWay(rate: rate, depth: depth)
+    }
+
     /// Where the wait stands, given the item's latest decoder report.
     public func state(reportedRate: Int?, reportedDepth: Int?, now: TimeInterval) -> State {
         if let reportedRate {

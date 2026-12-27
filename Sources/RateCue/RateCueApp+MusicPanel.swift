@@ -359,10 +359,21 @@ extension RateCueApp {
             if allowMIDISwitch {
                 let panel = Format(rate: reading.rate, depth: depth)
                 let report = decoderReportForCurrentTrack
-                if MIDISetupEvidenceSource.panel.maySwitch(to: panel, decoderReport: report) {
+                let wait = stepUpWait.flatMap {
+                    $0.explains(rate: reading.rate, depth: depth, trackID: trackID) ? $0 : nil
+                }
+                if MIDISetupEvidenceSource.panel.maySwitch(
+                    to: panel, decoderReport: report, waitingForStepUp: wait != nil
+                ) {
                     considerMIDISetupSwitch(
                         rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: playbackBoundary,
                         trackID: trackID, observedSample: previous
+                    )
+                } else if let wait {
+                    appendLog(
+                        "MIDI Setup Switcher: Music's panel reads \(FormatText.format(rate: reading.rate, depth: depth)); "
+                            + "the device stays at \(FormatText.format(rate: wait.rate, depth: wait.depth)) "
+                            + "for the stream Music set aside."
                     )
                 } else if let report, settings.midiSetupSwitcher {
                     appendLog(

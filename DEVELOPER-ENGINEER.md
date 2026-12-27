@@ -182,7 +182,7 @@ With the two rules in, a run at 9:52 AM had five skips made one at a time and se
 
 Music's own records say which item it meant to play. The buffering start of `I/VHC.01` at 10.261 reads `playback switches; startTime nan desiredRate is 1.000000`. `I/XEZ.01` has no such record, and the items Music prepared behind others in those minutes have it with `desiredRate is 0.000000`: `I/QCO.01` at 9:52:37.236, `I/BEI.01` at 9:54:43.869, `I/BJI.01` at 9:55:48.374 and `I/OON.01` at 9:55:58.849. Of the 173 buffering starts of audio items in the log helper's files for that morning, 142 gave 1.000000 and 31 gave 0.000000. An item Music has prepared gives 1.000000 in a later buffering start, once it is playing and Music changes its stream. The parser now reads that (`MusicDecoderEvent.plays`, parser version 10), and the tracker keeps when Music last started an item to play. An item made before a command is no longer left by that command when it is the item Music has last started to play since, and that item is the one the command led to, ahead of the first item made after the command. With that, the records above give `I/VHC.01` at 16-bit from its own report and keep it once `I/XEZ.01` has reported (`anItemMusicStartsToPlayAfterASkipItDidNotActOnIsTheTracks`). An item Music started before a command and reported just after it is left as before (`anItemMusicStartedBeforeASkipIsStillSetAsideByIt`).
 
-What this does not cover: a command Music logs after it has started the item and then does not act on. The item is then older than the command and was started before it, as an item Music lets go of is, and nothing in its records tells the two apart until Music starts another item or does not. It has not been seen. Nor is a change of stream in the item playing that Music logs in the moment between a skip and the start of the item it goes to: that item would be taken for the track until the new one starts. And a buffering start that gives no `desiredRate` leaves the rules as they were. The fix was checked against the records of that one run, and not by making Music do it again: it took seven runs of quick skips to see it once.
+What this does not cover: a command Music logs after it has started the item and then does not act on. The item is then older than the command and was started before it, as an item Music lets go of is, and nothing in its records tells the two apart until Music starts another item or does not. It has not been seen. Nor is a change of stream in the item playing that Music logs in the moment between a skip and the start of the item it goes to: that item would be taken for the track until the new one starts. And with two players a buffering start that gives no `desiredRate` leaves the rules as they were. With one player, Music's order to render the item says the same: see [One player](#one-player-a-skip-goes-to-the-item-already-made). The fix was checked against the records of that one run, and not by making Music do it again: it took seven runs of quick skips to see it once.
 
 Two other things were seen in those minutes and are not part of this. The tenth skip of the second set went to a track for which Music's scripting interface gave no sample rate. RateCue showed `— / —` for the 12 seconds that track was on, though Music's decoder had reported it as 44.1 kHz / 16-bit: a first confirmation needs Music's track rate, and without one the report is not looked for (`currentDecoderEvidence`). That is the skip left out of the table. RateCue first showed the track 490 ms after the command, after two looks thrown away like the others. And the log helper moved its file aside at 8:40:57 AM, when the file was four hours old and held 1 MB. The daemon counts characters towards its 8 MB limit, and moving the file aside for its age, as it had at 4:48 AM with 7.4 MB in it, does not set that count back. The file moved aside at 4:48 AM was replaced, so the records kept went back four hours and not twelve.
 
@@ -356,7 +356,7 @@ writes to the unified log for each queue item, through one long-running
 | Record | When Music writes it | What RateCue takes from it |
 | --- | --- | --- |
 | Variant selection | About a second after the previous track starts | The lossless format Music selected for the next item (**Up Next**, "queued") |
-| Buffering start | Typically 11–24 seconds before a natural track change; at the boundary for a skip | The variant Music actually chose (**Up Next**, "buffered"). When Music's record names none, the variant it last chose for the item |
+| Buffering start | Typically 11–24 seconds before a natural track change; at the boundary for a skip | The variant Music actually chose (**Up Next**, "buffered"). When Music's record names none, the variant it last chose for the item. And which item a skip went to: see [One player](#one-player-a-skip-goes-to-the-item-already-made) |
 | Decoder report | At the audible boundary, and again on resume, restart or a change of rendition | The rendered rate and bit depth. Shown in green once it agrees with the variant above and with Music's track rate |
 | Skip command | When Music is told to skip to the next item, about 200 ms before that item starts | Nothing about a format: the moment to write the format already queued for the next item, with **Switch Ahead of Track Change** on |
 | Step back command | When Music is told to go back, before it restarts the item playing or queues the item before it | Nothing about a format: the variant selection that follows it within a second is for the item about to play |
@@ -944,7 +944,7 @@ The rules are in `DecoderLifecycleTracker.evidence` and `preparedItem` in [`Deco
 - **Only the two items that hold the players are weighed.** An item is gone once another item has reported on its player: Music replaced it. Several skips made one after another leave a row of such items, each of which reported within the tolerance of the track the skips end on.
 - **The first of two.** Of the two that hold the players, when both qualify for a track, the one that reported first is the track's. The other is the item prepared behind it and is set aside.
 - **A skip or a step back ends what was playing.** An item whose report is older than Music's latest such command is not taken for a track. Music then makes a new item, or reports the same one again as it starts it over. Music's scripting interface can show the track gone to before that item reports, and for that half second the item of the step before still holds the player.
-- **A command that takes Music to another item leaves every item made before it.** A skip does, and so does a step back that Music's player logs, which goes to the item before. A step back that only its window logs starts the item playing over, and does not. An item is as old as the first record RateCue holds of it, which is its selection. Music can still report such an item a moment after the command, as it lets go of what the step before had led to: at 6:24:12 PM it reported one 24 ms after the command. That item is not taken for a track, and one recorded as a track's gives way to the item that reports at the start. One exception comes from Music's own record. Music also logs commands it does not act on, and its buffering start says whether an item is to play: `desiredRate is 1.000000` for the item it starts, `desiredRate is 0.000000` for one it prepares behind it (`MusicDecoderEvent.plays`). The item Music has last started to play since the command is not left by it, whenever Music made it, and is the item the command led to (`itemStartedToPlay`). See [a wrong reading after a run of skips](#skips-traced).
+- **A command that takes Music to another item leaves every item made before it.** A skip does, and so does a step back that Music's player logs, which goes to the item before. A step back that only its window logs starts the item playing over, and does not. An item is as old as the first record RateCue holds of it, which is its selection. Music can still report such an item a moment after the command, as it lets go of what the step before had led to: at 6:24:12 PM it reported one 24 ms after the command. That item is not taken for a track, and one recorded as a track's gives way to the item that reports at the start. One exception comes from Music's own record. Music also logs commands it does not act on, and its buffering start says whether an item is to play: `desiredRate is 1.000000` for the item it starts, `desiredRate is 0.000000` for one it prepares behind it (`MusicDecoderEvent.plays`). The item Music has last started to play since the command is not left by it, whenever Music made it, and is the item the command led to (`itemStartedToPlay`). See [a wrong reading after a run of skips](#skips-traced). With one player that is no exception but the rule: see [One player](#one-player-a-skip-goes-to-the-item-already-made).
 - **An item that reports once the track is under way, and is not answered, is the one prepared next.** The item playing is answered: within seconds of its report the other player's item reports too, a newly prepared one or the same one again. So an item that first reports more than 0.75 seconds after the estimated start is taken only when the other player's item has reported after it. This is what keeps the item Music prepares a few seconds into a track from being taken for that track.
 - **The item a skip led to needs no answer.** Music counts a track's position from the command and can take most of a second to start the item. At 6:57:47 PM it reported the item 0.94 seconds after the skip, and the rule above held it back until Music's position had been set again, 1051 ms after RateCue first saw the track. The first item Music makes after the command that began a track is that track's, and is taken when it reports.
 - **A skip to a track Music had prepared has that track's report already.** Music names an item `I/XXX.NN`. `XXX` is the item's place in the queue, and `NN` counts the items Music has made for that place. In the log of Dec 10, 2026, from 4:49 PM to 8:19 PM, 152 places had 280 items between them, every place began at `01`, and each further item was one higher. A place is one track: of the 76 places with two or more items that reported, 75 reported one format throughout, where two places taken at random reported the same format 54 times in 100. So when a skip leads to the track Music had prepared as `I/JBI.01`, the item Music makes is `I/JBI.02`, and what `I/JBI.01` reported is that track's stream. Music shows the track at the command. Over the 77 skips in that log it selected the new item's stream 0.01 to 0.53 seconds after the command, 0.16 in the middle case, and reported the item 0.19 to 0.76 seconds after selecting it, 0.30 in the middle case. RateCue showed an amber estimate until that report. Now the earlier item's report is given for the track from the moment Music selects a stream for the new item, when that stream is the one the report gives: the same rate and bit depth, or for a stream that is not lossless the same kind, lossy or Dolby Atmos (`earlierItemOfSameEntry`). The earlier item must have a label that backs its own report, as any confirmed item must, no track may have claimed it, and it must still hold one of Music's two players, which is what makes it the item Music has prepared. It is not recorded as the track's (`attributable` is false): the reading is worked out at each look until the new item reports, and the track is then that item's alone, as before. A prepared item goes on holding its player for some seconds after such a skip and reports again behind the item playing when the track is resumed, so an item recorded as the track's would have competed with the track's own.
@@ -962,7 +962,7 @@ The rules are in `DecoderLifecycleTracker.evidence` and `preparedItem` in [`Deco
 - **The first read of the log** for a tracker now goes back 15 minutes (`DecoderLabelStore.maximumGap`) from the estimated start of the track, so that the tracker holds the items on both players. Reads after it cover 30 seconds on either side, as before.
 - **Where it shows.** **Decoder evidence** ends `when Music prepared the item ahead of this track`, and the time before it is the time of the report. After a skip to a prepared track it reads that way for the fraction of a second until the new item reports, and then gives that report's time. Nothing in `menu-status` or the MCP tools changed: such a track is `decoderConfirmed` like any other, and a prepared item is an `upcoming` with stage `prebuffered`.
 
-With one player, or with records that name no player, none of these rules applies and attribution is as it was. Every earlier test passes unchanged, apart from the parser's records now carrying the player.
+With one player, or with records that name no player, none of these rules applies and attribution is as it was, but for the rule about a command, which goes by the order in which Music made and started its items. Every earlier test passes unchanged, apart from the parser's records now carrying the player.
 
 **Seen in the app after the change**, the same evening. RateCue was started at 6:01:34 PM during a track that had been started over at 5:55:40. It read `44.1 kHz / 16-bit` in green at once, from the pair of reports at 5:55:40, with `Up next: 44.1 kHz / 24-bit (buffered)`. At 6:01:55 the next track showed and the reading went to `44.1 kHz / 24-bit` in green, with **Decoder evidence** `decoder 44100 Hz / 24-bit at 5:55:40 PM, when Music prepared the item ahead of this track`. Music selected the item after it at 6:01:57.8 and reported it at 6:01:58.7, and **Up Next** read `44.1 kHz / 16-bit (buffered)` a second later. At 6:04:54 a skip started a 44.1 kHz / 24-bit track whose item reported at 6:04:54.889, and the item prepared behind it reported 160 ms later at 44.1 kHz / 16-bit. The reading was `44.1 kHz / 24-bit` in green within a second, with `Up next: 44.1 kHz / 16-bit (buffered)`. 
 
@@ -987,6 +987,56 @@ The evening was replayed to be sure of that. Music's records from 15 minutes bef
 The same recorder has nine changes of stream that Music made inside five tracks that evening, to a lossy stream and back to the lossless one. RateCue showed seven of them 104 to 165 ms after Music's report, and two 548 and 553 ms after. Why those two were slower is not known: nothing in Music's records sets them apart.
 
 **What has been checked, and what has not.** The records above are in the tests as logged ([`TwoPlayerTests.swift`](Tests/RateCueTests/TwoPlayerTests.swift)), and the rest of each rule is tested from events built to the times in the log. Not checked: a device being switched at such a track change, which needs a wired DAC and was not connected, and which the timing above says would not happen; an item Music prepares within 0.75 seconds of a track change, which would be taken for the track; a track chosen in Music's window, which logs no command, while RateCue has no item for it; a queue changed while an item is prepared; RateCue started during a track that was chosen in Music's window as the last of its queue and then moved forward in, where that track's own item, the only one to report since the start Music's position then gives, would pass for the item prepared next and the other of the two would be taken (the wider limit makes that 45 seconds of moving forward where it was 12); the rule for a track that followed the end of the one before, in the app: one such change was logged, and the rule has been run on its records and in the replay; a track started by hand in the last moments of another, which that rule takes for one that followed the end until the track's own item reports (`aTrackStartedByHandAsTheOneBeforeEndedGetsItsOwnItemOnceThatReports` has what the tracker then does, built and not logged), and for which **MIDI Setup Switcher**, when it is on, would write the device from the prepared track's format and then refuse the right one as too late, when that comes more than 2 seconds after the track's own item reported; a change in which Music sets the position back before it shows the next track, where RateCue sees the old track near its start and not at its end, so that the next one is waited for as before; and what makes Music run two players. The setting is not known. Music's preferences on this Mac held `AutoMixFullSheetShown`, and nothing that says which transition it uses. The track playing when RateCue starts was an estimate in 0.8.0 when it played on from a track that had itself played on. It is given its item once Music has prepared the next one, a few seconds in, and stays an estimate if RateCue starts and Music prepares nothing: at the end of a queue, for one. So is the track after it when the first read does not reach the report of the item playing, which is more than 15 minutes back for a long track.
+
+### One player: a skip goes to the item already made
+
+**Heard on Dec 27, 2026**, on a Mac mini with macOS 27.3.1 and Music 1.7.3, with RateCue 0.11.2: two breaks in the music, 4 and 10 seconds after a skip. Both were the device changing format, with 0.70 seconds of silence each by Core Audio's log. One change would have done.
+
+```
+00:57:16.167  I/LGU.01  selected   audio-alac-stereo-96000-24     the next track
+03:43:01.522  I/LGU.01  selected   audio-alac-stereo-48000-24     chosen again, while Music is paused
+12:00:31.627  I/PFB.01  report     P/AU     44100 / 16            the music goes on
+12:00:34.984  play> mpc> cmd> skipNext
+12:00:35.440  I/LGU.01  ordered rendering
+12:00:35.479  I/LGU.01  report     P/AU     48000 / 24
+12:00:36.256  I/FEX.01  selected   audio-stereo-256               the track after it
+12:00:38.566  the device goes to 48 kHz, by Music's panel
+12:00:41.438  I/LGU.01  selected   audio-alac-stereo-96000-24
+12:00:44.801  the device goes to 96 kHz, by Music's panel
+12:00:48.685  I/LGU.01  report     P/AU     96000 / 24
+```
+
+On this Mac Music runs one player, as it has in each of its 20 runs since Nov 27, 2026. It makes the item for the next track about a second into the one playing, and a skip goes to that item, which is older than the command. RateCue holds that a command leaves every item made before it, unless Music has started the item to play since, by a record that reads `desiredRate is 1.000000`. For `I/LGU.01` Music logged no such record. So its report was given to no track, and the device followed the panel, seconds later and once for each stream.
+
+Music leaves that record out now and then. By StreamWatch's record of that Mac from Nov 27 to Dec 27, 2026, for the 2,391 items Music reported:
+
+| Record before the item's first report | Items |
+| --- | --- |
+| `ordered rendering` | 2,376 |
+| `playback switches` with `desiredRate` 1 | 2,180 |
+| `playback switches` with `desiredRate` 0, and never 1 | 45 |
+| No `playback switches` | 166 |
+
+The rules are in `DecoderLifecycleTracker` (`itemStartedToPlay`, `itemBuffered`, `runsOnePlayer`), and hold while every item Music has reported was on one and the same player:
+
+- **The order to render an item says that Music goes to it.** One player buffers nothing behind the item playing until 11 to 24 seconds before its end. So the item Music has last ordered since a command is the one the command led to, or one that has followed it since. With two players Music also orders the item it prepares behind the one playing. The order then does not say which of the two is to be heard, and is not used.
+- **Music gives a `desiredRate` of 0 for an item it goes to while it is paused,** and logs no other start when it is told to play. The order counts for those as well.
+- **A skip in the last seconds of a track goes to the item Music has begun to buffer.** That one was ordered before the command and is heard at once: 78 ms after the skip, on Dec 26, 2026. It is the track's unless Music has ordered another since, and when it was ordered behind a track that had begun: the item that the command before had led to had reported by then. Otherwise Music was still going to the item when it was told to go on, as in a row of quick skips. It lets go of it, and may report it once as it does. The tracker keeps the times of the last 64 commands for this, and says nothing of a time before the first of them.
+
+**What it had cost.** Of the tracks played for 12 seconds or more from Dec 10 to 27, 2026, whose item Music had reported, RateCue had confirmed 921 eight seconds later, and 14 not. Five of the 14 were this: the skip above, three skips made while Music was paused, and one track that simply followed the one before it, long after a command. After two of the three the device stayed at the rate of the track before, 96 kHz for a 48 kHz track and 176.4 kHz for a 44.1 kHz one. For the other nine the stream's label was wrong, Music gave no rate, or the row was not of a track played.
+
+**Held against a month's records.** The 33,267 records StreamWatch has of that player, from Nov 27 to Dec 27, 2026, were put through the tracker with a command written in where the third column says, and the tracker was asked for the track's evidence 0.1 seconds after the item's report:
+
+| The item | Items | A command written in | Is the track's, 0.11.2 | Is the track's, now |
+| --- | --- | --- | --- | --- |
+| Made seconds before Music went to it | 357 | 0.2 s before Music ordered it | 300 | 357 |
+| Buffered well ahead of its report | 1,289 | 0.1 s before its report | none | 1,289 |
+| The same | 1,289 | Soon after Music made it, long before the order | 1,187 | 1,289 |
+| Made seconds before Music went to it, and left again | 357 | The first as above, and another 0.02 s before its report | none | none |
+
+The commands are made up. The items and their records are Music's.
+
+**What has been checked, and what has not.** The records of the skip above, of one made while Music was paused, and of the skip in a track's last seconds are in the tests as logged ([`OnePlayerSkipTests.swift`](Tests/RateCueTests/OnePlayerSkipTests.swift)). None of it has been seen in the running app yet. Not covered: a Mac on which Music runs two players, where a start without a `desiredRate` leaves the rules as they were; and a run of quick skips of which Music does not act on the last, as in [a wrong reading after a run of skips](#skips-traced), when Music has started the item it plays before that last one.
 
 ### Known behavior: estimates after RateCue starts
 
@@ -1072,7 +1122,7 @@ With them it names the Music process the tags belong to, by process identifier a
 - A stand-in made from a kept label is as current as that label.
 - An item that had begun to play before the restart is never offered as next from kept records. Its reports were not kept, so there is nothing to hold a variant against.
 
-The ages past which a variant stops counting as next are unchanged: 15 minutes for one Music is buffering, and an hour for one it queued. After a pause longer than that, **Up Next** stays empty until Music names a variant again.
+**How long a variant counts as next.** One Music is buffering counts for 15 minutes. One it queued counts for as long as that run of Music lasts, because Music goes on to the same item however long it was paused. Up to 0.11.2 it was an hour. After a longer pause **Up Next** was then empty until Music named a variant again, and a skip found nothing to prepare the device for. In a month's records of one Mac, thirteen items began when Music had last queued one more than an hour before. Four were reached by a skip, and each was the item queued. Of the other nine, six were too, one was the paused item itself, made anew, with the queued one after it, and two were something else the listener had chosen. When the 15 minutes run out for an item Music is buffering, as when Music is paused in the last seconds of a track, **Up Next** stays empty until Music names a variant again.
 
 **Limits on what is read back.** A file over 1 MiB, or one with another version number, is not read. At most 48 items are read, the most recent, and at most 8 selections of each kind for an item. A tag over 64 bytes is dropped, and so is a selection with a rate outside 8,000 to 768,000 Hz or a depth other than 16, 20, 24 or 32.
 
@@ -1338,7 +1388,14 @@ the menu saying so. The code is
 The session log then has `Switching to 44.1 kHz / 16-bit from decoder evidence,
 as the option was changed…`. The rules are tested with made-up tracks
 ([`ListenersChoiceTests.swift`](Tests/RateCueTests/ListenersChoiceTests.swift)).
-**A click that acts at once has not been seen in the running app yet.**
+
+One such click has been seen in the running app, with 0.11.2 on Dec 27, 2026. The
+24-bit option was turned on at 12:19:35 PM, 11 seconds into a 44.1 kHz / 16-bit
+track that Music played at 49%, and the session log has that line, for 24 bits,
+in the same second. By Core Audio's log the device was told to change at
+12:19:35.879, stopped at 35.889 and ran again at 36.011: 0.12 seconds of silence.
+`deviceMatch` was `onPurpose` by 12:19:36.253. The option turned off, the other two
+turned on, and a click while Music is paused have not been seen there yet.
 
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
@@ -2137,7 +2194,30 @@ start the item need not be lossless. Its label then gives no rate, and the
 reading has the stream set aside with no chosen rate and depth. That is read
 for `audio-stereo-256`, `audio-stereo-128` and `audio-HE-stereo-64` only. A
 Dolby Atmos stream is not read that way, nor a `-binaural` or `-downmix`
-stream made from that mix. Once Music has logged its choice of the stream
+stream made from that mix.
+
+A stream Music had chosen before counts as set aside too. Music chooses again for
+an item that waits its turn. On Dec 27, 2026, it had chosen the 96 kHz stream for
+the next item, and chose again while it was paused. It had just measured 2 Mbit/s,
+and its `MeasuredBitrateCap` filter left the 48 kHz stream as the best. That is not
+`StartupScore`, which removes a stream so that the item starts sooner. The item
+began at 48 kHz once the music went on, and Music went back to 96 kHz 6 seconds
+in. The selections alone tell this (`streamLeft` in
+[`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift)): the
+stream set aside is the best lossless one Music selected for the item before the
+item began, when the last one it selected by then is a lesser one. It is asked for
+only where the long record names nothing set aside. The selections are kept when
+RateCue is restarted, and the long record is not. An item that begins in a Dolby
+Atmos stream has none. Nor has one that Music has since taken to a stream that is
+no step on the way back up. In a month's records of that Mac 12 tracks began in a
+lesser stream than Music had selected for them before. Eight played on, and each
+went up to it again, 12.3 to 35.4 seconds in. The listener left the other four
+after 7 to 25 seconds. What the records do not say is why. A listener who lowers
+the quality in Music's settings while an item waits its turn has it begin in the
+lesser stream and stay there, with the device at the better one's format for the 45
+seconds below.
+
+Once Music has logged its choice of the stream
 set aside, `setAside(for:)` gives nothing, and `stepUpTarget(for:)` still
 gives the stream: the switcher asks the second, because an item's first
 decoder report can be weighed after that record.
@@ -2154,7 +2234,9 @@ and the stream set aside, the device stays where it is for up to
 aside, the wait ends and nothing is written. When it reports any other
 stream, the wait ends and that report is applied as any other. When the 45
 seconds run out, RateCue writes the format the decoder reports, under a
-deadline that runs from that moment: a change inside the track. An item is
+deadline that runs from that moment: a change inside the track. A reading of
+Music's panel names the stream the track plays now, and does not set the device
+back while the wait lasts. An item is
 waited for once. The 45 seconds are from StreamWatch's record of the Mac mini
 between Nov 27 and Dec 18, 2026: for the ten tracks that reached 88.2 kHz or
 more by stepping up, the decoder reported the full rate 8.0 to 35.4 seconds
@@ -2221,8 +2303,10 @@ in a stream that is not lossless, at 5:14:18 PM and 5:17:16 PM, each for the
 first track played after Music was reopened. At the second the device went
 from 44.1 kHz / 16-bit to 192 kHz / 24-bit once, 0.37 seconds into the track,
 and Music's decoder reported that stream 8.4 seconds in. Nobody has said how
-either start sounded, and no write has been made for a track that begins in a
-lesser lossless stream. The
+either start sounded. On Dec 27, 2026, at 12:08:23 PM, 0.11.2 made one for a track
+that began in a lossy stream at 44.1 kHz: 44.1 kHz / 16-bit, and Music stepped up to
+it 13.0 seconds in. No write has been made for a track that begins in a lesser
+lossless stream, and none yet for a stream Music had chosen before. The
 part of the option that lives in the app, which chooses the format and ends
 the wait, has no test. The rule for which stream Music goes to rests
 on one item. How often Music sets a stream aside and does not step up is not
