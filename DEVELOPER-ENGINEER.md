@@ -1413,7 +1413,8 @@ the menu saying so. The code is
   on or the 24-bit option is changed, that write is let finish, and the track is
   weighed by the new setting after it.
 - **To open RateCue is no click.** With the options on already, a track that is
-  under way when RateCue starts is left alone, as after an update of RateCue.
+  under way when RateCue starts is left alone, as after an update of RateCue. Up
+  to 0.11.3 it was not always so: see **Opened in the middle of a track** below.
 
 The session log then has `Switching to 44.1 kHz / 16-bit from decoder evidence,
 as the option was changed…`. The rules are tested with made-up tracks
@@ -1427,9 +1428,35 @@ in the same second. By Core Audio's log the device was told to change at
 `deviceMatch` was `onPurpose` by 12:19:36.253. The option turned off, the other two
 turned on, and a click while Music is paused have not been seen there yet.
 
+**Opened in the middle of a track.** On Dec 27, 2026, RateCue was updated from
+0.11.2 to 0.11.3 while a station's 16-bit track played at 52%, with the 24-bit
+option on and the device at 24 bits. Three seconds after it was opened, at
+3:47:47 PM, it gave the device 16 bits "from panel evidence", and the device was
+silent for 0.11 seconds in the middle of the track. Music's log gave the track's
+level a second later, and with it the reason to leave the device alone. Two
+things were wrong, and both are mended:
+
+- **The first look counted as the track's beginning.** A reading of Music's panel
+  has no time of its own, and RateCue has not read Music's log yet when it is
+  opened. `PanelBoundary` now takes the beginning from Music's position for a
+  track that was playing when RateCue saw none before it, and the four seconds
+  have long passed then. A track that begins as RateCue is opened is still set,
+  and so is a device that is connected or chosen in the middle of one.
+- **RateCue did not know that it had given the device the room.** The format, the
+  rate and the device it gave it to are kept now in RateCue's preferences, as
+  `midiSetupDepthRoomGiven`, for as long as the option is on. A device that is
+  still at that format when RateCue is opened has the room. That also covers a
+  track that was paused as RateCue was opened. As it goes on, Music reports it
+  anew and logs no level with that: four times out of four on Dec 27.
+
+The rules are tested with that evening's formats
+([`OpenedInATrackTests.swift`](Tests/RateCueTests/OpenedInATrackTests.swift)). It
+has not been seen in the running app.
+
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
-a panel candidate within four seconds of the playback boundary. Late candidates
+a panel candidate within four seconds of the playback boundary, which is the look
+that first showed the track, or the one that found another device. Late candidates
 are recorded but do not write. Nor does a panel candidate write that
 disagrees with the decoder's report for the track: the report outranks the panel
 ([The cross-check](#the-cross-check)). What the listener asks for by a click is
@@ -3745,6 +3772,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | [`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift) | Music's digital volume: which replies count as a reading, when the warning shows and what it says, the text for the pointer, the session log lines, when Music is asked, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift) | The bit depth a device is given for a track whose level Music changes: that it takes an option, which is off by default, and that the device has each track's own depth without it, when it is given, that RateCue by itself breaks into no track for it, how long the device keeps it and what ends that, that a track whose level Music leaves alone has its own depth, ahead of it and after a skip, devices that offer other depths, that nothing changes where no level is changed or the depth is not set, what the session log says, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`ListenersChoiceTests.swift`](Tests/RateCueTests/ListenersChoiceTests.swift) | The listener's click on an option that says what the device is given: that each of the three sets the device for the track that plays, that no other option does, nor turning the switcher or **Match Bit Depth** off, nor opening RateCue, that the click is not lost while Music is paused or plays a stream it dropped the track to, that a track in its last two seconds is left to the next one, how long the write has, that it is held to the guards of every other and goes by the decoder's report, and what becomes of a write that is under way. |
+| [`OpenedInATrackTests.swift`](Tests/RateCueTests/OpenedInATrackTests.swift) | RateCue opened in the middle of a track: from when a reading of Music's panel counts, for a track that plays already, the one after it, one that has just begun and one that was paused, and for a device found in the middle; and that the room for Music's changes of level outlives a restart, for that device at that format alone. |
 | [`DeviceMatchTests.swift`](Tests/RateCueTests/DeviceMatchTests.swift) | Whether the device has the format of the track: a match, a difference and the three that are on purpose, each with its words, what counts with **Match Bit Depth** off and on a device that does not offer the track's depth, every case in which RateCue does not say, and the fields in `menu-status` and in `ratecue_get_format`. |
 | [`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift) | The level Music gives a track by Sound Check: the record as logged and what is not one, which item it belongs to at a skip, a seek, a change of rate and a track that follows on the same queue, a change inside a track, when the arrow and the line show and what they say, the session log lines, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`TrackMasterTests.swift`](Tests/RateCueTests/TrackMasterTests.swift) | How a track was mastered: the record as Music logged it and what is not one, that it tells nothing of a format, which item it belongs to when the next one is prepared or another is put next, what is called the loudness war and what a dynamic master, the words, the bits that get through to a device while Music turns a track down, and the fields in `menu-status` and in `ratecue_get_format`. |

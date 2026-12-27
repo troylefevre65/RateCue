@@ -34,6 +34,30 @@ public enum MIDISetupEvidenceSource: String, Sendable, Codable {
     }
 }
 
+/// From when a reading of Music's panel counts for the device. Such a reading has no time of its own, so it
+/// counts from the look that first showed the track, or from the one that found another device or route.
+///
+/// A track that was playing already when RateCue was opened is another matter. It began before that look, by as
+/// much as Music's position says, and to open RateCue is no reason to break into it. Without this a reading
+/// made seconds after RateCue was opened had the device changed in the middle of the track, as on Dec 27, 2026.
+public struct PanelBoundary: Equatable, Sendable {
+    public private(set) var at: TimeInterval = 0
+    /// The track that was playing when RateCue saw none before it.
+    private var met: String?
+
+    public init() {}
+
+    /// Takes a look that begins something new: another track, a pause, another rate, another device. `trackBefore`
+    /// is what the look before showed, and `deviceChanged` is true when it found another device or route.
+    public mutating func note(look: TimeInterval, playback: Playback?, trackBefore: String?, deviceChanged: Bool) {
+        if playback?.trackID != met {
+            met = trackBefore == nil && playback?.state == .playing ? playback?.trackID : nil
+        }
+        at = look
+        if met != nil, !deviceChanged, let position = playback?.position { at -= max(0, position) }
+    }
+}
+
 public struct MIDISetupSwitchCandidate: Sendable {
     public let epoch: Epoch
     /// The track the evidence describes; for a prediction, the track that is ending.

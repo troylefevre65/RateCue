@@ -4,7 +4,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
-RateCue calls out the loudness war, and says what Music's changes of level cost in bits. **An account that reads through the log helper** installs it once more for the first of the two.
+RateCue calls out the loudness war, and says what Music's changes of level cost in bits. To open it in the middle of a track no longer changes the device. **An account that reads through the log helper** installs it once more for the first of these.
 
 ### Added
 
@@ -16,6 +16,10 @@ RateCue calls out the loudness war, and says what Music's changes of level cost 
   - **Of 86 tracks** that one listener heard on the afternoon of Dec 27, 2026, nine were the first and 23 the second.
 - **The line for a track that Music turns down says what that costs:** **↓ Music Turns This Track Down to 32%: 14.3 of 16 Bits Get Through…**. Every 6 dB down is one bit of the device's. With the device at 24 bits a 16-bit track has room for all of its own, and then nothing is said of bits.
 - **For scripts:** `menu-status` and `ratecue_get_format` have `masterLoudness`, `masterLoudestPassage`, `masterTruePeak` and `bitsKept`. `decoder-status` has `master` for the latest item of either player, and its `parserVersion` is 16. RateCue Remote's helper can take them from there.
+
+### Fixed
+
+- **Opening RateCue in the middle of a track no longer changes the device.** 0.11.2 set out to leave such a track alone, and 0.11.3 broke into one as it was installed on Dec 27, 2026. With **At Least 24 Bits When Music Changes the Level** on, the device had 24 bits for a 16-bit track. Three seconds after it was opened, RateCue read the track's 16 bits from Music's panel and gave the device those, with 0.11 seconds of silence. A panel reading counts from the track's own beginning now, and not from the moment RateCue is opened. And RateCue remembers from one run to the next that it gave the device those bits. The next track is set as always.
 
 All of this is checked by tests, with Music's own record of the loudest of those 86 tracks among them. **None of it has been seen in the running app yet.**
 

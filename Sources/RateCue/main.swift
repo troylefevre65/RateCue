@@ -123,6 +123,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var model = AlignmentMachine()
     var epoch = Epoch(playback: 0, route: 0)
     var playbackBoundary: TimeInterval = 0
+    /// The same for a reading of Music's panel, but for a track that was playing already when RateCue was opened.
+    var panelBoundary = PanelBoundary()
     var previous: PlaybackSample?
     var previousDevice: OutputDevice?
     var previousMusicPID: pid_t?
@@ -203,8 +205,11 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var midiSetupStatus: String?
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)?
-    /// Whether the device has room for what Music does to the level of its tracks.
-    var depthRoom = DepthRoom()
+    /// Whether the device has room for what Music does to the level of its tracks. What it was given is kept for
+    /// the next run.
+    var depthRoom = DepthRoom() {
+        didSet { if depthRoom.given != oldValue.given { DepthRoom.Given.keep(depthRoom.given, in: defaults) } }
+    }
     /// The listener's last change of an option that says what the device is given, until that is done.
     var listenersChoice = ListenersChoice()
     /// True once the options have been read. What is read first is how they stand, and no change of them.
@@ -601,6 +606,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let trackID = sample.playback?.trackID { trackArrival = (trackID, sample.at, timing) }
             }
             playbackBoundary = sample.at
+            panelBoundary.note(
+                look: sample.at, playback: sample.playback, trackBefore: previous?.playback?.trackID,
+                deviceChanged: previous != nil && routeChanged
+            )
             epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))
             trace(.epoch, epoch: epoch)
             logEvidenceBackfilledEpoch = nil
@@ -781,6 +790,12 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 stepUpWait = nil
                 // Let the current evidence be weighed again under the new options.
                 appliedDecoderEvidence = nil
+            }
+            if !settingsRead {
+                // The device is as the run before left it. With the option off, what that one kept is let go.
+                let kept = next.midiSetupSwitcher && next.givesDepthRoom ? DepthRoom.Given.kept(in: defaults) : nil
+                depthRoom = DepthRoom(given: kept)
+                if kept == nil { DepthRoom.Given.keep(nil, in: defaults) }
             }
             listenersChoice.take(from: settingsRead ? settings : nil, to: next)
             settingsRead = true
