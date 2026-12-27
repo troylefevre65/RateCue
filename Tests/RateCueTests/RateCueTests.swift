@@ -1755,6 +1755,52 @@ struct RateCueTests {
         #expect(try !store.read().midiSetupPauseDuringSwitch)
     }
 
+    /// As on December 26, 2026 at 11:29:35 PM: the DAC had the format 0.13 s after the write, took
+    /// another 0.57 s to start at the new rate, and answered nothing meanwhile. RateCue then said that
+    /// the switch did not complete, while the DAC stood as it was told to.
+    @Test func anAnswerTheDeviceKeptWaitingCountsWhenItWasAskedForInTime() throws {
+        let device = Self.dac()
+        let decided = 1_011.7
+        var settings = RateCueSettings()
+        settings.preferredOutputUID = "dac"
+        /// `answers` has how long each read takes and the rate it gives. The deadline is half a second off.
+        func run(writeTakes: Double = 0.01, _ answers: [(takes: Double, rate: Int)]) throws -> MIDISetupSwitcher.Outcome {
+            let candidate = MIDISetupSwitchCandidate(
+                epoch: epoch, trackID: "ending", rate: 96_000, depth: 24, source: .prebuffer,
+                playbackBoundary: decided, observedAt: decided, endpoint: device.endpoint
+            )
+            let request = try #require(MIDISetupSwitcher.decide(
+                candidate: candidate, enabled: true, playing: true, routeConfirmed: true, device: device, now: decided
+            ).request)
+            #expect(abs(request.deadline - decided - 0.5) < 0.001)
+            var clock = decided
+            var left = answers
+            let playback = Playback(state: .playing, trackID: "ending", position: 199.7, file: nil, reportedRate: 44_100)
+            return MIDISetupSwitcher.applyForTesting(
+                request, candidate: candidate, device: device, musicPID: 1, settings: settings,
+                observe: { PlaybackSample(outputs: [device], playback: playback, format: nil, route: [17], message: "catalog", at: clock) },
+                write: { _, _, _ in clock += writeTakes; return noErr },
+                read: { _ in
+                    let answer = left.count > 1 ? left.removeFirst() : left[0]
+                    clock += answer.takes
+                    return RateReadback(rate: answer.rate, at: clock, depth: 24)
+                },
+                now: { clock }, sleep: { clock += $0 }, stillEnabled: { true }
+            )
+        }
+
+        let late = try run([(0.1, 44_100), (0.7, 96_000)])
+        #expect(late.warning == nil)
+        // The time is the one of the answer, so that the log goes on saying how long it took.
+        #expect(abs(try #require(late.readback?.at) - decided - 0.82) < 0.001)
+
+        // One that says otherwise is no confirmation, whenever it comes.
+        #expect(try run([(0.1, 44_100), (0.7, 44_100)]).warning?.contains("not confirmed") == true)
+        #expect(try run([(0.01, 44_100)]).warning?.contains("not confirmed") == true)
+        // Nor is one that was asked for after the deadline.
+        #expect(try run(writeTakes: 0.6, [(0.01, 96_000)]).warning?.contains("not confirmed") == true)
+    }
+
     @Test func predictedWritePausesMusicAroundTheWriteAndAlwaysStartsItAgain() throws {
         let device = Self.dac()
         let decided = 1_011.7

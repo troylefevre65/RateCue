@@ -666,7 +666,12 @@ public enum MIDISetupSwitcher {
                            verifiedSample: nil)
         }
         var readback = RateReadback(rate: nil, at: now())
+        // Core Audio answers no question about a device that is starting again. After a change of rate
+        // a USB DAC took 0.57 s for that, and the answer, the right one, came just after the deadline.
+        // So a device that answers late is judged by when it was asked.
+        var askedAt = readback.at
         while true {
+            askedAt = now()
             let observed = read(device)
             let at = now()
             readback = RateReadback(rate: observed.rate, at: at, depth: observed.depth)
@@ -674,7 +679,7 @@ public enum MIDISetupSwitcher {
             if matches(observed.rate, observed.depth) || remaining <= 0 { break }
             sleep(min(0.01, remaining))
         }
-        guard matches(readback.rate, readback.depth), readback.at <= request.deadline else {
+        guard matches(readback.rate, readback.depth), askedAt <= request.deadline else {
             return Outcome(disposition: disposition, readback: readback,
                            warning: "Device format was not confirmed within the MIDI switch deadline.",
                            verifiedSample: nil)
