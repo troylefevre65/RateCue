@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- **A device that answers late is no longer taken for one that did not switch.** After a change of sample rate a DAC starts again, and Core Audio keeps a question about its format waiting for that long. The answer, the right one, then came half a second after the deadline, and RateCue said `Predicted switch did not complete: Device format was not confirmed within the MIDI switch deadline.` On the Mac where this was looked at, that was so for 52 of the 649 switches decided ahead of a track from Dec 4 to 26, 2026, all of them changes of rate. In 51 of the 52 the device had taken the format. An answer now counts when it was asked for before the deadline. The session log and `predictedSwitch` in `menu-status` say what happened. And when the next track does not come after all, the device goes back to the format of the one that plays on, which a switch taken for not completed left undone. What is written to a device, and when, did not change, nor how long Music is paused for it.
+
 ## [0.11.1] - 2026-12-27
 
 The device has the track's own bit depth again: 0.11.0 gave it at least 24 bits for every track of a station, and that is an option now, and off. The violet arrow stands after the format, and RateCue's mark in the menu bar can be switched off. The update from 0.11.0 keeps the signature. **The log helper stays as it is,** unless it was installed before 0.11.0: then install it once more. The build number goes from 37 to 38.

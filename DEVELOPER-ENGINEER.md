@@ -1159,6 +1159,19 @@ A format write also requires that the device has exactly one output stream, the 
 
 **After the write.** A `noErr` status means the HAL accepted the request, not that the device changed, so every write is followed by a readback. `kAudioHardwareNotReadyError` is treated as transient, and any other status as a failure.
 
+**A device that answers late.** While a device starts, Core Audio keeps a question about its format waiting. After a change of depth alone the Schiit Eitr 2 started again within 8 ms. After a change of rate it took 0.57 s, by Core Audio's own log of Dec 26, 2026. The change itself had taken 0.12 to 0.14 s before that. A question that falls into the moment between the two is answered at once. One that misses it is answered when the device has started, which is about a second after the decision and half a second after the switcher's deadline.
+
+Through 0.11.1 RateCue took such an answer for none, whatever it said. By the records of the [StreamWatch](https://github.com/troylefevre65/StreamWatch) collector on that Mac, from Dec 4 to 26, 2026:
+
+| Decided ahead of a track | Switches | Counted as not completed |
+| --- | --- | --- |
+| Changes of rate | 353 | 52 |
+| Changes of depth alone | 296 | 0 |
+
+In 51 of the 52 the device had taken the format, by the next record, which is of 2 to 15 seconds after the decision. In 47 of these RateCue itself says there that no change is needed. The other one is of Dec 4, 2026.
+
+So `MIDISetupSwitcher` goes by when it asked. An answer that has the format counts when it was asked for before the deadline, and it is the last one that is. One asked for after it, or one with another format, confirms nothing, as before. It matters for more than a line in the log. When the next track does not come after all, the device is given back the format of the one that plays on, and RateCue does that only for a switch that it knows was made. Music's pause around the write is no longer and no shorter for it: it lasted until the late answer before, too.
+
 ### MIDI Setup Switcher
 
 The beta **MIDI Setup Switcher** is separate from the existing
@@ -2198,7 +2211,7 @@ In code ([`MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.s
 
 | Constant | Value |
 | --- | --- |
-| Readback polling after a write | Every 10 ms, until the deadline |
+| Readback polling after a write | Every 10 ms, until the deadline. An answer counts when it was asked for by then |
 | Continuity check | Playback, route and device format observed again every 20 ms, and confirmed within 2 s of the readback |
 | Youngest buffering record a prediction may use | 1 s; a younger one belongs to a skip |
 | Oldest playback sample a prediction may use | 0.5 s |
