@@ -44,6 +44,21 @@ Music can even out the loudness of tracks. It calls this Sound Check, and it wor
 
 If Sound Check is on in Music's settings, under **Playback**, turn it off. Music evens out the tracks of a station even with Sound Check off, and RateCue knows of no setting that stops that. To hear such a track as it is, play it from its album or from a playlist.
 
+### Why does Music do that to a station?
+
+Most likely to spare you the volume control. A station mixes tracks from many albums, and albums are mastered at very different loudness. Apple gives that reason for Sound Check in its [brief for mastering engineers](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf): it is there "to prevent jarring volume changes while a device is shuffling songs". Apple does not say why a station gets it with the setting off.
+
+One side effect can be heard. When you put a track next while a station plays, Music stops evening out at once, and the track that is playing can get louder in the middle.
+
+### Does it hurt the sound when Music turns a track down?
+
+At most a little. It depends on the bit depth your DAC is set to, because a track that is turned down to 58% needs about one bit more to keep all of its detail.
+
+- **DAC set to 24 bits:** a 16-bit track has eight bits to spare, so none of its detail is lost.
+- **DAC set to 16 bits:** there is nothing to spare. At the lowest level seen, a bit and a half of the 16 is rounded away. RateCue sets a DAC to 16 bits for a 16-bit track when **Match Bit Depth** is on.
+
+A quiet track that Music turns up is not clipped: Music stops short of full scale. All of this is arithmetic, not a measurement at a DAC.
+
 ### Why does a track I expected to be lossless have no bit depth?
 
 Music may be playing its Dolby Atmos mix. That is a separate, lossy stream, and Music plays it in place of the lossless one when its Dolby Atmos setting allows. RateCue names it as Dolby Atmos. To hear the lossless stereo stream, turn Dolby Atmos off in Music's settings under **Playback**. RateCue does not change Music's settings.

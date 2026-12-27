@@ -4,9 +4,9 @@ RateCue was built by watching what the Music app does and writing a rule for eac
 
 **What this rests on.**
 
-- Observations made from Nov 27 to Dec 25, 2026, by one listener with one catalog.
+- Observations made from Nov 27 to Dec 26, 2026, by one listener with one catalog.
 - Two Macs. A Mac mini with a Schiit Eitr 2 (macOS 27.2 and 27.2.1, and 27.3 from Dec 14), where an item's decoder report came as the item began to sound. A MacBook Air playing through its own speakers (macOS 27.2.1, Music 1.7.2), where Music ran two players and reported the next item ahead.
-- None of it comes from Apple's documentation. The log records, tags and labels are Music's internals. They are not a published interface, and an update of Music or of macOS may change any of them.
+- None of it comes from Apple's documentation, except where [section 11](#11-musics-own-volume) names a page of Apple's. The log records, tags and labels are Music's internals. They are not a published interface, and an update of Music or of macOS may change any of them.
 - Most of the raw logs are gone. macOS kept Music's records for hours, and the log helper keeps its copy for 12 to 24. What remains is the guide's account, with excerpts, and the tests, which hold many records as Music logged them.
 - A count is given wherever one was taken. "Seen once" means once.
 
@@ -224,11 +224,17 @@ Detail: [Music panel estimates](DEVELOPER-ENGINEER.md#music-panel-estimates). Te
 - **Music's volume slider is a digital control,** `sound volume` in its scripting dictionary, 0 to 100, apart from the Mac's volume and the device's.
 - **That it turns the samples down rests on two things, and no capture.** The Eitr 2 reports no volume control of its own to Core Audio, and the playback level was heard to change when the slider in the Remote app was moved.
 - **The equalizer is in the scripting dictionary** (`EQ enabled`) and is not read. Sound Check and Sound Enhancer are not in it.
-- **Music turns a station's tracks down or up by itself, with Sound Check off in its settings** (Dec 26, macOS 27.3.1, on the Mac mini). Each track had a level of its own, from 0.355 to 1.286. In playlists and albums that day every level was 1. The volume read 100 throughout.
-- **The level goes by the track's own loudness.** For each of 28 tracks of that day it was the one that brings the track to −16 LUFS, by the loudness Music's log gave beside it. A quieter track was turned up only until its true peak stood at −1 dB.
-- **The level can change inside a track.** Music sets Sound Check with the item it prepares next, and the item playing takes it at once. With a track put next in a station, the station's track was turned up in the same second: by 4.7 dB once and by 2.7 dB once. The station's first track after that began at full level and was turned down about a second in, by 5.5 and 5.0 dB.
 
-What RateCue does: it reads the volume every two seconds and the level from Music's log and, while it is set to switch the device, warns when either is not 100%.
+**Music levels the tracks of a station.** Seen on Dec 26 on the Mac mini, with macOS 27.3.1 and Music 1.7.3. What was seen is from Music's log, and [the guide](DEVELOPER-ENGINEER.md#musics-sound-check) has the evidence as a table.
+
+- **It turns them down or up by itself, with Sound Check off in its settings.** Each track had a level of its own, from 0.355, which is 9 dB quieter, to 1.286, which is 2.2 dB louder. In playlists and albums that day every level was 1. The volume read 100 throughout.
+- **No setting is known that stops it.** Of the options Apple's guide lists for [Music's Playback settings](https://support.apple.com/guide/music/playback-settings-musdf855a1b/1.7/mac/27), one is for loudness, Sound Check: "Play all music and music videos at the same volume." Stations are not mentioned.
+- **Apple gives the reason for Sound Check itself:** "to prevent jarring volume changes while a device is shuffling songs" ([Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf), page 5). A station mixes albums that were mastered at very different loudness, so that is most likely why it is levelled. It is an inference. Apple's text does not say that a station has it with the setting off, and a playlist, which can mix albums just as much, was left alone.
+- **The level goes by the track's own loudness.** For each of 28 tracks of that day it was the one that brings the track to −16 LUFS, by the loudness Music's log gave beside it. A quieter track was turned up only until its true peak stood at −1 dB.
+- **The level can change inside a track.** Music sets Sound Check with the item it prepares next, and the item playing takes it at once. With a track put next in a station, the station's track was turned up in the same second: by 4.7 dB once, with the track put next from a handset, and by 2.7 dB once, with a track put next by hand in Music's window. The station's first track after that began at full level and was turned down about a second in, by 5.5 and 5.0 dB.
+- **What it costs depends on the depth the device is set to.** At 9:22 PM a station's 16-bit track played at 0.473, 6.5 dB down, with the device at 16 bits. Rounded to 16 bits, that is one bit less of the track, and at 0.355 it is one and a half. A device at 24 bits has eight bits of room below a 16-bit track. This is arithmetic, and nothing was captured.
+
+What RateCue does: it reads the volume every two seconds and the level from Music's log and, while it is set to switch the device, warns when either is not 100%. It changes neither.
 
 Detail: [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume) and [Music's Sound Check](DEVELOPER-ENGINEER.md#musics-sound-check). Tests: `MusicVolumeTests.swift`, `MusicLevelTests.swift`.
 
@@ -291,7 +297,8 @@ The last five are not in the guide. Each says what it rests on.
 - **Kinds of track.** Radio, and stations but for the level Music gives their tracks. A music video played as a track. A downloaded track, a Dolby Atmos one among them. A matched file. An MP3, or an Apple Lossless, AIFF or WAV file. Only `paac` has been seen in a file player's report.
 - **Queues.** A queue changed while an item is prepared. The last track of a queue, after which Music prepares nothing. A track chosen in Music's window while RateCue holds no item for it. Shuffle and repeat.
 - **Remote commands.** The keyboard's media keys and Control Center. Only the iTunes Remote app was tried.
-- **Music's processing.** What Sound Enhancer and the equalizer do to the samples, and a capture of what the volume and Sound Check do. What Music logs with Sound Check on in its settings.
+- **Music's processing.** What Sound Enhancer and the equalizer do to the samples, and a capture of what the volume and Sound Check do.
+- **What else Music levels.** The tracks that Autoplay adds after an album or a playlist, which mix albums as a station does: none was played on the evening of Dec 26. Live radio. Sound Check on in the settings: what Music logs then, and whether it gives a whole album one level, which Apple's text says it can.
 - **Languages.** Music's kinds and the panel's text were read in English only.
 - **Versions.** macOS other than 27.2 to 27.3. The Music version was read on one Mac.
 - **macOS 27.3.** What follows **Not Now**, the question on a later day, **Override System Protections**, and a first grant with no earlier entry for RateCue.
