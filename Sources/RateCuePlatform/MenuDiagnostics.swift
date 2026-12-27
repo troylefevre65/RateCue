@@ -345,6 +345,14 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// level of its tracks: the option At Least 24 Bits When Music Changes the Level. `deviceBitDepth` is
     /// above `displayBitDepth` for that time without anything being wrong. Absent otherwise.
     public let depthRoom: Bool?
+    /// Whether the device has the format of the track on display, by RateCue's own account
+    /// (`DeviceMatch.Answer`): `matches`, `onPurpose` while RateCue holds or leaves it at another one, or
+    /// `differs`. A reader has no need to compare the two formats, and cannot tell the second from the third
+    /// by them. Absent where RateCue does not say: with nothing playing, for a format that is not confirmed,
+    /// and while Music is not known to play to the chosen device.
+    public let deviceMatch: String?
+    /// The same in words, as the menu's Status line has them: "Device matches the track format".
+    public let deviceMatchText: String?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -365,7 +373,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         switchesDevice: Bool? = nil,
         labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil, logHelper: String? = nil,
         displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil, stepUpWait: StepUp? = nil,
-        droppedFrom: DroppedFrom? = nil, depthRoom: Bool? = nil
+        droppedFrom: DroppedFrom? = nil, depthRoom: Bool? = nil, deviceMatch: DeviceMatch? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -420,6 +428,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.stepUpWait = stepUpWait
         self.droppedFrom = droppedFrom
         self.depthRoom = depthRoom
+        self.deviceMatch = deviceMatch?.answer.rawValue
+        self.deviceMatchText = deviceMatch?.text
     }
 }
 

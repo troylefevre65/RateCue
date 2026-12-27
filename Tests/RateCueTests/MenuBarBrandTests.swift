@@ -5,9 +5,9 @@ import RateCuePolicy
 import Foundation
 import Testing
 
-/// The menu bar item always carries RateCue's mark. Beside it stands the format while a track plays,
-/// and the app's name when there is no format to show. A warning puts its mark to the left of RateCue's,
-/// and a track whose level Music changes by itself puts an arrow there.
+/// The menu bar item carries RateCue's mark, unless the listener has switched it off. Beside it stands the
+/// format while a track plays, and the app's name when there is no format to show. A warning puts its mark
+/// to the left of RateCue's, and a track whose level Music changes by itself has an arrow after its format.
 struct MenuBarBrandTests {
     private let playing = Playback(state: .playing, trackID: "catalog", position: nil, file: nil, reportedRate: 96_000)
     private let confirmation = DecoderConfirmation(trackID: "catalog", rate: 96_000, depth: 24)
@@ -25,7 +25,7 @@ struct MenuBarBrandTests {
             #expect(title.string == "RateCue")
             #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) == nil)
             // A warning is not in the title: its mark is in the image, to the left of RateCue's mark.
-            #expect(MenuBarBrand.itemText(title.string, notice: .warning) == "⚠ RateCue")
+            #expect(MenuBarBrand.itemText(title.string, warning: true) == "⚠ RateCue")
         }
     }
 
@@ -56,8 +56,8 @@ struct MenuBarBrandTests {
         #expect(MenuBarBrand.idleName == "RateCue")
         let idle = FormatDisplay(verified: Format(), playback: nil)
         #expect(idle.statusBarTitle(showRate: true, showDepth: true, idleName: nil).string.isEmpty)
-        #expect(MenuBarBrand.itemText("", notice: .warning) == "⚠")
-        #expect(MenuBarBrand.itemText("", notice: nil).isEmpty)
+        #expect(MenuBarBrand.itemText("", warning: true) == "⚠")
+        #expect(MenuBarBrand.itemText("", warning: false).isEmpty)
         let hidden = FormatDisplay(verified: Format(), playback: playing, decoder: confirmation)
         #expect(hidden.statusBarTitle(showRate: false, showDepth: false, idleName: nil).string.isEmpty)
         // A format is shown the same either way.
@@ -70,43 +70,48 @@ struct MenuBarBrandTests {
     @Test func voiceOverHearsTheFormatOrWhyThereIsNone() {
         let confirmed = FormatDisplay(verified: Format(), playback: playing, decoder: confirmation)
         #expect(
-            confirmed.spokenLabel(showRate: true, showDepth: true, notice: nil, status: "Device matches the track format")
+            confirmed.spokenLabel(showRate: true, showDepth: true, warning: false, arrow: nil, status: "Device matches the track format")
                 == "RateCue: 96 kHz / 24-bit. Confirmed by Music's decoder."
         )
         #expect(
-            confirmed.spokenLabel(showRate: true, showDepth: true, notice: .warning, status: "")
+            confirmed.spokenLabel(showRate: true, showDepth: true, warning: true, arrow: nil, status: "")
                 == "RateCue: ⚠ 96 kHz / 24-bit. Confirmed by Music's decoder."
         )
         // An arrow read aloud says nothing, so what it stands for is said in words.
         #expect(
-            confirmed.spokenLabel(showRate: true, showDepth: true, notice: .turnedDown, status: "")
+            confirmed.spokenLabel(showRate: true, showDepth: true, warning: false, arrow: .down, status: "")
                 == "RateCue: 96 kHz / 24-bit. Confirmed by Music's decoder. Music turns this track down."
         )
         #expect(
-            confirmed.spokenLabel(showRate: false, showDepth: false, notice: .turnedUp, status: "")
+            confirmed.spokenLabel(showRate: false, showDepth: false, warning: false, arrow: .up, status: "")
                 == "RateCue. Confirmed by Music's decoder. Music turns this track up."
+        )
+        // Both at once: each is said in its place.
+        #expect(
+            confirmed.spokenLabel(showRate: true, showDepth: true, warning: true, arrow: .down, status: "")
+                == "RateCue: ⚠ 96 kHz / 24-bit. Confirmed by Music's decoder. Music turns this track down."
         )
         // Both fields hidden: the name is not read twice, and the certainty still is.
         #expect(
-            confirmed.spokenLabel(showRate: false, showDepth: false, notice: nil, status: "Device matches the track format")
+            confirmed.spokenLabel(showRate: false, showDepth: false, warning: false, arrow: nil, status: "Device matches the track format")
                 == "RateCue. Confirmed by Music's decoder."
         )
         let idle = FormatDisplay(verified: Format(), playback: nil)
         #expect(
-            idle.spokenLabel(showRate: true, showDepth: true, notice: nil, status: "Music monitoring is off")
+            idle.spokenLabel(showRate: true, showDepth: true, warning: false, arrow: nil, status: "Music monitoring is off")
                 == "RateCue. Music monitoring is off."
         )
         #expect(
-            idle.spokenLabel(showRate: true, showDepth: true, notice: nil, status: "Run authorize-music.")
+            idle.spokenLabel(showRate: true, showDepth: true, warning: false, arrow: nil, status: "Run authorize-music.")
                 == "RateCue. Run authorize-music."
         )
     }
 
-    /// The mark drawn four times its size, as a bitmap.
+    /// A picture drawn four times its size, as a bitmap.
     private let scale: CGFloat = 4
 
-    private func drawn(_ style: MenuBarBrand.Style, notice: MenuBarBrand.Notice? = nil) throws -> NSBitmapImageRep {
-        let size = MenuBarBrand.imageSize(notice)
+    private func drawn(_ picture: MenuBarBrand.Picture) throws -> NSBitmapImageRep {
+        let size = picture.size
         let rep = try #require(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB,
@@ -116,11 +121,13 @@ struct MenuBarBrandTests {
         let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
-        MenuBarBrand.draw(style, notice: notice)
+        picture.draw()
         context.flushGraphics()
         NSGraphicsContext.restoreGraphicsState()
         return rep
     }
+
+    private func drawn(_ style: MenuBarBrand.Style) throws -> NSBitmapImageRep { try drawn(.init(style: style)) }
 
     /// The pixel at a point given in the mark's own space, from the bottom left.
     private func pixel(_ rep: NSBitmapImageRep, _ x: CGFloat, _ y: CGFloat) -> NSColor? {
@@ -155,7 +162,7 @@ struct MenuBarBrandTests {
 
     @MainActor
     @Test func theMarkIsATemplateOfAWaveformJoinedToATargetRing() throws {
-        let mark = MenuBarBrand.mark()
+        let mark = try #require(MenuBarBrand.Picture().image)
         // A template image is drawn by the menu bar in its own color, and dimmed with the button.
         #expect(mark.isTemplate)
         #expect(mark.size == MenuBarBrand.markSize)
@@ -201,79 +208,164 @@ struct MenuBarBrandTests {
     }
 
     @MainActor
-    @Test func aNoticeLeadsTheItemToTheLeftOfTheMark() throws {
-        // What `menu-status` gives as `menuTitle`: the notice first, as in the menu bar.
-        #expect(MenuBarBrand.itemText("96 kHz / 24-bit", notice: .warning) == "⚠ 96 kHz / 24-bit")
-        #expect(MenuBarBrand.itemText("96 kHz / 24-bit", notice: .turnedDown) == "↓ 96 kHz / 24-bit")
-        #expect(MenuBarBrand.itemText("96 kHz / 24-bit", notice: .turnedUp) == "↑ 96 kHz / 24-bit")
-        #expect(MenuBarBrand.itemText("96 kHz / 24-bit", notice: nil) == "96 kHz / 24-bit")
+    @Test func aWarningLeadsTheItemToTheLeftOfTheMark() throws {
+        // What `menu-status` gives as `menuTitle`: the warning mark first, as in the menu bar.
+        #expect(MenuBarBrand.itemText("96 kHz / 24-bit", warning: true) == "⚠ 96 kHz / 24-bit")
+        #expect(MenuBarBrand.itemText("96 kHz / 24-bit", warning: false) == "96 kHz / 24-bit")
 
-        // Without a notice the image is the mark and nothing else.
-        #expect(MenuBarBrand.markOrigin(nil) == 0)
-        #expect(MenuBarBrand.imageSize(nil) == MenuBarBrand.markSize)
-        #expect(MenuBarBrand.mark(.template, notice: nil).size == MenuBarBrand.markSize)
+        // Without one the image is the mark and nothing else.
+        #expect(MenuBarBrand.Picture().markOrigin == 0)
+        #expect(MenuBarBrand.Picture().size == MenuBarBrand.markSize)
+        #expect(MenuBarBrand.Picture().image?.size == MenuBarBrand.markSize)
 
-        let plain = try drawn(.template)
+        // With one it is wider by the warning mark and a space, a whole number of points, and as high.
+        let picture = MenuBarBrand.Picture(warning: true)
+        let glyph = MenuBarBrand.warningInk
+        let origin = picture.markOrigin
+        #expect(origin == origin.rounded())
+        #expect(origin >= glyph.width + MenuBarBrand.warningGap)
+        #expect(glyph.width > 6 && glyph.height > 6)
+        #expect(glyph.height <= MenuBarBrand.height)
+        let image = try #require(picture.image)
+        #expect(image.size == NSSize(width: origin + MenuBarBrand.markSize.width, height: MenuBarBrand.markSize.height))
+        #expect(image.isTemplate)
+        #expect(MenuBarBrand.Picture(style: .color(darkBar: true), warning: true).image?.isTemplate == false)
+
+        let plain = try drawn(MenuBarBrand.Picture())
+        let warned = try drawn(picture)
         func ink(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> CGFloat { rep.colorAt(x: x, y: y)?.alphaComponent ?? 0 }
-        for notice in MenuBarBrand.Notice.allCases {
-            // With one it is wider by the notice and a space, a whole number of points, and as high.
-            let glyph = MenuBarBrand.ink(notice)
-            let origin = MenuBarBrand.markOrigin(notice)
-            #expect(origin == origin.rounded())
-            #expect(origin >= glyph.width + MenuBarBrand.noticeGap)
-            #expect(glyph.width > 6 && glyph.height > 6)
-            #expect(glyph.height <= MenuBarBrand.height)
-            let image = MenuBarBrand.mark(.template, notice: notice)
-            #expect(image.size == NSSize(width: origin + MenuBarBrand.markSize.width, height: MenuBarBrand.markSize.height))
-            #expect(image.isTemplate)
-            #expect(!MenuBarBrand.mark(.color(darkBar: true), notice: notice).isTemplate)
+        // The warning mark is drawn at the left edge, centered on the mark's middle line.
+        let inkEnd = Int((glyph.width * scale).rounded(.up))
+        var rows: [Int] = []
+        var columns: [Int] = []
+        for x in 0..<inkEnd {
+            for y in 0..<warned.pixelsHigh where ink(warned, x, y) > 0.5 {
+                rows.append(y)
+                columns.append(x)
+            }
+        }
+        #expect(rows.count > 40)
+        let top = try #require(rows.min())
+        let bottom = try #require(rows.max())
+        #expect(abs(CGFloat(top + bottom) / 2 - CGFloat(warned.pixelsHigh) / 2) <= scale)
+        #expect(try #require(columns.min()) <= Int(scale))
+        // A clear space stands between it and RateCue's mark.
+        let shift = Int(origin * scale)
+        for x in (inkEnd + 2)..<shift {
+            for y in 0..<warned.pixelsHigh { #expect(ink(warned, x, y) < 0.1) }
+        }
+        // RateCue's mark is the same mark, moved to the right and not otherwise changed.
+        var differing = 0
+        for x in 0..<plain.pixelsWide {
+            for y in 0..<plain.pixelsHigh where abs(ink(plain, x, y) - ink(warned, x + shift, y)) > 0.05 {
+                differing += 1
+            }
+        }
+        #expect(differing == 0)
+    }
 
-            let noted = try drawn(.template, notice: notice)
-            // The notice is drawn at the left edge, centered on the mark's middle line.
-            let inkEnd = Int((glyph.width * scale).rounded(.up))
-            var rows: [Int] = []
-            var columns: [Int] = []
-            for x in 0..<inkEnd {
-                for y in 0..<noted.pixelsHigh where ink(noted, x, y) > 0.5 {
-                    rows.append(y)
-                    columns.append(x)
-                }
+    // MARK: - The mark, switched off
+
+    /// The owner's wish of Dec 26, 2026: the mark can be shown or not.
+    @MainActor
+    @Test func withTheMarkSwitchedOffTheFormatStandsAloneAndAWarningStillShows() throws {
+        // Nothing is drawn, and there is no empty image that would push the format aside.
+        let bare = MenuBarBrand.Picture(showsMark: false)
+        #expect(bare.image == nil)
+        #expect(bare.size.width == 0)
+        // The warning mark is there without RateCue's, and is no wider than it has to be.
+        let warned = MenuBarBrand.Picture(style: .color(darkBar: true), showsMark: false, warning: true)
+        let image = try #require(warned.image)
+        #expect(image.size == NSSize(width: MenuBarBrand.warningInk.width.rounded(.up), height: MenuBarBrand.height))
+        #expect(!image.isTemplate)
+        let alone = try drawn(warned)
+        let beside = try drawn(MenuBarBrand.Picture(style: .color(darkBar: true), warning: true))
+        var inked = 0
+        for x in 0..<Int(MenuBarBrand.warningInk.width * scale) {
+            for y in 0..<alone.pixelsHigh {
+                let one = alone.colorAt(x: x, y: y)?.alphaComponent ?? 0
+                #expect(abs(one - (beside.colorAt(x: x, y: y)?.alphaComponent ?? 0)) < 0.05)
+                if one > 0.5 { inked += 1 }
             }
-            #expect(rows.count > 40)
-            let top = try #require(rows.min())
-            let bottom = try #require(rows.max())
-            #expect(abs(CGFloat(top + bottom) / 2 - CGFloat(noted.pixelsHigh) / 2) <= scale)
-            #expect(try #require(columns.min()) <= Int(scale))
-            // A clear space stands between it and RateCue's mark.
-            let shift = Int(origin * scale)
-            for x in (inkEnd + 2)..<shift {
-                for y in 0..<noted.pixelsHigh { #expect(ink(noted, x, y) < 0.1) }
-            }
-            // RateCue's mark is the same mark, moved to the right and not otherwise changed.
-            var differing = 0
-            for x in 0..<plain.pixelsWide {
-                for y in 0..<plain.pixelsHigh where abs(ink(plain, x, y) - ink(noted, x + shift, y)) > 0.05 {
-                    differing += 1
-                }
-            }
-            #expect(differing == 0)
+        }
+        #expect(inked > 40)
+    }
+
+    @Test func theItemIsNeverEmptySoThatItsMenuCanBeOpened() {
+        #expect(MenuBarBrand.showsMark(true, title: "96 kHz / 24-bit"))
+        #expect(MenuBarBrand.showsMark(true, title: ""))
+        #expect(!MenuBarBrand.showsMark(false, title: "96 kHz / 24-bit"))
+        // With nothing playing the name stands there, and with the name dropped the mark comes back.
+        #expect(!MenuBarBrand.showsMark(false, title: MenuBarBrand.idleName ?? ""))
+        #expect(MenuBarBrand.showsMark(false, title: ""))
+    }
+
+    @Test func theOptionForTheMarkIsOnUnlessTurnedOffAndHasACommand() throws {
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
+        #expect(try store.read().showMark)
+        for (value, shown) in [("off", false), ("on", true)] {
+            try store.apply(try RateCueCLI.configurationEdits(["--show-mark", value], devices: { [] }))
+            #expect(try store.read().showMark == shown)
+            // Another option is not touched by it.
+            #expect(try store.read().showSampleRate && store.read().showBitDepth)
+        }
+        #expect(throws: (any Error).self) {
+            try RateCueCLI.configurationEdits(["--show-mark", "hidden"], devices: { [] })
         }
     }
 
-    /// The arrow for a track that is turned down has its head at the bottom, and the other at the top.
-    @Test func eachArrowPointsTheWayTheLevelGoes() throws {
-        for (notice, pointsDown) in [(MenuBarBrand.Notice.turnedDown, true), (.turnedUp, false)] {
-            let rep = try drawn(.template, notice: notice)
-            let inkEnd = Int((MenuBarBrand.ink(notice).width * scale).rounded(.up))
-            var upper = 0, lower = 0
-            for x in 0..<inkEnd {
-                // The rows of a bitmap begin at the top.
-                for y in 0..<rep.pixelsHigh where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 {
-                    if y < rep.pixelsHigh / 2 { upper += 1 } else { lower += 1 }
-                }
-            }
-            #expect(pointsDown ? lower > upper : upper > lower)
+    // MARK: - The arrow
+
+    @MainActor
+    private func title(
+        _ arrow: MenuBarBrand.LevelArrow?, showRate: Bool = true, showDepth: Bool = true, darkBar: Bool = true
+    ) -> NSAttributedString {
+        let display = FormatDisplay(verified: Format(), playback: playing, decoder: confirmation)
+        return MenuBarBrand.title(
+            display.statusBarTitle(showRate: showRate, showDepth: showDepth), arrow: arrow, darkBar: darkBar
+        )
+    }
+
+    /// The owner's wish of Dec 26, 2026: the arrow at the right of the rate and the depth, where RateCue
+    /// Remote has it.
+    @MainActor
+    @Test func theArrowStandsAfterTheFormatInItsOwnColor() throws {
+        #expect(title(.down).string == "96 kHz / 24-bit ↓")
+        #expect(title(.up).string == "96 kHz / 24-bit ↑")
+        #expect(title(nil).string == "96 kHz / 24-bit")
+        #expect(title(.down, showDepth: false).string == "96 kHz ↓")
+        // With both fields hidden the name stands in the format's place, and Music still turns the track down.
+        #expect(title(.down, showRate: false, showDepth: false).string == "RateCue ↓")
+        #expect(MenuBarBrand.title(NSAttributedString(), arrow: .down, darkBar: true).string == "↓")
+
+        for darkBar in [true, false] {
+            let text = title(.down, darkBar: darkBar)
+            // The format keeps the color that says it is confirmed, and nothing of it changes for the arrow.
+            var range = NSRange()
+            #expect(text.attribute(.foregroundColor, at: 0, effectiveRange: &range) as? NSColor == .systemGreen)
+            #expect(range == NSRange(location: 0, length: "96 kHz / 24-bit".utf16.count))
+            #expect(text.attribute(.font, at: 0, effectiveRange: nil) == nil)
+            let end = text.length - 1
+            let color = text.attribute(.foregroundColor, at: end, effectiveRange: nil) as? NSColor
+            #expect(color == MenuBarBrand.color(MenuBarBrand.arrowColor(darkBar: darkBar)))
+            // As large as the text, and heavier.
+            let font = try #require(text.attribute(.font, at: end, effectiveRange: nil) as? NSFont)
+            #expect(font.pointSize == NSFont.menuBarFont(ofSize: 0).pointSize)
+            #expect(NSFontManager.shared.weight(of: font) > NSFontManager.shared.weight(of: .menuBarFont(ofSize: 0)))
         }
+        // The title is replaced only on a change, which is told by comparing it with the one before.
+        #expect(title(.down).isEqual(to: title(.down)))
+        #expect(!title(.down).isEqual(to: title(.up)))
+        #expect(!title(.down).isEqual(to: title(.down, darkBar: false)))
+    }
+
+    /// A slider below full while a station plays: each is shown in its own place, and neither hides the other.
+    @MainActor
+    @Test func aWarningAndTheArrowAreShownTogether() {
+        #expect(MenuBarBrand.itemText(title(.down).string, warning: true) == "⚠ 96 kHz / 24-bit ↓")
+        #expect(MenuBarBrand.itemText(title(.down).string, warning: false) == "96 kHz / 24-bit ↓")
     }
 
     /// How far apart two colors are: the differences in red, green and blue, added up. In steps, because
@@ -291,16 +383,10 @@ struct MenuBarBrandTests {
     /// The listener has to tell a volume slider that is not at full from what Music does to a station,
     /// at a glance and without knowing one color from another.
     @Test func whatCanBePutRightAndWhatMusicDoesAreToldApartByShapeAndByColor() throws {
-        #expect(Set(MenuBarBrand.Notice.allCases.map(\.symbol)).count == 3)
-        // With both at once the one that can be put right is shown.
-        #expect(MenuBarBrand.notice(warning: true, level: .turnedDown) == .warning)
-        #expect(MenuBarBrand.notice(warning: true, level: nil) == .warning)
-        #expect(MenuBarBrand.notice(warning: false, level: .turnedDown) == .turnedDown)
-        #expect(MenuBarBrand.notice(warning: false, level: nil) == nil)
+        #expect(Set(MenuBarBrand.LevelArrow.allCases.map(\.symbol) + [MenuBarBrand.warning]).count == 3)
         for darkBar in [true, false] {
-            let warning = MenuBarBrand.color(of: .warning, darkBar: darkBar)
-            let level = MenuBarBrand.color(of: .turnedDown, darkBar: darkBar)
-            #expect(MenuBarBrand.color(of: .turnedUp, darkBar: darkBar) == level)
+            let warning = MenuBarBrand.warningColor(darkBar: darkBar)
+            let level = MenuBarBrand.arrowColor(darkBar: darkBar)
             #expect(distance(warning, level) > 150)
             // Neither is a color of RateCue's mark, which says nothing about the track.
             let mark = MenuBarBrand.colors(darkBar: darkBar)
@@ -310,27 +396,25 @@ struct MenuBarBrandTests {
         }
     }
 
-    @Test func aNoticeHasItsOwnColorBesideAColoredMarkAndTheBarsInTheTemplate() throws {
-        for notice in MenuBarBrand.Notice.allCases {
-            let inkEnd = Int((MenuBarBrand.ink(notice).width * scale).rounded(.up))
-            for (style, wanted) in [
-                (MenuBarBrand.Style.color(darkBar: true), MenuBarBrand.color(of: notice, darkBar: true)),
-                (.color(darkBar: false), MenuBarBrand.color(of: notice, darkBar: false)), (.template, 0x000000)
-            ] {
-                let rep = try drawn(style, notice: notice)
-                var inked = 0
-                for x in 0..<inkEnd {
-                    for y in 0..<rep.pixelsHigh {
-                        guard let pixel = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.95 else { continue }
-                        inked += 1
-                        let hex = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
-                            .reduce(UInt32(0)) { $0 << 8 | UInt32(($1 * 255).rounded()) }
-                        // The bitmap's own red is not sRGB's, so a strong color comes back a little off.
-                        #expect(distance(hex, wanted) < 45)
-                    }
+    @Test func theWarningMarkHasItsOwnColorBesideAColoredMarkAndTheBarsInTheTemplate() throws {
+        let inkEnd = Int((MenuBarBrand.warningInk.width * scale).rounded(.up))
+        for (style, wanted) in [
+            (MenuBarBrand.Style.color(darkBar: true), MenuBarBrand.warningColor(darkBar: true)),
+            (.color(darkBar: false), MenuBarBrand.warningColor(darkBar: false)), (.template, 0x000000)
+        ] {
+            let rep = try drawn(MenuBarBrand.Picture(style: style, warning: true))
+            var inked = 0
+            for x in 0..<inkEnd {
+                for y in 0..<rep.pixelsHigh {
+                    guard let pixel = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.95 else { continue }
+                    inked += 1
+                    let hex = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
+                        .reduce(UInt32(0)) { $0 << 8 | UInt32(($1 * 255).rounded()) }
+                    // The bitmap's own red is not sRGB's, so a strong color comes back a little off.
+                    #expect(distance(hex, wanted) < 45)
                 }
-                #expect(inked > 40)
             }
+            #expect(inked > 40)
         }
     }
 
@@ -347,11 +431,11 @@ struct MenuBarBrandTests {
 
     @MainActor
     @Test func theColoredMarkHasTheIconsColorsAndTheSameShape() throws {
-        let colored = MenuBarBrand.mark(.color(darkBar: true))
+        let colored = try #require(MenuBarBrand.Picture(style: .color(darkBar: true)).image)
         // Not a template: the menu bar would replace its colors with its own.
         #expect(!colored.isTemplate)
         #expect(colored.size == MenuBarBrand.markSize)
-        #expect(MenuBarBrand.mark(.template).isTemplate)
+        #expect(MenuBarBrand.Picture(style: .template).image?.isTemplate == true)
 
         /// How far a pixel is from a color, as the largest difference in any of red, green and blue.
         func distance(_ pixel: NSColor?, _ hex: UInt32) -> CGFloat {

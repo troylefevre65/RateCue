@@ -676,7 +676,7 @@ struct FilePlayerReportTests {
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange)
         #expect(display.statusBarTitle(showRate: false, showDepth: true).string == "≈lossy")
         #expect(display.statusBarTitle(showRate: true, showDepth: false).string == "≈44.1 kHz")
-        #expect(display.spokenLabel(showRate: true, showDepth: true, notice: nil, status: "")
+        #expect(display.spokenLabel(showRate: true, showDepth: true, warning: false, arrow: nil, status: "")
             == "RateCue: ≈44.1 kHz / lossy. Music's file player report, unverified.")
 
         // Without the cue such a track has no format, as before.

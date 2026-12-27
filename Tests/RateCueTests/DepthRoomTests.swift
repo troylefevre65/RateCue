@@ -318,30 +318,51 @@ struct DepthRoomTests {
     @Test func theRoomExplainsOnlyADeviceThatHasMoreBitsThanTheTrack() {
         var room = Self.room()
         let device = Self.dac(44_100, 24)
-        #expect(!room.explains(device, above: 16))
+        func track(_ rate: Int?, _ depth: Int?) -> Format { Format(rate: rate, depth: depth) }
+        #expect(!room.explains(device, for: track(44_100, 16)))
         room.note(Self.decide(44_100, 16, on: device, room), on: device)
-        for (depth, explained) in [(16, true), (20, true), (24, false), (32, false), (nil, false)] as [(Int?, Bool)] {
-            #expect(room.explains(device, above: depth) == explained)
+        // A 20-bit track is given 24 bits with the option or without it.
+        for (depth, explained) in [(16, true), (20, false), (24, false), (32, false), (nil, false)] as [(Int?, Bool)] {
+            #expect(room.explains(device, for: track(44_100, depth)) == explained)
         }
-        #expect(!room.explains(nil, above: 16))
-        #expect(!room.explains(Self.dac(48_000, 24), above: 16))
+        // Not where the rate differs as well: the bits are not what is wrong then.
+        #expect(!room.explains(device, for: track(48_000, 16)))
+        #expect(!room.explains(device, for: track(nil, 16)))
+        #expect(!room.explains(nil, for: track(44_100, 16)))
+        #expect(!room.explains(Self.dac(48_000, 24), for: track(48_000, 16)))
+        // Nor on a device that has no 16 bits to offer: it would be at 24 without the option too.
+        let wide = Self.dac(44_100, 24, offers: [24, 32])
+        #expect(room.isGiven(to: wide))
+        #expect(!room.explains(wide, for: track(44_100, 16)))
         // It stays so for the tracks that follow, and ends with the option.
         room.weigh(level: 1, volume: 100, isOn: true)
-        #expect(room.explains(device, above: 16))
+        #expect(room.explains(device, for: track(44_100, 16)))
         room.weigh(level: 0.531, volume: 100, isOn: false)
-        #expect(!room.explains(device, above: 16))
+        #expect(!room.explains(device, for: track(44_100, 16)))
+    }
+
+    /// The option is Match Bit Depth's: its line in the menu cannot be chosen without it.
+    @Test func withoutMatchBitDepthTheOptionCountsAsOff() {
+        var settings = RateCueSettings()
+        #expect(!settings.givesDepthRoom)
+        settings.midiSetupDepthRoom = true
+        #expect(settings.midiSetupMatchBitDepth && settings.givesDepthRoom)
+        settings.midiSetupMatchBitDepth = false
+        #expect(!settings.givesDepthRoom)
     }
 
     // MARK: - menu-status and the MCP helper
 
-    private func snapshot(room: Bool?, device: Int? = 24, track: Int? = 16) -> MenuDiagnosticsSnapshot {
+    private func snapshot(
+        room: Bool?, device: Int? = 24, track: Int? = 16, trackRate: Int = 44_100
+    ) -> MenuDiagnosticsSnapshot {
         MenuDiagnosticsSnapshot(
             snapshotAt: Date(timeIntervalSince1970: 1_800_000_000), processIdentifier: 123,
-            menuTitle: "↓ 44.1 kHz / 16-bit", certainty: "Decoder confirmed", correlationScore: 0,
+            menuTitle: "44.1 kHz / 16-bit ↓", certainty: "Decoder confirmed", correlationScore: 0,
             correlatedDepth: nil, correlationConflict: false, usedHighRatePrior: false,
             correlationProvenance: [], playbackState: "playing", automaticPanelStatus: nil,
             deviceRateHz: 44_100, deviceBitDepth: device,
-            displayRateHz: 44_100, displayBitDepth: track, displayLossy: false, certaintyLevel: "decoderConfirmed",
+            displayRateHz: trackRate, displayBitDepth: track, displayLossy: false, certaintyLevel: "decoderConfirmed",
             depthRoom: room
         )
     }
@@ -367,6 +388,8 @@ struct DepthRoomTests {
         for (device, track) in [(16, 16), (24, 24), (nil, 16), (24, nil)] as [(Int?, Int?)] {
             #expect(throws: SnapshotError.self) { _ = try FormatOutput.make(snapshot(room: true, device: device, track: track)) }
         }
+        // Nor where the device is at another rate as well.
+        #expect(throws: SnapshotError.self) { _ = try FormatOutput.make(snapshot(room: true, trackRate: 48_000)) }
         #expect((FormatOutput.schema["required"] as? [String])?.contains("depthRoom") == true)
     }
 

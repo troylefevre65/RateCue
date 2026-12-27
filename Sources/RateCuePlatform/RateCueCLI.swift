@@ -41,6 +41,8 @@ public enum RateCueCLI {
                                                the start of the track (default off).
         --show-rate <on|off>                   Show the sample rate in the menu bar (default on).
         --show-depth <on|off>                  Show the bit depth in the menu bar (default on).
+        --show-mark <on|off>                   Show RateCue's mark, the waveform and the ring, in the menu bar
+                                               (default on).
         --automatic-update-check <on|off>      Ask GitHub once a day whether a newer release is published
                                                (default off).
         --presentation-mode <on|off>           Keep the display awake, and the screen saver away, while
@@ -1066,7 +1068,7 @@ public enum RateCueCLI {
     static func configurationEdits(_ args: [String], devices: () throws -> [OutputDevice]) throws -> [SettingEdit] {
         let options = try parseOptions(
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
-                            "--auto-read-panel", "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
+                            "--show-mark", "--auto-read-panel", "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
                             "--midi-depth-room", "--midi-switch-ahead", "--midi-switch-pause", "--midi-switch-step-up",
                             "--automatic-update-check",
                             "--presentation-mode", "--keep-alerts-off-output"],
@@ -1082,6 +1084,7 @@ public enum RateCueCLI {
             ("--auto-switch", SettingEdit.autoSwitch),
             ("--show-rate", SettingEdit.showSampleRate),
             ("--show-depth", SettingEdit.showBitDepth),
+            ("--show-mark", SettingEdit.showMark),
             ("--auto-read-panel", SettingEdit.autoReadMusicPanel),
             ("--developer-mode", SettingEdit.developerMode),
             ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher),

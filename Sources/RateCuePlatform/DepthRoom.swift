@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import RateCuePolicy
 
 /// The bit depth a device is given for a track whose level Music changes. It is an option, and off by
 /// default (`RateCueSettings.midiSetupDepthRoom`).
@@ -64,11 +65,14 @@ public struct DepthRoom: Equatable, Sendable {
         return given == Given(device: device.uid, rate: format.rate, bitDepth: format.bitDepth)
     }
 
-    /// Whether it is for the room that `device` has more bits than a track of `depth`. The menu and
-    /// `menu-status` say so: a device at another depth than the track's is a mismatch otherwise.
-    public func explains(_ device: OutputDevice?, above depth: Int?) -> Bool {
-        guard let device, let depth, let bits = device.physicalFormat?.bitDepth else { return false }
-        return bits > depth && isGiven(to: device)
+    /// Whether it is for the room, and for nothing else, that `device` is not at the format of the track:
+    /// it has the track's rate, and more bits than the track would be given by itself. The menu and
+    /// `menu-status` say so, because such a device is a mismatch otherwise (`DeviceMatch`).
+    public func explains(_ device: OutputDevice?, for track: Format) -> Bool {
+        guard let device, let rate = track.rate, let depth = track.depth, device.nominalRate == rate,
+              let bits = device.physicalFormat?.bitDepth,
+              let own = device.physicalFormatPlan(rate: rate, sourceDepth: depth) else { return false }
+        return bits > own.bitDepth && isGiven(to: device)
     }
 
     /// Whether a device at `bitDepth` is left there for a track that would be given `planned` bits.

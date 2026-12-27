@@ -433,17 +433,17 @@ struct MusicLevelTests {
 
     /// The owner's wish of Dec 26, 2026: a slider that is not at full, and a station, are told apart.
     @Test func whatMusicDoesHasAnArrowAndTheVolumeSliderTheWarningMark() throws {
-        #expect(MusicLevel.notice(for: 0.579, rateCueSwitches: true) == .turnedDown)
-        #expect(MusicLevel.notice(for: 1.288, rateCueSwitches: true) == .turnedUp)
+        #expect(MusicLevel.arrow(for: 0.579, rateCueSwitches: true) == .down)
+        #expect(MusicLevel.arrow(for: 1.288, rateCueSwitches: true) == .up)
         // Where there is no line in the menu, there is no arrow either.
         for (level, switches) in [(0.579, false), (1.288, false), (1, true), (0.9999, true), (nil, true)] as [(Double?, Bool)] {
-            #expect(MusicLevel.notice(for: level, rateCueSwitches: switches) == nil)
+            #expect(MusicLevel.arrow(for: level, rateCueSwitches: switches) == nil)
             #expect(MusicLevel.menuTitle(for: level, rateCueSwitches: switches) == nil)
         }
         let level = try #require(MusicLevel.menuTitle(for: 0.579, rateCueSwitches: true))
         let slider = try #require(MusicVolume.menuTitle(for: 58, rateCueSwitches: true))
-        #expect(level.hasPrefix(MenuBarBrand.Notice.turnedDown.symbol + " "))
-        #expect(slider.hasPrefix(MenuBarBrand.Notice.warning.symbol + " "))
+        #expect(level.hasPrefix(MenuBarBrand.LevelArrow.down.symbol + " "))
+        #expect(slider.hasPrefix(MenuBarBrand.warning + " "))
         // The explanation says which mark stands for what.
         let detail = try #require(MusicLevel.warning(for: 0.579, rateCueSwitches: true)).detail
         #expect(detail.contains("So the menu bar shows an arrow for it. A ⚠ stands for something you can put right, such as Music's volume slider below 100%."))
@@ -502,7 +502,7 @@ struct MusicLevelTests {
     private func snapshot(level: Int?) -> MenuDiagnosticsSnapshot {
         MenuDiagnosticsSnapshot(
             snapshotAt: Date(timeIntervalSince1970: 1_800_000_000), processIdentifier: 123,
-            menuTitle: "↓ 44.1 kHz / 16-bit", certainty: "Decoder confirmed", correlationScore: 0,
+            menuTitle: "44.1 kHz / 16-bit ↓", certainty: "Decoder confirmed", correlationScore: 0,
             correlatedDepth: nil, correlationConflict: false, usedHighRatePrior: false,
             correlationProvenance: [], playbackState: "playing", automaticPanelStatus: nil,
             displayRateHz: 44_100, displayBitDepth: 16, displayLossy: false, certaintyLevel: "decoderConfirmed",

@@ -63,10 +63,11 @@ struct InterfaceParityTests {
             #expect(said || continued, "'\(line.trimmingCharacters(in: .whitespaces))' is not described")
         }
         #expect(entries > 60)
-        // Five of the six options of `config set` that had nothing beside them say it on their own line.
+        // Five of the six options of `config set` that had nothing beside them say it on their own line, and
+        // so does the one that came to them.
         // The sixth, for local audio, says it on the lines after.
         for option in ["--device <uid|exact-name|none>  ", "--monitor-music <on|off>  ", "--auto-switch <on|off>  ",
-                       "--show-rate <on|off>  ", "--show-depth <on|off>  "] {
+                       "--show-rate <on|off>  ", "--show-depth <on|off>  ", "--show-mark <on|off>  "] {
             #expect(RateCueCLI.usage.contains(option), "\(option)")
         }
     }
@@ -408,7 +409,7 @@ struct InterfaceParityTests {
         try withStore { store in
             try store.apply([
                 .midiSetupMatchBitDepth(false), .midiSetupPredictiveLead(300), .midiSetupPauseDuringSwitch(true),
-                .midiSetupSwitchForStepUp(true), .midiSetupDepthRoom(true),
+                .midiSetupSwitchForStepUp(true), .midiSetupDepthRoom(true), .showMark(false),
                 .automaticUpdateCheck(true), .presentationMode(true), .device("secret-device-uid")
             ])
             let all = tools(snapshot: snapshot(update: "0.3.1"), store: store)
@@ -423,6 +424,7 @@ struct InterfaceParityTests {
             #expect(settings["midiSwitchPause"] as? Bool == true)
             #expect(settings["midiSwitchStepUp"] as? Bool == true)
             #expect(settings["midiDepthRoom"] as? Bool == true)
+            #expect(settings["showMark"] as? Bool == false)
             #expect(settings["automaticUpdateCheck"] as? Bool == true)
             #expect(settings["presentationMode"] as? Bool == true)
             // On unless it was turned off.
@@ -492,6 +494,7 @@ struct InterfaceParityTests {
             for (name, read) in [
                 ("midiMatchBitDepth", { try store.read().midiSetupMatchBitDepth }),
                 ("midiDepthRoom", { try store.read().midiSetupDepthRoom }),
+                ("showMark", { try store.read().showMark }),
                 ("midiSwitchPause", { try store.read().midiSetupPauseDuringSwitch }),
                 ("midiSwitchStepUp", { try store.read().midiSetupSwitchForStepUp }),
                 ("keepAlertsOffOutput", { try store.read().keepAlertsOffOutput })

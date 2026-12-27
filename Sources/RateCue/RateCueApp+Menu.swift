@@ -130,6 +130,7 @@ extension RateCueApp {
         let displayOptions = NSMenu(title: "Display Options")
         append("Show Sample Rate", action: #selector(toggleRate), to: displayOptions).state = showRate ? .on : .off
         append("Show Bit Depth", action: #selector(toggleDepth), to: displayOptions).state = showDepth ? .on : .off
+        append("Show RateCue Mark", action: #selector(toggleMark), to: displayOptions).state = settings.showMark ? .on : .off
         append("Display Options", line: .displayOptions).submenu = displayOptions
         menu.addItem(.separator())
 

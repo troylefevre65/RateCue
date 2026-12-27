@@ -49,6 +49,8 @@ public enum MenuToolTips {
             + "that is playing.",
         "toggleRate": "Shows the sample rate in the menu bar.",
         "toggleDepth": "Shows the bit depth in the menu bar.",
+        "toggleMark": "Shows RateCue's mark, the waveform and the ring, in front of the format in the menu bar. "
+            + "Without it the format stands alone, or the name RateCue when there is no format to show.",
         "toggleAutomaticUpdateCheck": "Asks GitHub once a day whether a newer release is out, and adds a line to "
             + "this menu when there is one. It downloads and installs nothing.",
         "togglePresentationMode": "Keeps the display awake while Music is playing, so the screen saver does not "

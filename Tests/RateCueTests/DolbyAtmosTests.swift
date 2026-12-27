@@ -224,7 +224,7 @@ struct DolbyAtmosTests {
         #expect(title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemGreen)
         #expect(confirmed.statusBarTitle(showRate: false, showDepth: true).string == "Dolby Atmos")
         #expect(confirmed.statusBarTitle(showRate: true, showDepth: false).string == "48 kHz")
-        #expect(confirmed.spokenLabel(showRate: true, showDepth: true, notice: nil, status: "")
+        #expect(confirmed.spokenLabel(showRate: true, showDepth: true, warning: false, arrow: nil, status: "")
             == "RateCue: 48 kHz / Dolby Atmos. Confirmed by Music's decoder.")
 
         // The report alone: an estimate, in amber.

@@ -105,10 +105,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// session log, so that neither is tried or written again on every pass.
     private var alertsNotedFor: String?
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    /// How the mark in the menu bar item is drawn now, so that its image is replaced only on a change.
-    private var markStyle: MenuBarBrand.Style?
-    /// What that image carries to the left of RateCue's mark: the warning mark, an arrow or nothing.
-    private var markNotice: MenuBarBrand.Notice?
+    /// What the menu bar item's image holds now, so that it is replaced only on a change.
+    private var picture: MenuBarBrand.Picture?
     let menu = NSMenu()
     private var refresh: Task<Void, Never>?
     private var activationObserver: NSObjectProtocol?
@@ -813,32 +811,36 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The alignment states describe authorized local files. Catalog playback is described by its evidence.
         if model.state == .unknown, sample?.format == nil {
             let display = formatDisplay()
-            guard let rate = display.format.rate else { return model.state.rawValue }
-            guard display.certainty == .decoderConfirmed, let device = previousDevice,
-                  let deviceRate = device.nominalRate, sample?.route == [device.objectID] else {
-                return display.certainty.isEstimate ? "Track format estimated" : display.certainty.rawValue
+            guard display.format.rate != nil else { return model.state.rawValue }
+            if display.certainty == .decoderConfirmed, let match = deviceMatch(display, sample: sample) {
+                return match.text
             }
-            let depthMatches = display.format.depth.map { depth in
-                !settings.midiSetupMatchBitDepth
-                    || device.physicalFormatPlan(rate: rate, sourceDepth: depth)
-                        .map { $0.bitDepth == device.physicalFormat?.bitDepth } ?? true
-            } ?? true
-            if deviceRate == rate, depthMatches { return "Device matches the track format" }
-            // With Switch for the Stream Music Steps Up To, the device is ahead of the track on purpose.
-            if let wait = stepUpWait, wait.rate == deviceRate, wait.trackID == sample?.playback?.trackID {
-                return "Device is at \(deviceFormatText(device)) for the stream Music set aside; track is \(display.text())"
-            }
-            // It is also left on purpose while Music plays a lossy stream it dropped the track to.
-            if settings.midiSetupSwitcher, streamDroppedFrom != nil {
-                return "Device was left at \(deviceFormatText(device)); Music dropped the track to \(display.text())"
-            }
-            // And, by an option, it is at more bits than the track where Music changes the level of its tracks.
-            if settings.midiSetupSwitcher, deviceRate == rate, depthRoom.explains(device, above: display.format.depth) {
-                return "Device is at \(deviceFormatText(device)), with room for Music's changes of level; track is \(display.text())"
-            }
-            return "Device is at \(deviceFormatText(device)); track is \(display.text())"
+            return display.certainty.isEstimate ? "Track format estimated" : display.certainty.rawValue
         }
         return model.state.rawValue
+    }
+
+    /// Whether the device has the format of the track on display, while RateCue can say.
+    func deviceMatch(_ display: FormatDisplay, sample: PlaybackSample?) -> DeviceMatch? {
+        let reason: DeviceMatch.Reason? = if let wait = stepUpWait, wait.rate == previousDevice?.nominalRate,
+                                             wait.trackID == sample?.playback?.trackID {
+            .setAside
+        } else if settings.midiSetupSwitcher, streamDroppedFrom != nil {
+            .dropped
+        } else if hasDepthRoom(display) {
+            .room
+        } else {
+            nil
+        }
+        return DeviceMatch(
+            display: display, device: previousDevice, route: sample?.route,
+            matchBitDepth: settings.midiSetupMatchBitDepth, reason: reason
+        )
+    }
+
+    /// Whether an option keeps the device at more bits than the track on display has.
+    func hasDepthRoom(_ display: FormatDisplay) -> Bool {
+        settings.midiSetupSwitcher && depthRoom.explains(previousDevice, for: display.format)
     }
 
     func formatDisplay() -> FormatDisplay {
@@ -888,28 +890,31 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // That concerns a listener who has RateCue set the device, so it is a warning only then.
             || MusicVolume.warns(musicVolume, rateCueSwitches: rateCueSwitches)
         // So does the level Music gives a track by Sound Check, which its volume does not show. That is
-        // Music's doing, and with a station nothing stops it, so it has an arrow of its own.
-        let notice = MenuBarBrand.notice(
-            warning: warning, level: MusicLevel.notice(for: musicLevel, rateCueSwitches: rateCueSwitches)
-        )
+        // Music's doing, and with a station nothing stops it, so it has an arrow of its own, after the format.
+        let arrow = MusicLevel.arrow(for: musicLevel, rateCueSwitches: rateCueSwitches)
+        let darkBar = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let title = if let panelPrompt {
             NSAttributedString(string: panelPrompt)
         } else {
-            display.statusBarTitle(showRate: showRate, showDepth: showDepth)
+            MenuBarBrand.title(
+                display.statusBarTitle(showRate: showRate, showDepth: showDepth), arrow: arrow, darkBar: darkBar
+            )
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
-        // The mark leads whatever the title says, and stands alone when the title is empty. A notice is
-        // put in the same image, to the left of RateCue's mark.
+        // The mark leads whatever the title says, unless the listener has switched it off, and stands alone
+        // when the title is empty. A warning is put in the same image, to its left.
         // In the icon's colors while RateCue watches Music, in the set made for the bar's light or dark
         // look; in the bar's own color, and dimmed, while it does not.
-        let darkBar = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let style = MenuBarBrand.style(monitoring: automation, darkBar: darkBar)
-        if markStyle != style || markNotice != notice || button.image == nil {
-            markStyle = style
-            markNotice = notice
-            button.image = MenuBarBrand.mark(style, notice: notice)
+        let picture = MenuBarBrand.Picture(
+            style: MenuBarBrand.style(monitoring: automation, darkBar: darkBar),
+            showsMark: MenuBarBrand.showsMark(settings.showMark, title: title.string), warning: warning
+        )
+        if self.picture != picture {
+            self.picture = picture
+            button.image = picture.image
         }
-        let position: NSControl.ImagePosition = title.length == 0 ? .imageOnly : .imageLeading
+        let position: NSControl.ImagePosition =
+            button.image == nil ? .noImage : title.length == 0 ? .imageOnly : .imageLeading
         if button.imagePosition != position { button.imagePosition = position }
         // Dimmed while RateCue is not watching Music. The item still opens its menu.
         if button.appearsDisabled == automation { button.appearsDisabled = !automation }
@@ -930,9 +935,11 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + (MusicLevel.warning(for: musicLevel, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
         button.setAccessibilityLabel(
             panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
-                ?? display.spokenLabel(showRate: showRate, showDepth: showDepth, notice: notice, status: statusText)
+                ?? display.spokenLabel(
+                    showRate: showRate, showDepth: showDepth, warning: warning, arrow: arrow, status: statusText
+                )
         )
-        publishMenuDiagnostics(display: display, title: MenuBarBrand.itemText(title.string, notice: notice))
+        publishMenuDiagnostics(display: display, title: MenuBarBrand.itemText(title.string, warning: warning))
         if firstTrackTrace != nil {
             let source: FirstTrackTrace.DepthSource? = switch display.certainty {
             case .verified where display.format.depth != nil: .qualifiedLocal

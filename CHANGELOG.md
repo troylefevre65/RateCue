@@ -4,15 +4,21 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **RateCue's mark in the menu bar can be switched off,** with **Display Options → Show RateCue Mark**. The format then stands alone, or the name `RateCue` when there is no format to show, and a warning still has its red `⚠`. For scripts, `config set --show-mark on|off`, and `showMark` in `ratecue_get_settings` and `ratecue_set_preference`.
+- **`menu-status` says whether the device has the format of the track,** in `deviceMatch`: `matches`, `differs`, or `onPurpose` while RateCue holds the device at another format or leaves it there. The two formats beside it cannot tell the last two apart. `deviceMatchText` has the same in the words of the menu's **Status** line, such as `Device matches the track format`. Both are absent where RateCue does not say: with nothing playing, for an estimate, and while Music is not known to play to the chosen device. `ratecue_get_format` has `deviceMatch`. It is there for RateCue Remote, which can show it once its helper passes it on.
+
 ### Changed
 
 - **The device has the track's own bit depth again, whatever Music does to the track's level.** 0.11.0 gives it at least 24 bits for a track Music turns down or up. So every 16-bit track of a station played on a device at 24 bits, and RateCue is there to confirm that the two are the same. That is an option now, and off: **At Least 24 Bits When Music Changes the Level**, under **Match Bit Depth**.
-  - **Off, the device is set as 0.10.2 set it.** The arrow in the menu bar, the red `⚠` and the level in `menu-status` stay as 0.11.0 has them.
+  - **Off, the device is set as 0.10.2 set it.** RateCue goes on showing when Music turns a track down or up.
   - **On, it does what 0.11.0 does** for a track Music turns down or up, and with Music's own volume slider below full: at least 24 bits, given between two tracks and not while one plays, and kept for the tracks that follow at the same rate. Nothing of a 16-bit track is rounded away then, and the device is not at the track's own depth. It needs **Match Bit Depth**.
   - **A device that 0.11.0 left at 24 bits** takes the track's own depth with the next track, and not inside the one that plays.
   - **For scripts,** `config set --midi-depth-room on|off`, and `midiDepthRoom` in `ratecue_get_settings` and `ratecue_set_preference`. `menu-status` and `ratecue_get_format` have `depthRoom`, which is true while the option keeps the device at more bits than the track, so that such a difference can be told from a mismatch.
+- **The violet arrow stands after the format,** as in `44.1 kHz / 16-bit ↓`, where RateCue Remote has it. 0.11.0 puts it at the left, in the place of the red `⚠`, and shows one of the two. Each has a place of its own now, so with Music's volume slider below full while a station plays, both are shown. For scripts, `menuTitle` in `menu-status` ends with the arrow.
 
-  Checked by tests. **Not yet seen in the running app.**
+All of this is checked by tests. **None of it has been seen in the running app yet.** With the option for more bits off, 1,080,000 decisions about a device were compared with those 0.10.2 makes, and all were the same.
 
 ## [0.11.0] - 2026-12-26
 

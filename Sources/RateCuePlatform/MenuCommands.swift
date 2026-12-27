@@ -27,6 +27,7 @@ public enum MenuCommands {
         "toggleSwitchForStepUp": "--midi-switch-step-up <on|off>",
         "toggleRate": "--show-rate <on|off>",
         "toggleDepth": "--show-depth <on|off>",
+        "toggleMark": "--show-mark <on|off>",
         "toggleAutomaticUpdateCheck": "--automatic-update-check <on|off>",
         "togglePresentationMode": "--presentation-mode <on|off>",
         "toggleKeepAlertsOffOutput": "--keep-alerts-off-output <on|off>",

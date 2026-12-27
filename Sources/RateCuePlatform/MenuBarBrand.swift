@@ -2,8 +2,8 @@
 import AppKit
 import CoreText
 
-/// What RateCue's menu bar item carries besides a format: the mark from the app icon, the app's name
-/// when there is no format to show, and the notice that leads the item when there is one.
+/// What RateCue's menu bar item carries besides a format: the mark from the app icon, the app's name when
+/// there is no format to show, the warning mark that leads the item, and the arrow that ends it.
 public enum MenuBarBrand {
     /// The name beside the mark when there is no format to show: Monitor Apple Music is off, nothing is
     /// playing, or both fields are hidden. Set it to `nil` to show the mark alone in those states.
@@ -90,131 +90,151 @@ public enum MenuBarBrand {
         }
     }
 
-    /// What leads the item when there is more to say than the format. It stands to the left of RateCue's
-    /// mark, in the same image, so that the mark and the format beside it stay together. There is one at
-    /// a time.
-    public enum Notice: CaseIterable, Sendable {
-        /// Something the listener can put right: Music's volume slider below full scale, another app that
-        /// switches the device, a device write that failed.
-        case warning
-        /// Music makes this track quieter by itself, as it does to most tracks of a station. See
-        /// `MusicLevel`.
-        case turnedDown
-        /// Music makes this track louder by itself.
-        case turnedUp
+    /// Leads the item, to the left of RateCue's mark, when there is something the listener can put right:
+    /// Music's volume slider below full scale, another app that switches the device, a device write that
+    /// failed. It is in `menuTitle` too, and first in the menu's line about it.
+    public static let warning = "⚠"
+
+    /// Stands after the format while Music makes the track quieter or louder by itself, as it does to most
+    /// tracks of a station (`MusicLevel`). RateCue Remote has it in the same place.
+    public enum LevelArrow: CaseIterable, Sendable {
+        case down, up
 
         /// Its character, in the menu bar, in `menuTitle` and first in the menu's line about it.
         public var symbol: String {
             switch self {
-            case .warning: "⚠"
-            case .turnedDown: "↓"
-            case .turnedUp: "↑"
+            case .down: "↓"
+            case .up: "↑"
             }
         }
 
-        /// What VoiceOver reads after the rest. Nil for the warning mark, which it reads by its name.
-        public var spoken: String? {
+        /// What VoiceOver reads for it, after the rest. An arrow read aloud says nothing.
+        public var spoken: String {
             switch self {
-            case .warning: nil
-            case .turnedDown: "Music turns this track down."
-            case .turnedUp: "Music turns this track up."
+            case .down: "Music turns this track down."
+            case .up: "Music turns this track up."
             }
         }
     }
 
-    /// What leads the item. What the listener can put right goes before what Music does by itself.
-    public static func notice(warning: Bool, level: Notice?) -> Notice? { warning ? .warning : level }
+    /// The color of the warning mark beside a colored mark, as hexadecimal sRGB: red, for what can be put
+    /// right. In the `template` style the menu bar colors it with the rest.
+    public static func warningColor(darkBar: Bool) -> UInt32 { darkBar ? 0xFF453A : 0xD70015 }
 
-    /// The space between a notice and RateCue's mark, in points.
-    static let noticeGap: CGFloat = 4
+    /// The color of the arrow: violet, for what Music does by itself, the violet that RateCue Remote shows
+    /// it in. Neither this nor the red is a color of RateCue's mark or of a format.
+    public static func arrowColor(darkBar: Bool) -> UInt32 { darkBar ? 0xC4A7FF : 0x6B3FC9 }
 
-    /// A notice as a line of text, as a monochrome glyph in the menu bar's font. The arrows are drawn
-    /// heavier than the font has them: they are thin beside RateCue's mark.
-    private static func line(_ notice: Notice, _ color: NSColor) -> CTLine {
-        let font = NSFont.menuBarFont(ofSize: 0)
-        return CTLineCreateWithAttributedString(NSAttributedString(
-            string: notice.symbol + (notice == .warning ? "\u{FE0E}" : ""),
+    /// The item's text: the format, or the name where there is none to show, and the arrow after it when
+    /// there is one. The arrow is heavier than the text, in which it would be thin, and has its own color:
+    /// the format keeps the color that says how sure it is.
+    @MainActor
+    public static func title(_ text: NSAttributedString, arrow: LevelArrow?, darkBar: Bool) -> NSAttributedString {
+        guard let arrow else { return text }
+        let title = NSMutableAttributedString(attributedString: text)
+        if title.length > 0 { title.append(NSAttributedString(string: " ")) }
+        let size = NSFont.menuBarFont(ofSize: 0).pointSize
+        title.append(NSAttributedString(string: arrow.symbol, attributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: .semibold),
+            .foregroundColor: color(arrowColor(darkBar: darkBar))
+        ]))
+        return title
+    }
+
+    /// The menu bar item as text, which `menu-status` gives as `menuTitle`: the warning mark first, as in
+    /// the menu bar, then the item's text. RateCue's mark has no character.
+    public static func itemText(_ title: String, warning: Bool) -> String {
+        [warning ? Self.warning : nil, title.isEmpty ? nil : title].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// Whether the item has RateCue's mark: while Show RateCue Mark is on, and whenever it would have
+    /// nothing else. An item with nothing in it could not be clicked, and the option is in its menu.
+    public static func showsMark(_ wanted: Bool, title: String) -> Bool { wanted || title.isEmpty }
+
+    /// The space between the warning mark and RateCue's, in points.
+    static let warningGap: CGFloat = 4
+
+    /// The warning mark as a line of text: a monochrome glyph in the menu bar's font.
+    private static func warningLine(_ color: NSColor) -> CTLine {
+        CTLineCreateWithAttributedString(NSAttributedString(
+            string: warning + "\u{FE0E}",
             attributes: [
-                .font: notice == .warning ? font : NSFont.systemFont(ofSize: font.pointSize, weight: .semibold),
+                .font: NSFont.menuBarFont(ofSize: 0),
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
             ]
         ))
     }
 
-    private static let inks: [Notice: CGRect] = Dictionary(uniqueKeysWithValues: Notice.allCases.map { notice in
-        let line = line(notice, .black)
+    /// Where the ink of the warning mark lies, measured from the start of its line and from its baseline.
+    static let warningInk: CGRect = {
+        let line = warningLine(.black)
         let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         // A glyph with no outline has no path to measure: take the line's own bounds.
         let measured = !ink.isNull && ink.width >= 1 && ink.height >= 1
-        return (notice, measured ? ink : CTLineGetBoundsWithOptions(line, .useOpticalBounds))
-    })
+        return measured ? ink : CTLineGetBoundsWithOptions(line, .useOpticalBounds)
+    }()
 
-    /// Where the ink of a notice lies, measured from the start of its line and from its baseline.
-    static func ink(_ notice: Notice) -> CGRect { inks[notice] ?? .zero }
+    /// The item's image: RateCue's mark, the icon's waveform joined to its target ring, with the warning
+    /// mark to its left when there is a warning. With the mark switched off it is the warning mark alone,
+    /// or nothing.
+    public struct Picture: Equatable, Sendable {
+        public let style: Style
+        public let showsMark: Bool
+        public let warning: Bool
 
-    /// A notice's color beside a colored mark, as hexadecimal sRGB: red for what can be put right, and
-    /// violet for what Music does by itself, the violet that RateCue Remote shows it in. Neither is a
-    /// color of the mark or of a format. In the `template` style the menu bar colors it with the rest.
-    public static func color(of notice: Notice, darkBar: Bool) -> UInt32 {
-        switch notice {
-        case .warning: darkBar ? 0xFF453A : 0xD70015
-        case .turnedDown, .turnedUp: darkBar ? 0xC4A7FF : 0x6B3FC9
+        public init(style: Style = .template, showsMark: Bool = true, warning: Bool = false) {
+            self.style = style
+            self.showsMark = showsMark
+            self.warning = warning
         }
-    }
 
-    /// How far RateCue's mark stands from the left of the image: nothing without a notice, and the
-    /// notice and a space with one. A whole number of points, so that the mark's bars stay sharp.
-    public static func markOrigin(_ notice: Notice?) -> CGFloat {
-        notice.map { (ink($0).width + noticeGap).rounded(.up) } ?? 0
-    }
+        /// How far RateCue's mark stands from the left: nothing without a warning, and the warning mark and
+        /// a space with one. A whole number of points, so that the mark's bars stay sharp.
+        var markOrigin: CGFloat { warning ? (warningInk.width + warningGap).rounded(.up) : 0 }
 
-    /// In points: the mark, and a notice to its left when there is one.
-    public static func imageSize(_ notice: Notice?) -> NSSize {
-        NSSize(width: markOrigin(notice) + markSize.width, height: height)
-    }
-
-    /// The menu bar item as text, which `menu-status` gives as `menuTitle`: the notice first, as in the
-    /// menu bar, then the text beside RateCue's mark. The mark itself has no character.
-    public static func itemText(_ title: String, notice: Notice?) -> String {
-        [notice?.symbol, title.isEmpty ? nil : title].compactMap { $0 }.joined(separator: " ")
-    }
-
-    /// The app icon's waveform joined to its target ring, with a notice to its left when there is one.
-    /// In the `template` style it is a template image, so the menu bar draws it in its own color, light
-    /// or dark, and dims it with the button. In color it is an ordinary image.
-    @MainActor
-    public static func mark(_ style: Style = .template, notice: Notice? = nil) -> NSImage {
-        let image = NSImage(size: imageSize(notice), flipped: false) { _ in
-            draw(style, notice: notice)
-            return true
+        /// In points. Zero wide where there is nothing to draw.
+        public var size: NSSize {
+            let width = showsMark ? markOrigin + markSize.width : warning ? warningInk.width.rounded(.up) : 0
+            return NSSize(width: width, height: height)
         }
-        image.isTemplate = style == .template
-        image.accessibilityDescription = "RateCue"
-        return image
-    }
 
-    /// Draws the image in the current graphics context, in a space of `imageSize(_:)`: the notice when
-    /// there is one, then RateCue's mark. In the `template` style both are black. Otherwise the mark has
-    /// the icon's colors and the notice its own.
-    public static func draw(_ style: Style = .template, notice: Notice? = nil) {
-        guard let notice else { return drawMark(style) }
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        if let context = NSGraphicsContext.current?.cgContext {
-            let color: NSColor = switch style {
-            case .template: .black
-            case let .color(darkBar): color(Self.color(of: notice, darkBar: darkBar))
+        /// Nil where there is nothing to draw. In the `template` style it is a template image, so the menu
+        /// bar draws it in its own color, light or dark, and dims it with the button. In color it is an
+        /// ordinary image.
+        @MainActor
+        public var image: NSImage? {
+            guard showsMark || warning else { return nil }
+            let image = NSImage(size: size, flipped: false) { _ in
+                draw()
+                return true
             }
-            // The ink starts at the left edge and is centered on the middle line, as the waveform is.
-            let ink = ink(notice)
-            context.textMatrix = .identity
-            context.textPosition = CGPoint(x: -ink.minX, y: (height - ink.height) / 2 - ink.minY)
-            CTLineDraw(line(notice, color), context)
+            image.isTemplate = style == .template
+            image.accessibilityDescription = "RateCue"
+            return image
         }
-        let shift = NSAffineTransform()
-        shift.translateX(by: markOrigin(notice), yBy: 0)
-        shift.concat()
-        drawMark(style)
+
+        /// Draws the image in the current graphics context, in a space of `size`. In the `template` style
+        /// all of it is black. Otherwise the mark has the icon's colors and the warning mark its own.
+        public func draw() {
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            if warning, let context = NSGraphicsContext.current?.cgContext {
+                let color: NSColor = switch style {
+                case .template: .black
+                case let .color(darkBar): MenuBarBrand.color(warningColor(darkBar: darkBar))
+                }
+                // The ink starts at the left edge and is centered on the middle line, as the waveform is.
+                let ink = warningInk
+                context.textMatrix = .identity
+                context.textPosition = CGPoint(x: -ink.minX, y: (height - ink.height) / 2 - ink.minY)
+                CTLineDraw(warningLine(color), context)
+            }
+            guard showsMark else { return }
+            let shift = NSAffineTransform()
+            shift.translateX(by: markOrigin, yBy: 0)
+            shift.concat()
+            drawMark(style)
+        }
     }
 
     /// Draws RateCue's mark in the current graphics context, in a space of `markSize`: in black for

@@ -14,6 +14,10 @@ extension RateCueApp {
         updatePreference(.showBitDepth(!showDepth))
     }
 
+    @objc func toggleMark() {
+        updatePreference(.showMark(!settings.showMark))
+    }
+
     @objc func toggleKeepAlertsOffOutput() {
         updatePreference(.keepAlertsOffOutput(!settings.keepAlertsOffOutput))
         // The next pass acts on the new setting, and writes what it did to the session log.
