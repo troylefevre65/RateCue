@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.11.1 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.11.2 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -2930,7 +2930,7 @@ This is arithmetic. How Music rounds, and whether it adds dither, is not known, 
 
 **Could it be undone?** The listener asked on Dec 26, 2026, whether RateCue could apply the opposite factor, if it knew the number exactly.
 
-- **How well the number is known.** Music's log gives it to three decimals. The levels that turn a track down lie on steps of a quarter of a decibel, as do all six in these documents and tests, so the full number can be worked out from the three decimals: 0.579 is −4.75 dB, or 0.578762. A track that is turned up goes by its peak and lies on no such step.
+- **How well the number is known.** Music's log gives it to three decimals. The levels that turn a track down lie on steps of a quarter of a decibel, as did all 26 different ones in one Mac's records by Dec 27, 2026, so the full number can be worked out from the three decimals: 0.579 is −4.75 dB, or 0.578762. A track that is turned up goes by its peak and lies on no such step.
 - **How well it would have to be known.** By arithmetic, with noise as loud as such tracks are and Music's product kept as a 32-bit float: divided by the full number and rounded to 16 bits, every sample of a 16-bit track came back. Divided by the three decimals, 52 to 95 of 100 came back wrong, by up to 17 steps. For loudness alone three decimals are plenty.
 - **RateCue does not do it and is not meant to.** Nothing it can set makes Music louder than full scale. It would have to take Music's sound in, change it and play it itself. [SPECIFICATION.md](SPECIFICATION.md) rules that out twice, as DSP and as the inspection of a protected stream. And Music changes the level inside a track now and then: undone a moment late, that moment is up to 9 dB too loud.
 

@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-27
+
+What you switch acts at once, in the middle of a track too. A device that answers late is no longer taken for one that did not switch, and `menu-status` no longer takes RateCue for closed now and then while it runs. The update from 0.11.1 keeps the signature. **The log helper stays as it is,** unless it was installed before 0.11.0: then install it once more. The build number goes from 38 to 39.
+
 ### Changed
 
 - **What you switch acts at once, for the track that plays.** 0.11.1 waits for the next track, so that a device stood at another format than the one you had just asked for until the track's end. The device is silent for a moment while it changes. For a Schiit Eitr 2 that went from 24 to 16 bits at an unchanged rate, Core Audio's log has 0.14 seconds. A change of sample rate takes most of a second.
@@ -20,6 +24,8 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 - **A device that answers late is no longer taken for one that did not switch.** After a change of sample rate a DAC starts again, and Core Audio keeps a question about its format waiting for that long. The answer, the right one, then came half a second after the deadline, and RateCue said `Predicted switch did not complete: Device format was not confirmed within the MIDI switch deadline.` On the Mac where this was looked at, that was so for 52 of the 649 switches decided ahead of a track from Dec 4 to 26, 2026, all of them changes of rate. In 51 of the 52 the device had taken the format. An answer now counts when it was asked for before the deadline. The session log and `predictedSwitch` in `menu-status` say what happened. And when the next track does not come after all, the device goes back to the format of the one that plays on, which a switch taken for not completed left undone. What is written to a device, and when, did not change, nor how long Music is paused for it.
 - **`menu-status` and the MCP adapter no longer say now and then that RateCue is not running while it is.** They ask macOS whether the process that wrote the snapshot is RateCue, and macOS's list of running applications leaves a program out for a moment that runs all the while. On the Mac where this was looked at, on Dec 27, 2026, it left RateCue out of one look in about 2,200. A script that asks every second, such as the README's, then took RateCue for closed. Such a look is checked at the kernel now, as RateCue has long done for Music.
 - **An automatic reading of Music's panel is no longer broken off by such a look.** With **Automatically Read Music Panel (Beta)** on, RateCue asks the same list for Music at every step of a reading. One look that missed it ended the reading with "Music's Now Playing view is unavailable.", and between the opening and the closing it left Music's Lossless panel open. The kernel is asked now, here and in the look after a write of **Auto Switch Sample Rate**. A click on **Monitor Apple Music** and the `playback` command go by the Music that RateCue follows already.
+
+All of this is checked by tests. **None of it has been seen in the running app yet.**
 
 ## [0.11.1] - 2026-12-27
 
@@ -607,6 +613,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.11.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.2
 [0.11.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.1
 [0.11.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.0
 [0.10.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.2
