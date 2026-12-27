@@ -305,6 +305,35 @@ public enum SkipSwitch {
     }
 }
 
+/// When the change of tracks that the device was prepared for is taken not to come. The device then goes
+/// back to the format of the track that plays on.
+public enum PreparedChange {
+    /// After a write at a track's predicted end: a track with more than this left, this long after the
+    /// write, was moved back by the listener.
+    static let movedBackAfter: TimeInterval = 1
+    static let movedBackBy: TimeInterval = 1.5
+    /// How long after the moment the change was expected at.
+    static let patience: TimeInterval = 4
+
+    /// Asked while the last look at Music, begun at `lookedAt`, has the track before still playing with
+    /// `left` seconds to its end.
+    ///
+    /// On a skip or a step back that says little for some seconds. Music goes on naming the track before
+    /// until the next one is heard, and holds that one back while the device changes. On December 27,
+    /// 2026 it did so 0.9 s after a skip, and the next track was heard at 2.1 s. RateCue had taken the
+    /// skip for one Music had not acted on after a second, and the device changed twice more. In the
+    /// month to that day it had done so for 16 of 208 commands, and Music had gone to the next track
+    /// each time. So only a look begun after the whole wait counts: Music leaves most looks unanswered
+    /// until then, and an older one says nothing of what it does now.
+    public static func isNotComing(
+        onCommand: Bool, firedAt: TimeInterval, boundary: TimeInterval, lookedAt: TimeInterval, left: TimeInterval?, now: TimeInterval
+    ) -> Bool {
+        if onCommand { return lookedAt > boundary + patience }
+        let wasMovedBack = now > firedAt + movedBackAfter && (left ?? 0) > movedBackBy
+        return wasMovedBack || now > boundary + patience
+    }
+}
+
 /// Tells the two records Music logs for one transport command from two commands, and says where the
 /// command came from.
 ///
@@ -383,7 +412,7 @@ public struct StepBackWatch: Sendable {
             // known to be going to the item before. Video items order rendering every few seconds, and
             // the tracker sets those records aside.
             if taken, !goesToItemBefore { requestedAt = nil }
-        case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet:
+        case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet, .pausedForError:
             // The file player's records, the audio queue behind either player, Music's record of how
             // it chose a stream, which it logs a millisecond before the selection itself, and the level
             // of a channel. A step back is followed through the streaming player's own records, as it

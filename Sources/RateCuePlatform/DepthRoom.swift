@@ -15,15 +15,17 @@ import RateCuePolicy
 /// seen. At 24 bits there are eight bits of room below such a track, and nothing it has is rounded away.
 /// So with this and Match Bit Depth on, a track like that gives the device no fewer than 24 bits.
 ///
-/// A device is silent for most of a second while it changes format, which is worse than the rounding. So
-/// this never costs a break inside a track, and it spares some between two:
+/// A device is silent for a moment while it changes format, which is worse than the rounding. So a track is
+/// not broken into to give the room:
 ///
 /// - The device is given the room along with a change that is due anyway, or ahead of a track that has not
 ///   begun. While a track plays it is not changed for this alone, but for the moment in which the listener
 ///   turns the option on or off: that is a request, and is done at once (`ListenersChoice`).
-/// - Once it has the room it keeps it, for every track at the same rate, until another change is due. Music
-///   sets the level of most tracks only as they begin, and a track whose level it leaves alone loses
-///   nothing at a greater depth.
+/// - A track whose level Music is known to leave alone has its own depth, as it has without the option. The
+///   bits would do nothing for it, and the device would not be at the format that is confirmed. Music's log
+///   has the level before the track is heard. Between two tracks that is early enough to set the device
+///   before the second begins. After a skip it is not, and the device changes in that track's first moment.
+/// - While the level of a track is not known, a device that has the room keeps it.
 public struct DepthRoom: Equatable, Sendable {
     /// The fewest bits of a device that has the room.
     public static let bitDepth = 24
@@ -32,6 +34,12 @@ public struct DepthRoom: Equatable, Sendable {
 
     /// Whether the option is on and Music changes the level of the track that the device is wanted for.
     public internal(set) var isNeeded = false
+    /// Whether the option is on and Music is known to leave the samples of that track alone. The device then
+    /// has the track's own depth, and does not keep the room it was given before.
+    public internal(set) var isLeftAlone = false
+    /// The item Music was last known to change. It has the room to its end, also when Music leaves its level
+    /// alone from some moment on, as it does once a track is put next.
+    private var changedItem: String?
     /// The format in which the device was given the room.
     private var given: Given?
 
@@ -49,10 +57,16 @@ public struct DepthRoom: Equatable, Sendable {
         + "The device is then not at the track's own bit depth."
 
     /// Takes what Music does to the track that the device is wanted for: the level it plays it at, and where
-    /// its volume slider stands. What is not known is taken for unchanged. With the option off nothing is
-    /// needed for either, and a device that was given the room before does not keep it.
-    public mutating func weigh(level: Double?, volume: Int?, isOn: Bool) {
-        isNeeded = isOn && (MusicLevel.isChanged(level) || MusicVolume.isReduced(volume))
+    /// its volume slider stands. `item` is Music's tag for the track. While the level is not known, it is
+    /// taken to go on as it was with the track `before`. That can give a device the room, and never takes it
+    /// away. With the option off nothing is needed, and a device that was given the room before does not
+    /// keep it.
+    public mutating func weigh(item: String?, level: Double?, before: Double? = nil, volume: Int?, isOn: Bool) {
+        let known = MusicLevel.reading(level)
+        isNeeded = isOn && (MusicLevel.isChanged(known ?? before) || MusicVolume.isReduced(volume))
+        if let item, MusicLevel.isChanged(known) || MusicVolume.isReduced(volume) { changedItem = item }
+        isLeftAlone = isOn && !isNeeded && known != nil && MusicVolume.reading(volume) != nil
+            && item != nil && item != changedItem
         if !isOn { given = nil }
     }
 
@@ -78,7 +92,7 @@ public struct DepthRoom: Equatable, Sendable {
 
     /// Whether a device at `bitDepth` is left there for a track that would be given `planned` bits.
     func leaves(_ device: OutputDevice, at bitDepth: Int, for planned: Int) -> Bool {
-        bitDepth > planned && (isNeeded || isGiven(to: device))
+        bitDepth > planned && (isNeeded || (isGiven(to: device) && !isLeftAlone))
     }
 
     /// Takes what was decided for the track. A write that turns out not to have been made does no harm:

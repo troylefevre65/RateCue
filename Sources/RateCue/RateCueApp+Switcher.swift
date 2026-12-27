@@ -17,7 +17,15 @@ extension RateCueApp {
         streamDropped: Bool = false
     ) {
         // While a predicted write stands, the device is deliberately ahead of the track that is ending.
-        guard predictiveSwitch?.endingTrackID != trackID else { return }
+        if let pending = predictiveSwitch, pending.endingTrackID == trackID {
+            // Unless that track has begun anew since, as after a skip taken back before the next one was
+            // heard. Its own decoder report decides then, as it does for another track.
+            let decidedAt = Date().addingTimeInterval(pending.firedAt - ProcessInfo.processInfo.systemUptime)
+            guard let lifecycle, lifecycle != pending.lifecycle,
+                  decoderTracker.began(lifecycle, madeAfter: decidedAt) else { return }
+            predictiveSwitch = nil
+            settlePredictedSwitch("superseded")
+        }
         guard settings.midiSetupSwitcher,
               let sample = observedSample, sample.format == nil,
               let pid = previousMusicPID,
@@ -52,7 +60,7 @@ extension RateCueApp {
             // With a wait, the device is set for the stream Music set aside, not for the one it plays.
             streamDropped: wait == nil && streamDropped, askedFor: askedFor
         )
-        depthRoom.weigh(level: currentMusicLevel, volume: musicVolume, isOn: settings.givesDepthRoom)
+        depthRoom.weigh(item: lifecycle, level: currentMusicLevel, volume: musicVolume, isOn: settings.givesDepthRoom)
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate,
             enabled: settings.midiSetupSwitcher,
@@ -383,10 +391,13 @@ extension RateCueApp {
             playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint,
             writeDelay: trackEnd == nil ? 0 : TrackEndHold.maximumApproach
         )
-        // Music sets the level of an item as it begins, unless the item needs another sample rate and so an
-        // audio queue of its own. Until then it is taken to go on as it does with the one that is playing.
+        // Music's log has the level of the next item before the track ends: on the audio queue made for it, or
+        // on the one that is playing when it follows on that. After a skip or a step back Music has yet to set
+        // it, and until then it is taken to go on as it does with the item that is playing.
+        let level = levelTracker.level(prepared: upcoming.lifecycle)
+            ?? (command == nil ? followingMusicLevel(endingAt: boundary) : nil)
         depthRoom.weigh(
-            level: levelTracker.level(prepared: upcoming.lifecycle) ?? currentMusicLevel, volume: musicVolume,
+            item: upcoming.lifecycle, level: level, before: currentMusicLevel, volume: musicVolume,
             isOn: settings.givesDepthRoom
         )
         let decision = MIDISetupSwitcher.decide(
@@ -459,7 +470,8 @@ extension RateCueApp {
                 self.predictiveSwitch = PredictiveSwitch(
                     lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
                     previousRate: previousRate, previousDepth: preferred.physicalFormat?.bitDepth,
-                    summary: request.summary, filePlayerEnd: end.flatMap { $0.fromFilePlayer ? $0.finish : nil }
+                    summary: request.summary, onCommand: command != nil,
+                    filePlayerEnd: end.flatMap { $0.fromFilePlayer ? $0.finish : nil }
                 )
                 if let wait, self.stepUpSettled != wait.lifecycle { self.stepUpWait = wait }
                 self.midiSetupStatus = "Prepared \(request.summary) ahead of the next track; awaiting its decoder report."
@@ -505,12 +517,12 @@ extension RateCueApp {
             settlePredictedSwitch("superseded")
             return
         }
-        // The end the write was made by: the file player's, when that is not Music's own.
-        let farFromEnd = now > pending.firedAt + 1
-            && ((pending.filePlayerEnd ?? playback.finish).flatMap { finish in
-                playback.position.map { finish - $0 > 1.5 }
-            } ?? false)
-        guard farFromEnd || now > pending.boundary + 4 else { return }
+        // To the end the write was made by: the file player's, when that is not Music's own.
+        let left = (pending.filePlayerEnd ?? playback.finish).flatMap { finish in playback.position.map { finish - $0 } }
+        guard PreparedChange.isNotComing(
+            onCommand: pending.onCommand, firedAt: pending.firedAt, boundary: pending.boundary,
+            lookedAt: sample.at, left: left, now: now
+        ) else { return }
         predictiveSwitch = nil
         settlePredictedSwitch("trackChangeDidNotHappen")
         if stepUpWait?.lifecycle == pending.lifecycle { stepUpWait = nil }
@@ -520,7 +532,7 @@ extension RateCueApp {
             source: .prebuffer, playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
         )
         // The track is played to its end after all. A device that was only given more bits for it keeps them.
-        depthRoom.weigh(level: nil, volume: nil, isOn: settings.givesDepthRoom)
+        depthRoom.weigh(item: nil, level: nil, volume: nil, isOn: settings.givesDepthRoom)
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
             playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now,

@@ -47,6 +47,8 @@ struct PredictiveSwitch {
     let previousRate: Int
     let previousDepth: Int?
     let summary: String
+    /// Whether it was written on a skip or a step back, and not at the track's predicted end.
+    let onCommand: Bool
     /// The end Music's file player scheduled for the ending track, when the write was made by it.
     /// Nil for a write made by the `finish` Music gives, and for one made on a skip or a step back.
     var filePlayerEnd: Double?
@@ -152,6 +154,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var filePlayerTracker = FilePlayerTracker()
     /// The level Music gives each item it plays.
     var levelTracker = MusicLevelTracker()
+    /// Since when Music has stood still by itself, for an error of its own.
+    var musicErrorPause = MusicErrorPause()
     /// What the session log last said about a file player report, so each is logged once.
     var filePlayerLogged: String?
     var filePlayerReadTask: Task<Void, Never>?
@@ -514,6 +518,11 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             decoderProcessID = pid
         }
+        // What this look found, not what is kept through one without an answer.
+        musicErrorPause.take(
+            observedSample.playback?.state,
+            lookBegan: Date(timeIntervalSinceNow: observedSample.at - ProcessInfo.processInfo.systemUptime)
+        )
         // Before the evidence is applied below: a label read back can confirm a report in this pass.
         restoreDecoderLabels()
         if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {

@@ -6,6 +6,8 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **A slow skip could change the device three times.** Heard on Dec 27, 2026, as a break half a second into the track. RateCue gives the device the next track's format as soon as Music logs a skip. One second later it asked whether the skip had come to anything, and where Music still named the track before, it set the device back. That held the next track up further, and once it had begun the device changed again. Music can take more than a second to start a track with another sample rate. On the Mac where this was looked at, RateCue had set the device back on 16 of 208 skips and steps back in the month to that day, and Music had gone on to the next track each time. It waits four seconds now.
+  - **A skip taken back before the next track is heard** is not waited for. The device follows the track that begins anew as soon as that one is heard.
 - **A skip could change the device twice, seconds into the track.** Heard on Dec 27, 2026, as two breaks of 0.7 seconds, 4 and 10 seconds after a skip. Where Music runs one player, a skip goes to an item it has made before. Music mostly logs that it starts that item to play, and left that record out for about one such item in seven. RateCue then gave Music's decoder report to no track, and the device followed the reading of Music's panel, seconds later. Music's order to render the item counts as well now, which is there for nearly every item.
   - **A skip made while Music is paused** had the same fault in another form: the track stayed unconfirmed, and the device could stay at the rate of the track before. On the Mac where this was looked at, that was so three times from Dec 10 to 27.
   - **A skip in the last seconds of a track** goes to the item Music is buffering already. That one is taken for the track now.
@@ -14,10 +16,20 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **At Least 24 Bits When Music Changes the Level: a track Music leaves alone has its own bit depth.** With the option on, 0.11.2 leaves the device at 24 bits until another change is due, so a 16-bit track that Music plays at its own level has a device at 24 bits too. The bits do nothing for such a track, and RateCue is there to confirm that the device has the track's format. It has it now.
+  - **Between two tracks,** with **Switch Ahead of Track Change** on, the device is set before the second one begins. Music's log has the level of that one in time.
+  - **After a skip or a step back,** and for a track you start by hand, the level is known only as the track begins. The device then changes in the track's first moment, with a short silence. For a Schiit Eitr 2 that went from 24 to 16 bits, Core Audio's log has 0.14 seconds.
+  - **The device changes more often for it:** by Music's records of 74 tracks on two days, and for a device that was only computed, 32 times in place of 16. With the option off it is 35.
+  - **A track that Music turns down or up** has its 24 bits as before, and to its end. RateCue by itself still breaks into no track to give them. While the level is not known, the device stays as it is.
 - **Switch for the Stream Music Steps Up To (Beta)** knows another way in which Music starts a track below its best stream. Music also chooses a stream anew for a track that waits its turn. While it was paused on Dec 27, it took the next track down from 96 to 48 kHz after one slow moment of the connection, and back up 6 seconds into the track. With the option on, the device is given the better stream's format when such a track starts, and **Up Next** names it after `Music set aside`.
 - **What pairs with RateCue Remote's helper is called a remote now, and not a handset.** It can be an Apple TV or a tablet as well as a phone. In the **RateCue Remote** menu the rows are **Pair a Remote…**, **Remove a Remote** and **Remotes:**, and the pairing window, the questions, the tool tips and the session log have the same word. The window says where the code is typed: "Or type this code in the app, as on an Apple TV". Nothing else changes: the `remote handsets` and `remote forget <handset-id>` commands and the names in their JSON are as they were, and what is paired stays paired.
 
-All of this is checked by tests, with Music's own records of three such skips among them. **None of it has been seen in the running app yet.**
+### Added
+
+- **`menu-status` says when Music has paused by itself,** in `pausedForErrorAt`. When Music cannot get a station's next track from Apple, it plays the one it has to its end, goes on to the next, and stands there at 0:00 without a word. That happened three times in a month on the Mac where this was looked at. Music's scripting interface says `paused`, as for a pause of yours, and its log tells the two apart. RateCue says so there and in the session log, and does nothing about it. It is for RateCue Remote, whose helper can then go on to the next track and never undo a pause of yours.
+  - **An account that reads through the log helper** needs the helper installed once more for this field. An older one does not relay the record, and all else works as before.
+
+All of this is checked by tests, with Music's own records of three such skips and of one such pause among them. **None of it has been seen in the running app yet.**
 
 ## [0.11.2] - 2026-12-27
 
