@@ -2697,11 +2697,44 @@ The app was run again from this build, and the volume was moved by hand again. T
 
 Music can even out the loudness of tracks, which it calls Sound Check. It gives each track a level, and multiplies every sample of the track by it before the audio reaches the device. [Its volume control](#musics-digital-volume) does the same to every track, and does not show this: it read 100 all through the day on which this was found. RateCue reads the level from Music's log and, while it is set to switch the device, warns when it is not 100%. It changes nothing in Music. The code is [`MusicLevel.swift`](Sources/RateCuePlatform/MusicLevel.swift).
 
-**When Music does it.** While **Sound Check** is on in its settings, under **Playback**, by what that setting is for. And to the tracks of a station while it is off: that is what was seen on Dec 26, 2026, on a Mac mini with macOS 27.3.1. In playlists and albums every level was 1 that day. No setting is known that stops it for a station.
+**When Music does it.** While **Sound Check** is on in its settings, under **Playback**, by what that setting is for. And to the tracks of a station while it is off: that is what was seen on Dec 26, 2026, on a Mac mini with macOS 27.3.1 and Music 1.7.3. In playlists and albums every level was 1 that day.
+
+**No setting is known that stops it for a station.** Apple's guide lists the options of [Music's Playback settings](https://support.apple.com/guide/music/playback-settings-musdf855a1b/1.7/mac/27). One of them is for loudness, Sound Check, and all it says of that is "Play all music and music videos at the same volume." Stations are not mentioned. Read on Dec 26, 2026, in the guide for macOS 27.
+
+**The evidence.** From the log of that Mac mini, with a Schiit Eitr 2, all on Dec 26, 2026:
+
+| What was played | What the log had |
+| --- | --- |
+| Playlists and albums, in the afternoon | 77 levels, each of them 1 |
+| A station, 28 tracks | A level of its own for each track, from 0.355 to 1.286 |
+| A track put next from a handset while the station played | The level of the track that was playing went from 0.579 to 1, which is 4.7 dB up, 0.4 seconds after `queue> inserting 1 items after`. The listener heard it |
+| Seven minutes later, a track put next by hand in Music's own window | From 0.729 to 1, which is 2.7 dB up |
+| The station's first track after each of the two | It began at 1 and was turned down inside the track: once 0.6 seconds in, by 5.0 dB, and once 1.4 seconds in, by 5.5 dB |
+
+What else could have done it was looked at and was not there. Music's volume stood at 100. Its crossfade, AutoMix and equalizer were off. In those minutes the device neither stopped nor changed its format. And it is not the work of RateCue Remote, which put the first of the two tracks next, since a track put next by hand did the same.
+
+**Why Music does it.** For Sound Check, Apple says so itself, in [Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf), its public brief for mastering engineers. The level is there "to prevent jarring volume changes while a device is shuffling songs" (page 5). The same page says that it can go by the album and not by the song, so that an album keeps the differences in volume that it was made with, and that a track mastered loud can sound weaker when it is played at a lower volume.
+
+A station mixes albums that were mastered at very different loudness, and a listener would reach for the volume at every other track. So that is most likely why a station is levelled. It is inferred, and two things speak for caution: Apple's text does not say that a station has it with the setting off, and a playlist, which can mix albums just as much, was left alone.
 
 **By what rule.** Beside each level, Music's log gives the loudness and the peak that Music holds for the track. For each of 28 tracks of that day the level was the one that brings the track to −16 LUFS, to the three decimals the log has. A track that is quieter than that is turned up, and only until its true peak stands at −1 dB, so one with a loud moment in it stays at 1. The levels ran from 0.355, which is 9 dB quieter, to 1.286, which is 2.2 dB louder. RateCue reads neither the loudness nor the peak: it takes the level Music sets.
 
-**What it does to the samples** is what a digital volume control does: see **Why full scale** in the section before.
+**What it does to the samples** is what a digital volume control does: see **Why full scale** in the section before. The products are rounded to the depth the device is set to, and the music comes closer to that rounding by as much as it is turned down:
+
+| Level | Change | In bits |
+| --- | --- | --- |
+| 0.355, the lowest of the 28 tracks | 9.0 dB down | 1.5 fewer |
+| 0.579, the track in which it was first heard | 4.7 dB down | 0.8 fewer |
+| 0.708, a track of 9:22 PM | 3.0 dB down | 0.5 fewer |
+| 1 | none | none |
+| 1.286, the highest | 2.2 dB up | none fewer |
+
+- **A device at 16 bits** has no room below a 16-bit track, so this comes off the track's own 16. It is what happens with **Match Bit Depth** on, which sets the device to the track's depth. On that Mac mini it is on. The track at 0.708 played with the device at 16 bits, and of the status records since Nov 29 with a 16-bit track and the device at 44.1 kHz, 1,346 have the device at 16 bits and 34 at more.
+- **A device at 24 bits** has eight bits of room below a 16-bit track, and the rounding stays below anything the track has. From a 24-bit track the same fraction of a bit comes off 24.
+- **Nothing should be clipped.** A quiet track is turned up only until its true peak stands at −1 dB.
+- **RateCue does not choose the depth by the level.** It warns, and sets the device as it would without it.
+
+This is arithmetic. How Music rounds, and whether it adds dither, is not known, and nothing was captured.
 
 **How it is read.** Core Audio logs each level from inside Music's process, in a public field:
 
@@ -2719,7 +2752,7 @@ MEMixerChannel.cpp:4988  ionc@0x7744ba5400 offline false, Sound Check on, flags 
 | Is the first RateCue knows of, and follows on a queue | The only channel whose level was set in the three seconds before its report. With two such channels the level is not known. |
 
 - **The newest level is not always the one that is heard.** When the next item needs another sample rate, Music makes its queue 15 to 21 seconds ahead, and as the change comes a last short one for the end of the item playing. So the level is always that of the item's channel, and never simply the last one logged.
-- **The level can change inside a track.** Music sets Sound Check with the item it prepares next, and the item playing takes it at once. When a track was put next in a station, the station's track was turned up in the same second, by 4.7 dB once and by 2.7 dB once. The station's first track after that began at full level and was turned down about a second in, by 5.5 and 5.0 dB. That is Music's doing with or without RateCue: a listener heard it, and this is how it was found.
+- **The level can change inside a track.** Music sets Sound Check with the item it prepares next, and the item playing takes it at once. So a track that is put next in a station turns up the one that is playing, and the station's next track is turned down after it has begun, as the evidence above has it. That is Music's doing with or without RateCue: a listener heard it, and this is how it was found.
 - **Animated covers.** Music logs a start for each one its window shows, in the words it uses for an item. No level stands beside those, and they are passed over.
 - **Opened in the middle of a track,** RateCue reads the log from fifteen minutes before that track began. The format trackers get the records up to 30 seconds after its start, as before, and the level is read on to the moment of the read, since Music may have changed it at any time in the track.
 
@@ -2736,10 +2769,25 @@ Whether or not RateCue switches, the session log has a line when Music begins to
 
 **What it does not cover.** An account that reads through the [log helper](#the-log-helper) needs the helper installed again: one installed before version 14 of the parser does not relay the record, and the level is then not known. A level of 100% does not show that the samples reach the device unchanged: Music's volume, its equalizer and Sound Enhancer stand apart from it.
 
+**How to look again.** An update of Music or of macOS may change any of this. It takes a station, an album, a playlist and a few minutes, from an account that can read the log. In what this command prints, `soundCheckLevel` in `latestReport` is the level of the streamed item that reported last, in percent. For a file on the Mac it stands in `latestFilePlayerReport`:
+
+```sh
+"$ratecue" decoder-status
+```
+
+1. In Music's settings, under **Playback**, see that **Sound Check** is off, and whether there is an option for stations now.
+2. Play a station, and read the level in each of about five tracks. On Dec 26, 2026, most were not at 100. A single track at 100 says little, since a track can be that loud by itself.
+3. While the station plays, put a track next. The track that is playing went to 100 in the same second.
+4. Play an album, and then a playlist. Each track was at 100.
+5. Let an album run out with Autoplay on, and read the level of what follows. Nobody has yet.
+
+Where the format is confirmed and `soundCheckLevel` is missing, Music writes the record in another way than it did, or not at all. The tests named below have the records as they were.
+
 **What has been checked, and what has not.** The records are in the tests as Music logged them ([`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift)), with the change of rate, the change inside a track and the file player's item. Music's log from 6:34 PM to 7:43 PM on Dec 26, 2026, with 66 levels and the reports of 19 items, was put through the tracker. Every item had its level when it was reported, and every change came when a separate reading of the log has it. `decoder-status` from this build gave 97 for a track that was playing that evening. Not checked:
 
 - The running app: the mark, the line in the menu, the text for the pointer and the explanation have not been seen on a screen.
-- Sound Check on in Music's settings. That Music then does this to every track is the setting's meaning, and was not tried.
+- Sound Check on in Music's settings. That Music then does this to every track is the setting's meaning, and was not tried. Nor is it known whether a whole album is then given one level.
+- What Autoplay adds after an album or a playlist, and live radio. Autoplay mixes albums as a station does.
 - Another Mac, and any macOS but 27.3.1. Where Music does not log this record the level is not known, and nothing is shown.
 - Music running two players, as when it crossfades. Tested with made-up records only.
 - With a capture, that the samples at the device are the decoded ones times this number.
