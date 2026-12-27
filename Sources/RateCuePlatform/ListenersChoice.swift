@@ -19,29 +19,35 @@ public struct ListenersChoice: Equatable, Sendable {
     /// track that plays has to be over by then.
     public static let leftToTheNextTrack: TimeInterval = PredictiveSwitchTiming.maximumLead + 1
 
-    /// True from the listener's change of the option until a track has been weighed by it.
+    /// True from the listener's change of an option until a track has been weighed by it.
     public private(set) var isPending = false
 
     public init() {}
 
-    /// Takes a change of RateCue's options. The one that counts is At Least 24 Bits When Music Changes the
-    /// Level (`DepthRoom`), turned on or off while MIDI Setup Switcher and Match Bit Depth are on. Without
-    /// those RateCue sets no bit depth, and a choice that was still to be carried out is dropped.
-    public mutating func take(from old: RateCueSettings, to new: RateCueSettings) {
-        func setsDepth(_ settings: RateCueSettings) -> Bool {
-            settings.midiSetupSwitcher && settings.midiSetupMatchBitDepth
-        }
-        guard setsDepth(new) else {
+    /// Takes a change of RateCue's options. Three of them say what the device is given for the track that
+    /// plays: MIDI Setup Switcher and Match Bit Depth, turned on, and At Least 24 Bits When Music Changes
+    /// the Level (`DepthRoom`), turned on or off while the other two are on. Match Bit Depth turned off
+    /// asks for nothing, since RateCue then leaves the depth as it is. With the switcher off RateCue sets
+    /// nothing at all, and a choice that was still to be carried out is dropped.
+    ///
+    /// `old` is nil for the options as RateCue first reads them. That is how they stand, and no change of
+    /// them: a RateCue that is opened in the middle of a track leaves the track alone.
+    public mutating func take(from old: RateCueSettings?, to new: RateCueSettings) {
+        guard let old, new.midiSetupSwitcher else {
             isPending = false
             return
         }
-        if setsDepth(old), old.midiSetupDepthRoom != new.midiSetupDepthRoom { isPending = true }
+        let setsDepthNow = new.midiSetupMatchBitDepth && !old.midiSetupMatchBitDepth
+        let changesRoom = new.midiSetupMatchBitDepth && old.midiSetupDepthRoom != new.midiSetupDepthRoom
+        if !old.midiSetupSwitcher || setsDepthNow || changesRoom { isPending = true }
     }
 
-    /// Whether the track that plays is to be weighed by the choice, with `remaining` seconds of it left.
-    /// Nil is for a track Music gives no end for, such as a broadcast.
-    public func counts(remaining: TimeInterval?) -> Bool {
-        isPending && (remaining.map { $0 >= Self.leftToTheNextTrack } ?? true)
+    /// Whether the track that plays is to be weighed by the choice, on evidence of `source` and with
+    /// `remaining` seconds of it left. Nil is for a track Music gives no end for, such as a broadcast. It
+    /// goes by the decoder's report: a reading of Music's panel can come minutes after the click, and would
+    /// break into the track then.
+    public func counts(for source: MIDISetupEvidenceSource, remaining: TimeInterval?) -> Bool {
+        isPending && source == .decoder && (remaining.map { $0 >= Self.leftToTheNextTrack } ?? true)
     }
 
     /// Takes what came of a track that was weighed by the choice. It is done once the device is being set,

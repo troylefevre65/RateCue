@@ -53,6 +53,23 @@ public struct RateCueSettings: Encodable, Equatable, Sendable {
         midiSetupSwitcher || (autoSwitch && autoSwitchOffered)
     }
 
+    /// Whether a write that is under way, or that stands ahead of the next track, is no longer wanted: when
+    /// RateCue is told to set the device no more, or its bit depth no more, or at another moment. A change
+    /// that only says how many bits the device is given lets such a write finish, and the track is weighed
+    /// by it afterwards.
+    public func stopsSwitch(comparedTo previous: RateCueSettings) -> Bool {
+        midiSetupSwitcher != previous.midiSetupSwitcher
+            || (previous.midiSetupMatchBitDepth && !midiSetupMatchBitDepth)
+            || midiSetupPredictiveLeadMilliseconds != previous.midiSetupPredictiveLeadMilliseconds
+    }
+
+    /// Whether the track that plays is weighed again, because the device can be given something else for it.
+    public func weighsTrackAgain(comparedTo previous: RateCueSettings) -> Bool {
+        stopsSwitch(comparedTo: previous)
+            || midiSetupMatchBitDepth != previous.midiSetupMatchBitDepth
+            || midiSetupDepthRoom != previous.midiSetupDepthRoom
+    }
+
     public func invalidatesAutomaticPanelRead(comparedTo previous: RateCueSettings) -> Bool {
         monitorMusic != previous.monitorMusic || autoReadMusicPanel != previous.autoReadMusicPanel
     }

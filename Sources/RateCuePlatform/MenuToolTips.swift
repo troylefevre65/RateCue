@@ -29,8 +29,10 @@ public enum MenuToolTips {
             + "an authorized local file, read from the file's header. It does not set the bit depth.",
         "toggleMIDISetupSwitcher": "Sets the selected device's sample rate when the track's format differs from "
             + "it, as you would by hand in Audio MIDI Setup. It writes only to a USB or Thunderbolt device that "
-            + "Music is confirmed to be playing to.",
-        "toggleMIDIMatchBitDepth": "Sets the device's bit depth along with its sample rate.",
+            + "Music is confirmed to be playing to. Turned on while a track plays, it acts at once, with a moment "
+            + "of silence.",
+        "toggleMIDIMatchBitDepth": "Sets the device's bit depth along with its sample rate. Turned on while a "
+            + "track plays, it acts at once, with a moment of silence.",
         "toggleMIDIDepthRoom": "Music turns the tracks of a station down or up, and what comes of that is rounded to "
             + "the device's bit depth. With this on, such a track gives the device at least \(DepthRoom.bitDepth) bits, "
             + "so that nothing of a 16-bit track is rounded away. The device is then not at the track's own bit "

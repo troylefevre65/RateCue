@@ -255,7 +255,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/MusicLevel.swift`](Sources/RateCuePlatform/MusicLevel.swift) | The level Music gives a track by Sound Check: which item a level in its log belongs to, and the warning when it is not 100%. |
 | [`Sources/RateCuePlatform/DeviceMatch.swift`](Sources/RateCuePlatform/DeviceMatch.swift) | Whether the device has the format of the track on display, why it may differ with nothing wrong, and the words for it on the **Status** line. |
 | [`Sources/RateCuePlatform/DepthRoom.swift`](Sources/RateCuePlatform/DepthRoom.swift) | With its option on, the bit depth a device is given for a track whose level Music changes, and for how long it keeps it. |
-| [`Sources/RateCuePlatform/ListenersChoice.swift`](Sources/RateCuePlatform/ListenersChoice.swift) | The listener's click on that option, until the device has been set by it. |
+| [`Sources/RateCuePlatform/ListenersChoice.swift`](Sources/RateCuePlatform/ListenersChoice.swift) | The listener's click on an option that says what the device is given, until the device has been set by it. |
 | [`Sources/RateCuePlatform/DecoderLabelStore.swift`](Sources/RateCuePlatform/DecoderLabelStore.swift) | The file of stream labels kept from one run to the next. |
 | [`Sources/RateCuePlatform/MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing, and the read of the log for the time RateCue was not running. |
 | [`Sources/RateCuePlatform/MusicLogAccess.swift`](Sources/RateCuePlatform/MusicLogAccess.swift) | Why the `log` tool refused, and where this account reads Music's records: the system log or the log helper's file. |
@@ -1179,7 +1179,8 @@ The beta **MIDI Setup Switcher** is separate from the existing
 qualified-local-file Auto Switch engine. When enabled, it accepts a current
 RateCue decoder report or a fresh matching Music-panel reading for an
 unqualified catalog track and may change the selected Core Audio device's
-format before a short deadline.
+format before a short deadline. Turned on while a track plays, it sets the
+device for that track at once.
 
 ```sh
 "$ratecue" config set --midi-setup-switcher on
@@ -1224,32 +1225,9 @@ this for everybody. With it off the device has each track's own depth, as up to
 own with the next one. A track that is playing is not broken into for that: its
 [deadline](#midi-setup-switcher) has passed.
 
-**A click on the option acts at once.** Turned off, it gives the device the
-playing track's own depth. Turned on, it gives the device the room, where Music
-changes the level of that track. It is a request, so it does not matter how long
-ago the track began. 0.11.1 waits for the next track, and a listener who had
-turned the option off in the middle of one, on Dec 27, 2026, had the device at
-24 bits for a 16-bit track until its end, with the menu saying so. The code is
-[`ListenersChoice.swift`](Sources/RateCuePlatform/ListenersChoice.swift):
-
-- **It is remembered until a track has been weighed by it,** and not timed. While
-  Music is paused there is no evidence to weigh, and the change is made when the
-  music goes on, or with the track that plays then. A stream that Music dropped
-  the track to leaves the device as it is, and the choice stands until the
-  lossless one is back.
-- **In the last two seconds of a track the next one gets it.** A write ahead of a
-  track is decided up to a second before the end. To set the device back for the
-  track that ends, and forward again for the next, would be two breaks for
-  nothing. A write that is under way, or stands ahead of the next track, is let
-  finish, where a change of the other options of the switcher cancels it.
-- **The write has two seconds from the look that weighs it.** What RateCue learns
-  of a track by itself has half a second. Everything else that a write is held to
-  stays: Music has to be playing the same track to the same device.
-- **It is this option alone.** Turning on **MIDI Setup Switcher** or **Match Bit
-  Depth** leaves a track that is under way as it is.
-
-The session log then has `Switching to 44.1 kHz / 16-bit from decoder evidence,
-as the option was changed…`.
+A click on it [acts at once](#midi-setup-switcher), as with the two options
+above it. Turned off, it gives the device the playing track's own depth. Turned
+on, it gives the device the room, where Music changes the level of that track.
 
 With the option on:
 
@@ -1320,17 +1298,55 @@ The option was turned on and off in the running app on Dec 27, 2026, with 0.11.1
 On, at a change of track at 12:06:16 AM, it left the device at 24 bits for a
 16-bit track, and `deviceMatch` was `onPurpose`. With it off, RateCue gave the
 device 16 bits ahead of the next track, at 12:09:38 AM. By Core Audio's log the
-device was stopped for 0.14 seconds, for a change of depth alone. A click that
-acts at once has not been seen in the running app yet.
+device was stopped for 0.14 seconds, for a change of depth alone.
+
+**What the listener switches acts at once.** Three options say what the device is
+given for the track that plays: **MIDI Setup Switcher** and **Match Bit Depth**
+when they are turned on, and **At Least 24 Bits When Music Changes the Level**
+when it is turned on or off. A change of one of them in the middle of a track
+sets the device for that track there and then. It is a request, so it does not
+matter how long ago the track began. 0.11.1 waits for the next track with all
+three. A listener who had turned the 24-bit option off in the middle of a track,
+on Dec 27, 2026, had the device at 24 bits for a 16-bit track until its end, with
+the menu saying so. The code is
+[`ListenersChoice.swift`](Sources/RateCuePlatform/ListenersChoice.swift):
+
+- **It is remembered until a track has been weighed by it,** and not timed. While
+  Music is paused there is no evidence to weigh, and the change is made when the
+  music goes on, or with the track that plays then. A stream that Music dropped
+  the track to leaves the device as it is, and the choice stands until the
+  lossless one is back.
+- **In the last two seconds of a track the next one gets it.** A write ahead of a
+  track is decided up to a second before the end. To set the device back for the
+  track that ends, and forward again for the next, would be two breaks for
+  nothing.
+- **The write has two seconds from the look that weighs it.** What RateCue learns
+  of a track by itself has half a second. Everything else that a write is held to
+  stays: Music has to be playing the same track to the same device.
+- **It goes by the decoder's report.** A reading of Music's panel can come minutes
+  after the click, and would break into the track then.
+- **To turn the switcher or Match Bit Depth off asks for nothing.** RateCue then
+  leaves the device, or its bit depth, as it is.
+- **A write that is under way, or stands ahead of the next track, is cancelled**
+  when the switcher or **Match Bit Depth** is turned off, and when the time of
+  **Switch Ahead of Track Change** is changed. When **Match Bit Depth** is turned
+  on or the 24-bit option is changed, that write is let finish, and the track is
+  weighed by the new setting after it.
+- **To open RateCue is no click.** With the options on already, a track that is
+  under way when RateCue starts is left alone, as after an update of RateCue.
+
+The session log then has `Switching to 44.1 kHz / 16-bit from decoder evidence,
+as the option was changed…`. The rules are tested with made-up tracks
+([`ListenersChoiceTests.swift`](Tests/RateCueTests/ListenersChoiceTests.swift)).
+**A click that acts at once has not been seen in the running app yet.**
 
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
 a panel candidate within four seconds of the playback boundary. Late candidates
-are recorded but do not write. What the listener asks for by a click on **At
-Least 24 Bits When Music Changes the Level** is no late candidate, and has two
-seconds from the look that weighs it. Nor does a panel candidate write that
+are recorded but do not write. Nor does a panel candidate write that
 disagrees with the decoder's report for the track: the report outranks the panel
-([The cross-check](#the-cross-check)). Because a change of rendition inside a track has
+([The cross-check](#the-cross-check)). What the listener asks for by a click is
+no late candidate, and has two seconds from the look that weighs it. Because a change of rendition inside a track has
 its own decoder report, a hi-res track that starts at 48 kHz and steps up to
 192 kHz a few seconds later is now followed, whether or not Music's track rate
 shows the change. The selected device must be
@@ -2250,7 +2266,7 @@ In code ([`MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.s
 | --- | --- |
 | Readback polling after a write | Every 10 ms, until the deadline. An answer counts when it was asked for by then |
 | Continuity check | Playback, route and device format observed again every 20 ms, and confirmed within 2 s of the readback |
-| Time for a change the listener asks for by a click on **At Least 24 Bits When Music Changes the Level** | 2 s from the look that weighs the track by it |
+| Time for a change the listener asks for by turning on **MIDI Setup Switcher** or **Match Bit Depth**, or by changing **At Least 24 Bits When Music Changes the Level** | 2 s from the look that weighs the track by it |
 | Left of a track when such a change is left to the next one | Under 2 s |
 | Youngest buffering record a prediction may use | 1 s; a younger one belongs to a skip |
 | Oldest playback sample a prediction may use | 0.5 s |
@@ -2313,8 +2329,8 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | --- | --- |
 | `devices`, `--diagnose` | List output capabilities, including the output stream's current bit depth and the depths it can take at the current rate; `devices` returns JSON, and marks the Mac's built-in output (`builtIn`) and the device macOS plays alerts and sound effects through (`playsAlerts`). Neither changes audio settings. |
 | `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. `--auto-read-panel` sets the beta panel option, which the menu has too. `--help` says what each option does. |
-| `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. |
-| `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
+| `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. Turned on, it acts at once, for the track that plays. |
+| `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). Turned on, it acts at once, for the track that plays. |
 | `config set --midi-depth-room on\|off` | With `--midi-match-bit-depth` on: give the device at least 24 bits for a track Music turns down or up, so that nothing of a 16-bit track is rounded away (default off). A change acts at once, for the track that plays. See **Room for Music's changes of level** under [MIDI Setup Switcher](#midi-setup-switcher). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `config set --midi-switch-pause on\|off` | Beta: pause Music a tenth of a second before the track ends for that write, wherever `--midi-switch-ahead` is set, and start it at the next track once the device has changed (default off). |
@@ -3440,7 +3456,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | [`AlertsOutputTests.swift`](Tests/RateCueTests/AlertsOutputTests.swift) | Keep Alerts Off the Output Device: each case in which alerts are moved or left alone, which built-in output is chosen, the option's default and its `config set` flag, a write refused for a device that is gone, the wording, and the field in `menu-status`. |
 | [`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift) | Music's digital volume: which replies count as a reading, when the warning shows and what it says, the text for the pointer, the session log lines, when Music is asked, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift) | The bit depth a device is given for a track whose level Music changes: that it takes an option, which is off by default, and that the device has each track's own depth without it, when it is given, that RateCue by itself breaks into no track for it, how long the device keeps it and what ends that, devices that offer other depths, that nothing changes where no level is changed or the depth is not set, what the session log says, and the field in `menu-status` and in `ratecue_get_format`. |
-| [`ListenersChoiceTests.swift`](Tests/RateCueTests/ListenersChoiceTests.swift) | The listener's click on that option: that it sets the device for the track that plays, turned on and turned off, that RateCue does so for nothing else, that the click is not lost while Music is paused or plays a stream it dropped the track to, that a track in its last two seconds is left to the next one, how long the write has, and that it is held to the guards of every other. |
+| [`ListenersChoiceTests.swift`](Tests/RateCueTests/ListenersChoiceTests.swift) | The listener's click on an option that says what the device is given: that each of the three sets the device for the track that plays, that no other option does, nor turning the switcher or **Match Bit Depth** off, nor opening RateCue, that the click is not lost while Music is paused or plays a stream it dropped the track to, that a track in its last two seconds is left to the next one, how long the write has, that it is held to the guards of every other and goes by the decoder's report, and what becomes of a write that is under way. |
 | [`DeviceMatchTests.swift`](Tests/RateCueTests/DeviceMatchTests.swift) | Whether the device has the format of the track: a match, a difference and the three that are on purpose, each with its words, what counts with **Match Bit Depth** off and on a device that does not offer the track's depth, every case in which RateCue does not say, and the fields in `menu-status` and in `ratecue_get_format`. |
 | [`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift) | The level Music gives a track by Sound Check: the record as logged and what is not one, which item it belongs to at a skip, a seek, a change of rate and a track that follows on the same queue, a change inside a track, when the arrow and the line show and what they say, the session log lines, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`ResourceUseTests.swift`](Tests/RateCueTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |

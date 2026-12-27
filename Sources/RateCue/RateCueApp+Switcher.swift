@@ -42,7 +42,7 @@ extension RateCueApp {
         let now = ProcessInfo.processInfo.systemUptime
         // An option the listener has just changed is carried out in the middle of a track, but not in its
         // last moments: the next one is prepared for then.
-        let askedFor = listenersChoice.counts(remaining: TrackChangeTiming.remaining(
+        let askedFor = listenersChoice.counts(for: source, remaining: TrackChangeTiming.remaining(
             position: sample.playback?.position, finish: sample.playback?.finish, sampleAge: now - sample.at
         ))
         let candidate = MIDISetupSwitchCandidate(
