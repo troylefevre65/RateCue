@@ -546,6 +546,17 @@ extension RateCueApp {
         }
         return evidence.agrees(withTrackRate: reportedRate) ? levelTracker.level(of: evidence.lifecycle) : nil
     }
+
+    /// The level Music has set for the item that follows on the audio queue playing now. `end` is when the
+    /// track playing is expected to end.
+    func followingMusicLevel(endingAt end: TimeInterval) -> Double? {
+        currentDecoderEvidence().flatMap { _, _, evidence in
+            levelTracker.level(
+                following: evidence.lifecycle,
+                endingAt: Date().addingTimeInterval(end - ProcessInfo.processInfo.systemUptime)
+            )
+        }
+    }
 }
 
 /// The decoder evidence worked out for one sample of Music and one state of the tracker.

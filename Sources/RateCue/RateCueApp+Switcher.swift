@@ -60,7 +60,7 @@ extension RateCueApp {
             // With a wait, the device is set for the stream Music set aside, not for the one it plays.
             streamDropped: wait == nil && streamDropped, askedFor: askedFor
         )
-        depthRoom.weigh(level: currentMusicLevel, volume: musicVolume, isOn: settings.givesDepthRoom)
+        depthRoom.weigh(item: lifecycle, level: currentMusicLevel, volume: musicVolume, isOn: settings.givesDepthRoom)
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate,
             enabled: settings.midiSetupSwitcher,
@@ -391,10 +391,13 @@ extension RateCueApp {
             playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint,
             writeDelay: trackEnd == nil ? 0 : TrackEndHold.maximumApproach
         )
-        // Music sets the level of an item as it begins, unless the item needs another sample rate and so an
-        // audio queue of its own. Until then it is taken to go on as it does with the one that is playing.
+        // Music's log has the level of the next item before the track ends: on the audio queue made for it, or
+        // on the one that is playing when it follows on that. After a skip or a step back Music has yet to set
+        // it, and until then it is taken to go on as it does with the item that is playing.
+        let level = levelTracker.level(prepared: upcoming.lifecycle)
+            ?? (command == nil ? followingMusicLevel(endingAt: boundary) : nil)
         depthRoom.weigh(
-            level: levelTracker.level(prepared: upcoming.lifecycle) ?? currentMusicLevel, volume: musicVolume,
+            item: upcoming.lifecycle, level: level, before: currentMusicLevel, volume: musicVolume,
             isOn: settings.givesDepthRoom
         )
         let decision = MIDISetupSwitcher.decide(
@@ -529,7 +532,7 @@ extension RateCueApp {
             source: .prebuffer, playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
         )
         // The track is played to its end after all. A device that was only given more bits for it keeps them.
-        depthRoom.weigh(level: nil, volume: nil, isOn: settings.givesDepthRoom)
+        depthRoom.weigh(item: nil, level: nil, volume: nil, isOn: settings.givesDepthRoom)
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
             playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now,

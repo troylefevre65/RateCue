@@ -16,6 +16,11 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **At Least 24 Bits When Music Changes the Level: a track Music leaves alone has its own bit depth.** With the option on, 0.11.2 leaves the device at 24 bits until another change is due, so a 16-bit track that Music plays at its own level has a device at 24 bits too. The bits do nothing for such a track, and RateCue is there to confirm that the device has the track's format. It has it now.
+  - **Between two tracks,** with **Switch Ahead of Track Change** on, the device is set before the second one begins. Music's log has the level of that one in time.
+  - **After a skip or a step back,** and for a track you start by hand, the level is known only as the track begins. The device then changes in the track's first moment, with a short silence. For a Schiit Eitr 2 that went from 24 to 16 bits, Core Audio's log has 0.14 seconds.
+  - **The device changes more often for it:** by Music's records of 74 tracks on two days, and for a device that was only computed, 32 times in place of 16. With the option off it is 35.
+  - **A track that Music turns down or up** has its 24 bits as before, and to its end. RateCue by itself still breaks into no track to give them. While the level is not known, the device stays as it is.
 - **Switch for the Stream Music Steps Up To (Beta)** knows another way in which Music starts a track below its best stream. Music also chooses a stream anew for a track that waits its turn. While it was paused on Dec 27, it took the next track down from 96 to 48 kHz after one slow moment of the connection, and back up 6 seconds into the track. With the option on, the device is given the better stream's format when such a track starts, and **Up Next** names it after `Music set aside`.
 
 All of this is checked by tests, with Music's own records of three such skips among them. **None of it has been seen in the running app yet.**

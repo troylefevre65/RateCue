@@ -131,10 +131,10 @@ public enum MusicLevel {
 /// A level can change in the middle of an item. Music sets Sound Check along with the item it prepares
 /// next, and the channel that is playing takes it at once.
 ///
-/// This is unverified evidence, as every record of Music's log is. It reaches the arrow in the menu bar,
-/// and the bit depth that a device is given along with a change (`DepthRoom`): no format is shown by it,
-/// and no device is changed for it while a track plays. A wrong level can cost a device nothing but bits
-/// it did not need.
+/// This is unverified evidence, as every record of Music's log is. It reaches the arrow in the menu bar
+/// and, with an option that is off by default, the bit depth that a device is given (`DepthRoom`). No format
+/// is shown by it. With that option, a device is changed for it ahead of a track or in a track's first moment. A
+/// wrong level can cost a device bits it did not need, or the room for one track.
 public struct MusicLevelTracker: Sendable {
     struct Level: Equatable, Sendable {
         let channel: String
@@ -172,6 +172,8 @@ public struct MusicLevelTracker: Sendable {
     /// How long before the report of an item that follows on the same queue its level is looked for,
     /// when RateCue does not know what played before it. Seen: 1.4 to 1.6 seconds.
     static let followLead: TimeInterval = 3
+    /// How long before the end of a track a level on its queue is taken for that of the item that follows.
+    static let setBeforeEnd: TimeInterval = 2
     /// The live stream and a read of the log can both deliver one record.
     private static let sameRecord: TimeInterval = 0.0005
 
@@ -283,10 +285,21 @@ public struct MusicLevelTracker: Sendable {
         return levels.last { $0.channel == channel }?.scale
     }
 
-    /// The level of an item that Music has prepared and not yet played. Nil for one that will follow on the
-    /// queue that is playing: Music sets the level of such an item as it begins.
+    /// The level of an item that Music has prepared and not yet played, on an audio queue of its own. Nil for
+    /// one that will follow on the queue that is playing: see `level(following:endingAt:)`.
     public func level(prepared lifecycle: String) -> Double? {
         guard let queue = ownQueues.last(where: { $0.lifecycle == lifecycle }) else { return nil }
         return levels.last { $0.channel == queue.channel }?.scale
+    }
+
+    /// The level of the item that will follow on the queue that is playing `lifecycle`, when Music has set it
+    /// already. It sets it on that queue shortly before the track ends, and logs it also when it is the one
+    /// the queue has: 20 times out of 20 on Dec 26 and 27, 2026, 1.4 to 1.6 seconds before the item was
+    /// reported, which is some 0.15 seconds more than before the predicted `end`.
+    public func level(following lifecycle: String, endingAt end: Date) -> Double? {
+        guard let channel = reports.last(where: { $0.lifecycle == lifecycle })?.channel,
+              let level = levels.last(where: { $0.channel == channel }),
+              end.timeIntervalSince(level.at) <= Self.setBeforeEnd else { return nil }
+        return level.scale
     }
 }
