@@ -22,8 +22,26 @@ struct OpenedInATrackTests {
         )
     }
 
-    private static func playback(_ track: String?, at position: Double?, _ state: Playback.State = .playing) -> Playback {
-        Playback(state: state, trackID: track, position: position, file: nil, reportedRate: 44_100)
+    /// The looks of one run, handed on as RateCue hands them on. Where Music plays to is known only while it plays,
+    /// as `PlaybackSample.collect` has it.
+    private struct Run {
+        private(set) var boundary = PanelBoundary()
+        private var before: PlaybackSample?
+
+        mutating func look(
+            _ at: TimeInterval, _ track: String?, at position: Double? = nil, _ state: Playback.State = .playing,
+            to route: [UInt32]? = [17], deviceChosen: Bool = false
+        ) {
+            let playback = track.map {
+                Playback(state: state, trackID: $0, position: position, file: nil, reportedRate: 44_100)
+            }
+            let look = PlaybackSample(
+                outputs: nil, playback: playback, format: nil, route: playback != nil && state == .playing ? route : nil,
+                message: "", at: at
+            )
+            boundary.note(look, before: before, deviceChosen: deviceChosen)
+            before = look
+        }
     }
 
     /// What becomes of a 44.1 kHz / 16-bit reading of the panel that is weighed at `now`.
@@ -43,63 +61,94 @@ struct OpenedInATrackTests {
     // MARK: - From when a reading of the panel counts
 
     @Test func aTrackThatPlaysAlreadyIsNotBrokenInto() {
-        var boundary = PanelBoundary()
-        boundary.note(look: 1_000, playback: Self.playback("A", at: 90), trackBefore: nil, deviceChanged: false)
-        #expect(boundary.at == 910)
-        #expect(Self.reading(boundary, now: 1_003).reason == .tooLate)
-        // What the next looks find of it is no beginning: its rate, a pause and the end of that.
-        boundary.note(look: 1_000.5, playback: Self.playback("A", at: 90.5), trackBefore: "A", deviceChanged: false)
-        #expect(Self.reading(boundary, now: 1_003).reason == .tooLate)
-        boundary.note(look: 1_010, playback: Self.playback("A", at: 100, .paused), trackBefore: "A", deviceChanged: false)
-        boundary.note(look: 1_020, playback: Self.playback("A", at: 100), trackBefore: "A", deviceChanged: false)
-        #expect(Self.reading(boundary, now: 1_022).reason == .tooLate)
+        var run = Run()
+        run.look(1_000, "A", at: 90)
+        #expect(run.boundary.at == 910)
+        #expect(Self.reading(run.boundary, now: 1_003).reason == .tooLate)
+        // What the next look finds of it, as its rate, is no beginning.
+        run.look(1_000.5, "A", at: 90.5)
+        #expect(run.boundary.at == 910)
+        #expect(Self.reading(run.boundary, now: 1_003).reason == .tooLate)
+    }
+
+    /// The look that finds Music playing again has a route, and the one before had none. That is no other device.
+    @Test func aPauseOfItIsNoBeginning() {
+        var run = Run()
+        run.look(1_000, "A", at: 90)
+        run.look(1_010, "A", at: 100, .paused)
+        run.look(1_020, "A", at: 100)
+        #expect(run.boundary.at == 920)
+        #expect(Self.reading(run.boundary, now: 1_022).reason == .tooLate)
+        // Nor is it one where Core Audio had no answer for the first look.
+        var late = Run()
+        late.look(1_000, "A", at: 90, to: nil)
+        late.look(1_000.5, "A", at: 90.5)
+        #expect(Self.reading(late.boundary, now: 1_002).reason == .tooLate)
     }
 
     @Test func theTrackAfterItIsSetAsBefore() {
-        var boundary = PanelBoundary()
-        boundary.note(look: 1_000, playback: Self.playback("A", at: 90), trackBefore: nil, deviceChanged: false)
-        boundary.note(look: 1_200, playback: Self.playback("B", at: 0.4), trackBefore: "A", deviceChanged: false)
-        #expect(boundary.at == 1_200)
-        #expect(Self.reading(boundary, now: 1_203).request?.depth == 16)
-        #expect(Self.reading(boundary, now: 1_204.1).reason == .tooLate)
+        var run = Run()
+        run.look(1_000, "A", at: 90)
+        run.look(1_200, "B", at: 0.4)
+        #expect(run.boundary.at == 1_200)
+        #expect(Self.reading(run.boundary, now: 1_203).request?.depth == 16)
+        #expect(Self.reading(run.boundary, now: 1_204.1).reason == .tooLate)
         // RateCue saw this one begin, so a pause of it is as it was before, and so is the first track met again.
-        boundary.note(look: 1_260, playback: Self.playback("B", at: 55), trackBefore: "B", deviceChanged: false)
-        #expect(boundary.at == 1_260)
-        boundary.note(look: 1_300, playback: Self.playback("A", at: 30), trackBefore: "B", deviceChanged: false)
-        #expect(boundary.at == 1_300)
+        run.look(1_250, "B", at: 50, .paused)
+        run.look(1_260, "B", at: 50)
+        #expect(run.boundary.at == 1_260)
+        run.look(1_300, "A", at: 30)
+        #expect(run.boundary.at == 1_300)
     }
 
     @Test func aTrackThatBeginsAsRateCueOpensIsSet() {
-        var boundary = PanelBoundary()
-        boundary.note(look: 1_000, playback: Self.playback("A", at: 0.5), trackBefore: nil, deviceChanged: false)
-        #expect(Self.reading(boundary, now: 1_003).reason == .ready)
+        var run = Run()
+        run.look(1_000, "A", at: 0.5)
+        #expect(Self.reading(run.boundary, now: 1_003).reason == .ready)
         // So is one that is started over, or that RateCue was opened for while Music was paused.
-        boundary.note(look: 1_100, playback: Self.playback("A", at: 0.25), trackBefore: "A", deviceChanged: false)
-        #expect(Self.reading(boundary, now: 1_103).reason == .ready)
-        var paused = PanelBoundary()
-        paused.note(look: 1_000, playback: Self.playback("A", at: 90, .paused), trackBefore: nil, deviceChanged: false)
-        paused.note(look: 1_050, playback: Self.playback("A", at: 90), trackBefore: "A", deviceChanged: false)
-        #expect(Self.reading(paused, now: 1_053).reason == .ready)
+        run.look(1_100, "A", at: 0.25)
+        #expect(Self.reading(run.boundary, now: 1_103).reason == .ready)
+        var paused = Run()
+        paused.look(1_000, "A", at: 90, .paused)
+        paused.look(1_050, "A", at: 90)
+        #expect(Self.reading(paused.boundary, now: 1_053).reason == .ready)
     }
 
-    /// To choose a device, or to connect one, is the listener's own act.
+    /// To choose a device, to connect one or to send Music to another is the listener's own act.
     @Test func aDeviceFoundInTheMiddleOfItIsSet() {
-        var boundary = PanelBoundary()
-        boundary.note(look: 1_000, playback: Self.playback("A", at: 90), trackBefore: nil, deviceChanged: false)
-        boundary.note(look: 1_030, playback: Self.playback("A", at: 120), trackBefore: "A", deviceChanged: true)
-        #expect(boundary.at == 1_030)
-        #expect(Self.reading(boundary, now: 1_033).reason == .ready)
+        var chosen = Run()
+        chosen.look(1_000, "A", at: 90)
+        chosen.look(1_030, "A", at: 120, deviceChosen: true)
+        #expect(chosen.boundary.at == 1_030)
+        #expect(Self.reading(chosen.boundary, now: 1_033).reason == .ready)
+        // It stays so when the next look finds the track's rate, a second later.
+        chosen.look(1_031, "A", at: 121)
+        #expect(Self.reading(chosen.boundary, now: 1_033).reason == .ready)
+        var sent = Run()
+        sent.look(1_000, "A", at: 90)
+        sent.look(1_030, "A", at: 120, to: [23])
+        #expect(Self.reading(sent.boundary, now: 1_033).reason == .ready)
+        // During a pause as well: Music plays to another device than it did before it.
+        var inAPause = Run()
+        inAPause.look(1_000, "A", at: 90)
+        inAPause.look(1_010, "A", at: 100, .paused)
+        inAPause.look(1_020, "A", at: 100, to: [23])
+        #expect(Self.reading(inAPause.boundary, now: 1_022).reason == .ready)
+        // At the very first look every device is a new one, and that is nobody's act.
+        var first = Run()
+        first.look(1_000, "A", at: 90, deviceChosen: true)
+        #expect(Self.reading(first.boundary, now: 1_003).reason == .tooLate)
     }
 
     @Test func withNoPositionTheLookCounts() {
-        var boundary = PanelBoundary()
-        boundary.note(look: 1_000, playback: Self.playback("A", at: nil), trackBefore: nil, deviceChanged: false)
-        #expect(boundary.at == 1_000)
-        boundary.note(look: 1_010, playback: nil, trackBefore: "A", deviceChanged: false)
-        #expect(boundary.at == 1_010)
+        var run = Run()
+        run.look(1_000, "A")
+        #expect(run.boundary.at == 1_000)
+        run.look(1_010, nil)
+        #expect(run.boundary.at == 1_010)
         // Seen again after a look that found nothing, a track is one met in the middle.
-        boundary.note(look: 1_012, playback: Self.playback("A", at: 60), trackBefore: nil, deviceChanged: false)
-        #expect(boundary.at == 952)
+        run.look(1_012, "A", at: 60)
+        #expect(run.boundary.at == 952)
     }
 
     // MARK: - The room for Music's changes of level, from one run to the next
@@ -117,9 +166,9 @@ struct OpenedInATrackTests {
         var before = DepthRoom()
         before.weigh(item: "A", level: 0.516, volume: 100, isOn: true)
         let old = Self.dac(96_000, 24), device = Self.dac(44_100, 24)
-        var boundary = PanelBoundary()
-        boundary.note(look: 900, playback: Self.playback("A", at: 0), trackBefore: nil, deviceChanged: false)
-        let given = Self.reading(boundary, now: 900.2, on: old, room: before, from: .decoder)
+        var run = Run()
+        run.look(900, "A", at: 0)
+        let given = Self.reading(run.boundary, now: 900.2, on: old, room: before, from: .decoder)
         #expect(given.request?.depth == 24)
         before.note(given, on: old)
         DepthRoom.Given.keep(before.given, in: defaults)
@@ -130,14 +179,14 @@ struct OpenedInATrackTests {
         #expect(next.given == before.given)
         next.weigh(item: "A", level: nil, volume: 100, isOn: true)
         #expect(next.explains(device, for: Format(rate: 44_100, depth: 16)))
-        boundary.note(look: 1_000, playback: Self.playback("A", at: 0), trackBefore: "A", deviceChanged: false)
+        run.look(1_000, "A", at: 0)
         for source in [MIDISetupEvidenceSource.panel, .decoder] {
-            #expect(Self.reading(boundary, now: 1_000.2, on: device, room: next, from: source).reason == .alreadyAligned)
-            #expect(Self.reading(boundary, now: 1_000.2, on: device, from: source).request?.depth == 16)
+            #expect(Self.reading(run.boundary, now: 1_000.2, on: device, room: next, from: source).reason == .alreadyAligned)
+            #expect(Self.reading(run.boundary, now: 1_000.2, on: device, from: source).request?.depth == 16)
         }
         // A track that Music leaves alone has its own depth, as in the run before.
         next.weigh(item: "B", level: 1, volume: 100, isOn: true)
-        #expect(Self.reading(boundary, now: 1_000.2, on: device, room: next, from: .decoder).request?.depth == 16)
+        #expect(Self.reading(run.boundary, now: 1_000.2, on: device, room: next, from: .decoder).request?.depth == 16)
     }
 
     @Test func whatWasKeptCountsForThatDeviceAtThatFormatAlone() throws {

@@ -571,8 +571,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let preferred = sample.preferredOutput(uid: preferredUID)
         audioChanges.update(preferred: preferred, musicPID: pid)
-        let routeChanged = previous?.route != sample.route || previousDevice?.objectID != preferred?.objectID
-            || previousDevice?.uid != preferred?.uid || appliedPreferenceGeneration != generation
+        let deviceChosen = previousDevice?.objectID != preferred?.objectID || previousDevice?.uid != preferred?.uid
+            || appliedPreferenceGeneration != generation
+        let routeChanged = previous?.route != sample.route || deviceChosen
         if playbackChanged || routeChanged || previous == nil {
             // A predicted write is meant to span the track change; everything else is tied to its epoch.
             if !midiSetupSwitchIsPredictive {
@@ -606,10 +607,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let trackID = sample.playback?.trackID { trackArrival = (trackID, sample.at, timing) }
             }
             playbackBoundary = sample.at
-            panelBoundary.note(
-                look: sample.at, playback: sample.playback, trackBefore: previous?.playback?.trackID,
-                deviceChanged: previous != nil && routeChanged
-            )
+            panelBoundary.note(sample, before: previous, deviceChosen: deviceChosen)
             epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))
             trace(.epoch, epoch: epoch)
             logEvidenceBackfilledEpoch = nil

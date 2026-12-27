@@ -44,17 +44,25 @@ public struct PanelBoundary: Equatable, Sendable {
     public private(set) var at: TimeInterval = 0
     /// The track that was playing when RateCue saw none before it.
     private var met: String?
+    /// The devices Music played to when it was last seen to play to any.
+    private var route: [UInt32]?
 
     public init() {}
 
-    /// Takes a look that begins something new: another track, a pause, another rate, another device. `trackBefore`
-    /// is what the look before showed, and `deviceChanged` is true when it found another device or route.
-    public mutating func note(look: TimeInterval, playback: Playback?, trackBefore: String?, deviceChanged: Bool) {
+    /// Takes a look that begins something new: another track, a pause or its end, another rate, another device.
+    /// `deviceChosen` is true when the look found another device chosen, or connected, than the one before.
+    ///
+    /// Where Music plays to is known only while it plays. So a look that finds it playing again after a pause has
+    /// a route where the one before had none, and that is no other route.
+    public mutating func note(_ look: PlaybackSample, before: PlaybackSample?, deviceChosen: Bool) {
+        let playback = look.playback
         if playback?.trackID != met {
-            met = trackBefore == nil && playback?.state == .playing ? playback?.trackID : nil
+            met = before?.playback?.trackID == nil && playback?.state == .playing ? playback?.trackID : nil
         }
-        at = look
-        if met != nil, !deviceChanged, let position = playback?.position { at -= max(0, position) }
+        // Another device in the middle of a track is the listener's own act: the track is then one like any other.
+        if before != nil, deviceChosen || (route != nil && look.route != nil && look.route != route) { met = nil }
+        route = look.route ?? route
+        at = look.at - (met == nil ? 0 : max(0, playback?.position ?? 0))
     }
 }
 
