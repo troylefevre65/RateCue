@@ -276,8 +276,16 @@ struct MenuBarBrandTests {
         }
     }
 
+    /// How far apart two colors are: the differences in red, green and blue, added up. In steps, because
+    /// as one expression it is more than the compiler on GitHub's Macs works out in its time.
     private func distance(_ one: UInt32, _ other: UInt32) -> Int {
-        [16, 8, 0].map { abs(Int(one >> $0 & 0xFF) - Int(other >> $0 & 0xFF)) }.reduce(0, +)
+        var sum = 0
+        for shift: UInt32 in [16, 8, 0] {
+            let first = Int((one >> shift) & 0xFF)
+            let second = Int((other >> shift) & 0xFF)
+            sum += abs(first - second)
+        }
+        return sum
     }
 
     /// The listener has to tell a volume slider that is not at full from what Music does to a station,
