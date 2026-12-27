@@ -24,8 +24,13 @@ public enum MIDISetupEvidenceSource: String, Sendable, Codable {
     /// display: a panel reading that disagrees with it does not move the device. Without that, a stream
     /// whose label is wrong had the device set from the report and then set again from the panel, which
     /// shows the label.
-    public func maySwitch(to format: Format, decoderReport report: Format?) -> Bool {
-        self != .panel || report == nil || report == format
+    ///
+    /// Nor does the panel move a device that is kept at the stream Music set aside for the track
+    /// (`waitingForStepUp`): the panel names the stream the track plays now, and the device is ahead of it.
+    public func maySwitch(
+        to format: Format, decoderReport report: Format?, waitingForStepUp: Bool = false
+    ) -> Bool {
+        self != .panel || (!waitingForStepUp && (report == nil || report == format))
     }
 }
 

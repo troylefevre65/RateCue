@@ -4,6 +4,20 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- **A skip could change the device twice, seconds into the track.** Heard on Dec 27, 2026, as two breaks of 0.7 seconds, 4 and 10 seconds after a skip. Where Music runs one player, a skip goes to an item it has made before. Music mostly logs that it starts that item to play, and left that record out for about one such item in seven. RateCue then gave Music's decoder report to no track, and the device followed the reading of Music's panel, seconds later. Music's order to render the item counts as well now, which is there for nearly every item.
+  - **A skip made while Music is paused** had the same fault in another form: the track stayed unconfirmed, and the device could stay at the rate of the track before. On the Mac where this was looked at, that was so three times from Dec 10 to 27.
+  - **A skip in the last seconds of a track** goes to the item Music is buffering already. That one is taken for the track now.
+- **After a long pause, a skip finds the device's next format again.** An item Music had queued more than an hour before no longer counted as the next one, so **Up Next** was empty and nothing was written ahead. Music goes on to the same item however long it was paused.
+- **A reading of Music's panel no longer sets the device back** while **Switch for the Stream Music Steps Up To (Beta)** keeps it at the better stream's format.
+
+### Changed
+
+- **Switch for the Stream Music Steps Up To (Beta)** knows another way in which Music starts a track below its best stream. Music also chooses a stream anew for a track that waits its turn. While it was paused on Dec 27, it took the next track down from 96 to 48 kHz after one slow moment of the connection, and back up 6 seconds into the track. With the option on, the device is given the better stream's format when such a track starts, and **Up Next** names it after `Music set aside`.
+
+All of this is checked by tests, with Music's own records of three such skips among them. **None of it has been seen in the running app yet.**
+
 ## [0.11.2] - 2026-12-27
 
 What you switch acts at once, in the middle of a track too. A device that answers late is no longer taken for one that did not switch, and `menu-status` no longer takes RateCue for closed now and then while it runs. The update from 0.11.1 keeps the signature. **The log helper stays as it is,** unless it was installed before 0.11.0: then install it once more. The build number goes from 38 to 39.
@@ -25,7 +39,7 @@ What you switch acts at once, in the middle of a track too. A device that answer
 - **`menu-status` and the MCP adapter no longer say now and then that RateCue is not running while it is.** They ask macOS whether the process that wrote the snapshot is RateCue, and macOS's list of running applications leaves a program out for a moment that runs all the while. On the Mac where this was looked at, on Dec 27, 2026, it left RateCue out of one look in about 2,200. A script that asks every second, such as the README's, then took RateCue for closed. Such a look is checked at the kernel now, as RateCue has long done for Music.
 - **An automatic reading of Music's panel is no longer broken off by such a look.** With **Automatically Read Music Panel (Beta)** on, RateCue asks the same list for Music at every step of a reading. One look that missed it ended the reading with "Music's Now Playing view is unavailable.", and between the opening and the closing it left Music's Lossless panel open. The kernel is asked now, here and in the look after a write of **Auto Switch Sample Rate**. A click on **Monitor Apple Music** and the `playback` command go by the Music that RateCue follows already.
 
-All of this is checked by tests. **None of it has been seen in the running app yet.**
+All of this is checked by tests. **None of it had been seen in the running app when it was released.** Seen since: on Dec 27, 2026, **At Least 24 Bits When Music Changes the Level** was turned on 11 seconds into a 16-bit track. The device went to 24 bits in the same second, with 0.12 seconds of silence by Core Audio's log.
 
 ## [0.11.1] - 2026-12-27
 
