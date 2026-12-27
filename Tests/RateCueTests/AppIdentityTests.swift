@@ -36,6 +36,35 @@ import Testing
         #expect(AppExchange.notification.rawValue == "org.ratecue.RateCue.appRequest")
     }
 
+    @Test func aMenuAppThatMacOSLeavesOutForAMomentIsStillRunning() {
+        var asked: [pid_t] = []
+        func isMenuApp(listed: String?, runs end: String?) -> Bool {
+            AppIdentity.isMenuApp(8756, listed: { _ in listed }, runs: { asked.append($0); return end == $1 })
+        }
+        #expect(isMenuApp(listed: "org.ratecue.RateCue", runs: nil))
+        #expect(asked.isEmpty, "the list has it, and that is enough")
+        // As on Dec 27, 2026: nobody in the list at that number for one look, and RateCue's process there all the while.
+        #expect(isMenuApp(listed: nil, runs: "/RateCue.app/Contents/MacOS/RateCue"))
+        #expect(asked == [8756])
+        // It has quit, or another program has its number.
+        #expect(!isMenuApp(listed: nil, runs: nil))
+        #expect(!isMenuApp(listed: nil, runs: "/Music.app/Contents/MacOS/Music"))
+        asked = []
+        #expect(!isMenuApp(listed: "com.apple.Music", runs: "/RateCue.app/Contents/MacOS/RateCue"))
+        #expect(asked.isEmpty, "an application of another name is not RateCue, whatever it runs")
+    }
+
+    @Test func theKernelSaysWhatAProcessRuns() {
+        var size = UInt32(4 * MAXPATHLEN)
+        var path = [CChar](repeating: 0, count: Int(size))
+        #expect(_NSGetExecutablePath(&path, &size) == 0)
+        let name = URL(fileURLWithPath: String(cString: path)).lastPathComponent
+        #expect(RunningProgram.runs(getpid(), "/" + name))
+        #expect(!RunningProgram.runs(getpid(), "/RateCue.app/Contents/MacOS/RateCue"))
+        // No process has these numbers.
+        for nobody: pid_t in [0, -1, .max] { #expect(!RunningProgram.runs(nobody, "")) }
+    }
+
     @Test func preferencesSavedUnderTheEarlierIdentifierAreCopiedOnce() throws {
         try withDomains { earlier, current in
             try SettingsStore(domain: earlier).apply([.monitorMusic(true), .device("UID-earlier"), .midiSetupPredictiveLead(150)])
