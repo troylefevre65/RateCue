@@ -7,7 +7,8 @@ import RateCuePolicy
 import Testing
 
 /// The bit depth a device is given for a track whose level Music changes: that it takes an option, which is
-/// off by default, when it is given, when it is kept, and that no track is broken into for it.
+/// off by default, when it is given, when it is kept, and that RateCue by itself breaks into no track for it.
+/// The listener's own click on the option, which acts at once, is in `ListenersChoiceTests`.
 struct DepthRoomTests {
     private static let rates = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000]
 
@@ -98,14 +99,14 @@ struct DepthRoomTests {
         #expect(player.device.physicalFormat?.bitDepth == 24)
         #expect(player.room.isGiven(to: player.device))
         player.isOn = false
-        // The track that plays began a minute ago. The device stays where it is until the next one.
+        // The device has the room no more, and the next track gives it its own depth at the latest.
         player.room.weigh(level: 0.531, volume: 100, isOn: false)
         #expect(!player.room.isGiven(to: player.device))
-        #expect(Self.decide(44_100, 16, on: player.device, player.room, from: .decoder, now: 160).reason == .tooLate)
         player.play(44_100, 16, ahead: true, begun: true)
         #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
         #expect(!player.written.contains { $0.insideATrack })
-        // So it is for a device that an earlier run, or 0.11.0, left at 24 bits.
+        // A device that an earlier run, or 0.11.0, left at 24 bits is not what the listener has just asked
+        // to be changed. The track that plays began a minute ago, and it is the next one that does it.
         #expect(Self.decide(44_100, 16, on: Self.dac(44_100, 24), DepthRoom(), from: .decoder, now: 160).reason == .tooLate)
         #expect(Self.decide(44_100, 16, on: Self.dac(44_100, 24), DepthRoom()).request?.summary == "44.1 kHz / 16-bit")
     }

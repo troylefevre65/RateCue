@@ -4,6 +4,14 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **At Least 24 Bits When Music Changes the Level acts at once.** Turn the option off while a track plays, and the device takes that track's own bit depth there and then. Turn it on, and a track Music turns down or up gives the device its 24 bits. 0.11.1 waits for the next track, so that a device could stand at 24 bits for a 16-bit track until its end, with the option off. The device is silent for a moment while it changes. For a Schiit Eitr 2 that went from 24 to 16 bits at an unchanged rate, Core Audio's log has 0.14 seconds.
+  - **With Music paused,** the change is made when the music goes on.
+  - **In the last two seconds of a track** it is left to the next one, which the device may be set for already.
+  - **By itself RateCue still breaks into no track for it.** Nor does it when **MIDI Setup Switcher** or **Match Bit Depth** is turned on: a track that is under way then is left as it is, as before.
+  - **For scripts,** `config set --midi-depth-room` and `ratecue_set_preference` do the same as the click.
+
 ### Fixed
 
 - **A device that answers late is no longer taken for one that did not switch.** After a change of sample rate a DAC starts again, and Core Audio keeps a question about its format waiting for that long. The answer, the right one, then came half a second after the deadline, and RateCue said `Predicted switch did not complete: Device format was not confirmed within the MIDI switch deadline.` On the Mac where this was looked at, that was so for 52 of the 649 switches decided ahead of a track from Dec 4 to 26, 2026, all of them changes of rate. In 51 of the 52 the device had taken the format. An answer now counts when it was asked for before the deadline. The session log and `predictedSwitch` in `menu-status` say what happened. And when the next track does not come after all, the device goes back to the format of the one that plays on, which a switch taken for not completed left undone. What is written to a device, and when, did not change, nor how long Music is paused for it.
