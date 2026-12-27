@@ -325,8 +325,8 @@ not an access control.
 | StreamWatch report | `developer report [--open]` | `ratecue_get_streamwatch_status` (whether it exists, and its age) |
 | Start, stop or restart collector/agent | `developer control` | `ratecue_streamwatch_control` (Developer Mode and control opt-in required) |
 | Choose, add, edit or remove the StreamWatch agent's model | `developer model list`, `use`, `add`, `edit`, `models`, `remove` | CLI and menu only: endpoints and API keys. Status reports where the model runs (`thisMac`, `localNetwork`, `internet`), never its host or key. |
-| RateCue Remote's helper: whether it runs, and its paired handsets | `remote status`, `remote handsets` | CLI and menu only: the names of the handsets |
-| Pair a handset, remove one | `remote pair`, `remote forget` | A person only: a paired handset controls Music, and the pairing's code is for whoever is at the Mac. |
+| RateCue Remote's helper: whether it runs, and its paired remotes | `remote status`, `remote handsets` | CLI and menu only: the names of the remotes |
+| Pair a remote, remove one | `remote pair`, `remote forget` | A person only: a paired remote controls Music, and the pairing's code is for whoever is at the Mac. |
 | Start, stop or restart RateCue Remote's helper | `remote control` | CLI and menu only |
 | Playback transport | `playback` | `ratecue_playback` (opt-in; routed through the app) |
 | First-track capture: restart, stop | `first-track-trace restart`, `stop` | `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture` (opt-in) |
@@ -386,7 +386,7 @@ stated reason:
 - **Network requests** (Check for Updates, and asking a hosted model
   endpoint): these are made only when a person asks.
 - **Endpoints and API keys** (the StreamWatch agent's models).
-- **RateCue Remote's helper**: the names of its handsets, pairing and removing a handset, and starting and stopping it stay with the menu and the command line. A paired handset controls Music.
+- **RateCue Remote's helper**: the names of its remotes, pairing and removing one, and starting and stopping it stay with the menu and the command line. A paired remote controls Music.
 - **Quit**: the helper cannot start the app again.
 - **Hardware trials** and anything that writes a device.
 

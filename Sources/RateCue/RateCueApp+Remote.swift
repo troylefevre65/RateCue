@@ -16,13 +16,13 @@ final class RemoteMenuOpening: NSObject, NSMenuDelegate {
     }
 }
 
-// RateCue Remote's helper in the menu: how it stands, its handsets, pairing one, and starting and
+// RateCue Remote's helper in the menu: how it stands, its remotes, pairing one, and starting and
 // stopping it. The helper is a program of its own, and the menu has nothing of it unless its app is
 // on this Mac.
 extension RateCueApp {
     /// Adds the helper's submenu to the menu being built, with the rows last read. The helper is asked
-    /// when the submenu opens, and not here: asked for its handsets, it looks at Music, as it does for
-    /// a handset that connects, and RateCue's menu is opened far more often than this part of it.
+    /// when the submenu opens, and not here: asked for its remotes, it looks at Music, as it does for
+    /// a remote that connects, and RateCue's menu is opened far more often than this part of it.
     func appendRemoteHelperMenu() {
         guard remoteHelper.isInstalled else {
             remoteMenu = nil
@@ -49,18 +49,18 @@ extension RateCueApp {
         if let problem = snapshot.problem { append(problem, line: .remoteProblem, to: remote) }
         remote.addItem(.separator())
         append(
-            remotePairingWindow?.isPairing == true ? "Pairing a Handset…" : "Pair a Handset…",
+            remotePairingWindow?.isPairing == true ? "Pairing a Remote…" : "Pair a Remote…",
             action: #selector(pairRemoteHandset), enabled: snapshot.canPair, to: remote
         )
         if !handsets.isEmpty {
-            let remove = NSMenu(title: "Remove Handset")
+            let remove = NSMenu(title: "Remove a Remote")
             for handset in handsets {
                 append(
                     "\(handset.name.isEmpty ? handset.id : handset.name)…",
                     action: #selector(removeRemoteHandset(_:)), to: remove
                 ).representedObject = handset.id
             }
-            append("Remove Handset", line: .removeHandset, to: remote).submenu = remove
+            append("Remove a Remote", line: .removeHandset, to: remote).submenu = remove
         }
         remote.addItem(.separator())
         append(
@@ -130,7 +130,7 @@ extension RateCueApp {
         guard let id = sender.representedObject as? String else { return }
         let name = remoteStatus?.handsets?.first { $0.id == id }?.name ?? ""
         let prompt = NSAlert()
-        prompt.messageText = "Remove \(name.isEmpty ? "this handset" : name)?"
+        prompt.messageText = "Remove \(name.isEmpty ? "this remote" : name)?"
         prompt.informativeText = "It can no longer control Music on this Mac until it is paired again."
         prompt.addButton(withTitle: "Remove")
         prompt.addButton(withTitle: "Cancel")
@@ -143,9 +143,9 @@ extension RateCueApp {
                 self.showRemoteHelper(snapshot)
                 switch outcome {
                 case .success:
-                    self.appendLog("RateCue Remote helper: a handset was removed")
+                    self.appendLog("RateCue Remote helper: a remote was removed")
                 case let .failure(error):
-                    self.alert("The handset could not be removed", detail: error.localizedDescription)
+                    self.alert("The remote could not be removed", detail: error.localizedDescription)
                 }
             }
         }
@@ -158,7 +158,7 @@ extension RateCueApp {
         let window = remotePairingWindow ?? RemotePairingWindow(
             open: { [remoteHelper] in try remoteHelper.pairing() },
             paired: { [weak self] in
-                self?.appendLog("RateCue Remote helper: a handset was paired")
+                self?.appendLog("RateCue Remote helper: a remote was paired")
                 self?.refreshRemoteHelper()
             },
             ended: { [weak self] in

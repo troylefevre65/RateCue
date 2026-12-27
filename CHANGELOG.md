@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-27
+
+A skip sets the device once, and in time. With the 24-bit option on, a track that Music leaves alone has its own bit depth. What pairs with RateCue Remote's helper is called a remote, and twelve digits pair it with nothing left to compare. And `menu-status` says when Music has paused for an error of its own. The update from 0.11.2 keeps the signature. **An account that reads through the log helper** installs it once more for that last one, and all else works without it. The build number goes from 39 to 40.
+
 ### Fixed
 
 - **A slow skip could change the device three times.** Heard on Dec 27, 2026, as a break half a second into the track. RateCue gives the device the next track's format as soon as Music logs a skip. One second later it asked whether the skip had come to anything, and where Music still named the track before, it set the device back. That held the next track up further, and once it had begun the device changed again. Music can take more than a second to start a track with another sample rate. On the Mac where this was looked at, RateCue had set the device back on 16 of 208 skips and steps back in the month to that day, and Music had gone on to the next track each time. It waits four seconds now.
@@ -22,6 +26,9 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
   - **The device changes more often for it:** by Music's records of 74 tracks on two days, and for a device that was only computed, 32 times in place of 16. With the option off it is 35.
   - **A track that Music turns down or up** has its 24 bits as before, and to its end. RateCue by itself still breaks into no track to give them. While the level is not known, the device stays as it is.
 - **Switch for the Stream Music Steps Up To (Beta)** knows another way in which Music starts a track below its best stream. Music also chooses a stream anew for a track that waits its turn. While it was paused on Dec 27, it took the next track down from 96 to 48 kHz after one slow moment of the connection, and back up 6 seconds into the track. With the option on, the device is given the better stream's format when such a track starts, and **Up Next** names it after `Music set aside`.
+- **What pairs with RateCue Remote's helper is called a remote now, and not a handset.** It can be an Apple TV or a tablet as well as a phone. In the **RateCue Remote** menu the rows are **Pair a Remote…**, **Remove a Remote** and **Remotes:**, and the pairing window, the questions, the tool tips and the session log have the same word. The window says where the code is typed: "Or type this code in the app, as on an Apple TV". Nothing else changes: the `remote handsets` and `remote forget <handset-id>` commands and the names in their JSON are as they were, and what is paired stays paired.
+- **The pairing window shows twelve digits to type, and leaves nothing to compare.** The check number was the same at every pairing, since it was made from the helper's certificate alone. With a helper after 0.3.16 the last six of the twelve digits say which Mac is meant, and are others each time. An app that takes all twelve sends the code to that Mac and to no other. The check number is there for an older app, which takes the first six alone and still asks for it. With an older helper the window is as it was.
+  - **`remote pair`** prints them as `digits`. The help of the `remote` commands says remote where it said handset.
 
 ### Added
 
@@ -639,6 +646,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.11.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.3
 [0.11.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.2
 [0.11.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.1
 [0.11.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.0

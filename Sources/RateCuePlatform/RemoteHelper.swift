@@ -20,6 +20,8 @@ public struct RemoteHelper: Sendable {
         case restart
     }
 
+    /// A remote that is paired with the helper: a phone, a tablet or an Apple TV with RateCue Remote's app.
+    /// The helper's command calls it a handset, and so do the names here. A person never reads that word.
     public struct Handset: Codable, Equatable, Sendable {
         public let id: String
         public let name: String
@@ -58,17 +60,23 @@ public struct RemoteHelper: Sendable {
         public var manageable: Bool { interfaceFound == RemoteHelper.interface }
     }
 
-    /// A pairing the helper has opened: what a handset reads with its camera, or is typed into it.
+    /// A pairing the helper has opened: what a remote reads with its camera, or is typed into it.
     public struct Pairing: Codable, Equatable, Sendable {
+        /// The first six of the digits. An older app takes these alone.
         public let code: String
-        /// The number a handset shows when it pairs by the typed code. It must match.
+        /// All twelve that a person types. The last six say which helper it is and are others at each pairing.
+        /// A remote sends the code only to the helper that they name, so there is nothing to compare. Nil from a
+        /// helper up to 0.3.16, which has the code alone.
+        public let digits: String?
+        /// The number a remote shows when it pairs by the code alone. It must match.
         public let check: String
         public let seconds: Int
         /// What the QR code holds. Nil when this Mac has no address on a home network.
         public let link: String?
 
-        public init(code: String, check: String, seconds: Int, link: String?) {
+        public init(code: String, digits: String? = nil, check: String, seconds: Int, link: String?) {
             self.code = code
+            self.digits = digits
             self.check = check
             self.seconds = seconds
             self.link = link
@@ -312,8 +320,8 @@ public struct RemoteHelper: Sendable {
         if let problem = object["error"] as? String { return .failed(problem) }
         if let pairing = object["pairing"] as? [String: Any], let code = pairing["code"] as? String {
             return .opened(Pairing(
-                code: code, check: pairing["check"] as? String ?? "", seconds: pairing["seconds"] as? Int ?? 120,
-                link: pairing["link"] as? String
+                code: code, digits: typed(pairing["digits"], beginningWith: code), check: pairing["check"] as? String ?? "",
+                seconds: pairing["seconds"] as? Int ?? 120, link: pairing["link"] as? String
             ))
         }
         if let paired = object["paired"] as? [String: Any] {
@@ -321,6 +329,14 @@ public struct RemoteHelper: Sendable {
         }
         if object["closed"] as? Bool == true { return .closed }
         return nil
+    }
+
+    /// The twelve digits to type, where the helper gave them. Of anything else the code alone is shown, which
+    /// every app takes.
+    private static func typed(_ digits: Any?, beginningWith code: String) -> String? {
+        guard let digits = digits as? String, digits.utf8.count == 12, digits.hasPrefix(code),
+              digits.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return nil }
+        return digits
     }
 
     private static func message(_ result: StreamWatchDeveloper.CommandResult) -> String {
@@ -434,7 +450,7 @@ extension RemoteHelper.Snapshot {
 
     /// The status rows of the RateCue Remote menu.
     public var statusLines: [String] {
-        ["Helper: \(statusText)", "Handsets: \(handsetsText)"]
+        ["Helper: \(statusText)", "Remotes: \(handsetsText)"]
     }
 
     /// What stands in the menu when the helper cannot be managed from this RateCue. Nil when it can.
@@ -456,6 +472,6 @@ extension RemoteHelper.Snapshot {
 extension RemoteHelper.Handset {
     /// A handset's row in the menu.
     public var menuTitle: String {
-        "\(name.isEmpty ? "A handset" : name): \(connected ? "connected" : "not connected")"
+        "\(name.isEmpty ? "A remote" : name): \(connected ? "connected" : "not connected")"
     }
 }

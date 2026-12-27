@@ -98,13 +98,13 @@ public enum RateCueCLI {
       developer model models <name>                List the models that endpoint offers.
       developer model remove <name>                Delete a saved model and its key.
       remote status                                Read RateCue Remote's helper: whether it is installed and
-                                                    running, the handsets paired with it, and whether this
+                                                    running, the remotes paired with it, and whether this
                                                     RateCue can manage it.
-      remote handsets                              List the handsets paired with the helper.
-      remote pair                                  Have the helper open a pairing for one handset, print its
-                                                    link and code, and wait until a handset pairs or the
-                                                    pairing runs out. Exit code 0 means a handset paired.
-      remote forget <handset-id>                   Remove a paired handset. Its token stops working at once.
+      remote handsets                              List the remotes paired with the helper.
+      remote pair                                  Have the helper open a pairing for one remote, print its
+                                                    link and the digits to type, and wait until a remote pairs
+                                                    or the pairing runs out. Exit code 0 means a remote paired.
+      remote forget <handset-id>                   Remove a paired remote. Its token stops working at once.
       remote control <start|stop|restart>          Control the helper's user LaunchAgent.
       log-format                                   Read current Music format events from unified logs.
       decoder-status [--last <seconds>]            Read Music's decoder lifecycles from unified logs: what is
@@ -776,7 +776,7 @@ public enum RateCueCLI {
         switch outcome.value {
         case .paired: return
         case let .failed(message): throw CommandError(message, exitCode: 1)
-        default: throw CommandError("The pairing closed with no handset paired.", exitCode: 1)
+        default: throw CommandError("The pairing closed with no remote paired.", exitCode: 1)
         }
     }
 
