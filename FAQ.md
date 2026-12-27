@@ -55,7 +55,7 @@ One side effect can be heard. When you put a track next while a station plays, M
 At most a little. It depends on the bit depth your DAC is set to, because a track that is turned down to 58% needs about one bit more to keep all of its detail.
 
 - **DAC set to 24 bits:** a 16-bit track has eight bits to spare, so none of its detail is lost.
-- **DAC set to 16 bits:** there is nothing to spare. At the lowest level seen, a bit and a half of the 16 is rounded away.
+- **DAC set to 16 bits:** there is nothing to spare. At the lowest level seen, 32%, nearly two of the 16 are rounded away. RateCue's menu says so: `14.3 of 16 Bits Get Through`.
 
 RateCue sets your DAC to the track's own format all the same, 16 bits for a 16-bit track, because that is what it is there to confirm. The arrow in the menu bar tells you when Music turns a track down or up.
 
@@ -69,9 +69,27 @@ A quiet track that Music turns up is not clipped: Music stops short of full scal
 
 No, and that is not planned. RateCue stays out of the sound: Music sends it straight to your DAC. To undo the change, RateCue would have to take in everything Music plays, multiply it back and play it itself, which its [specification](SPECIFICATION.md) rules out.
 
-It would be a risk as well. Music can change the level in the middle of a track, and a correction that came a moment late would play that moment too loud, by up to 9 dB at the levels seen so far.
+It would be a risk as well. Music can change the level in the middle of a track, and a correction that came a moment late would play that moment too loud, by up to 10 dB at the levels seen so far.
 
 If a station sounds too quiet, turn up your amplifier. To hear a track as it is, play it from its album or from a playlist.
+
+### What does "Loudness War" mean in the menu?
+
+That the track was mastered so loud that little is left of its peaks. No sample can be larger than full scale. To make a track louder than that allows, its peaks are pressed down and everything else is brought up to them. For years records were made that way to sound louder than the next one, and that race is called the loudness war. Apple's [brief for mastering engineers](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf) names it too.
+
+RateCue says it from −9 LUFS on. LUFS is a measure of how loud a whole track is on average, and closer to 0 is louder. Music brings the tracks of a station to −16, so it turns such a track down to 45% or less there.
+
+### Does a better format bring back what a loud master lost?
+
+No. What was pressed out of the peaks is not in the file, whether it is 16-bit at 44.1 kHz or 24-bit at 192 kHz. Nor does it come back when Music, or you, turn the track down. A 16-bit track whose peaks were left alone has more left of them than a loud master in 24 bits.
+
+What can help is another edition. The original and a remaster of one album are often mastered differently. Play both, and compare the line in RateCue's menu.
+
+### What is a dynamic master?
+
+One whose peaks stand far above its average, by 14 dB or more, and by 8 dB or more above its loudest three seconds. The second is there because a track with quiet passages has a low average, and can still be pressed flat where it is loud.
+
+RateCue says how much room the peaks were left. It does not say that the music is good, or that a loud master is bad: some artists want that sound. The numbers are Music's own, and RateCue measures nothing.
 
 ### Why does a track I expected to be lossless have no bit depth?
 

@@ -23,6 +23,8 @@ ratecue=./dist/RateCue.app/Contents/MacOS/RateCue
 - [Other rate switchers](#other-rate-switchers)
 - [Music's digital volume](#musics-digital-volume)
 - [Music's Sound Check](#musics-sound-check)
+- [How a track was mastered](#how-a-track-was-mastered)
+- [When Music pauses by itself](#when-music-pauses-by-itself)
 - [Processor and memory use](#processor-and-memory-use)
 - [Developer Mode](#developer-mode)
 - [RateCue Remote's helper](#ratecue-remotes-helper)
@@ -253,6 +255,8 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/TrackEndHold.swift`](Sources/RateCuePlatform/TrackEndHold.swift) | Where Music is paused for a device switch made at a track's end, and what becomes of the part of the track that is left. |
 | [`Sources/RateCuePlatform/MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift) | Music's own volume, as its scripting dictionary gives it, and the warning when it is below full scale. |
 | [`Sources/RateCuePlatform/MusicLevel.swift`](Sources/RateCuePlatform/MusicLevel.swift) | The level Music gives a track by Sound Check: which item a level in its log belongs to, and the warning when it is not 100%. |
+| [`Sources/RateCuePlatform/LevelBits.swift`](Sources/RateCuePlatform/LevelBits.swift) | How many of a track's bits get through to the device while Music turns the track down. |
+| [`Sources/RateCuePlatform/TrackMaster.swift`](Sources/RateCuePlatform/TrackMaster.swift) | How a track was mastered, by the loudness and the peak Music has of it: what is called the loudness war, what a dynamic master, and the words for both. |
 | [`Sources/RateCuePlatform/DeviceMatch.swift`](Sources/RateCuePlatform/DeviceMatch.swift) | Whether the device has the format of the track on display, why it may differ with nothing wrong, and the words for it on the **Status** line. |
 | [`Sources/RateCuePlatform/DepthRoom.swift`](Sources/RateCuePlatform/DepthRoom.swift) | With its option on, the bit depth a device is given for a track whose level Music changes, and when it has the track's own. |
 | [`Sources/RateCuePlatform/ListenersChoice.swift`](Sources/RateCuePlatform/ListenersChoice.swift) | The listener's click on an option that says what the device is given, until the device has been set by it. |
@@ -457,7 +461,7 @@ or switching path.
 
 ### The parser
 
-The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 15. The stream is started with this predicate and nothing wider:
+The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 16. The stream is started with this predicate and nothing wider:
 
 ```
 process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
@@ -469,6 +473,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
     OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime"
     OR eventMessage CONTAINS "fasb_log: ["
     OR eventMessage CONTAINS ", Sound Check o"
+    OR eventMessage CONTAINS "Loudness Info Dictionary"
     OR eventMessage CONTAINS "reason: error - identifier:PlaybackStopForError_"
     OR eventMessage == "play> cmd> skipNext command"
     OR eventMessage == "play> cmd> goBack command"
@@ -487,6 +492,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
 | File player report, file player pipeline and audio queue | `itemfig_ReportAudioPlaybackThroughFigLog`, `itemfig_createRenderTriplesForAudio` and `Creating AudioQueue with format` | What Music's file player says about an item it plays. See [A catalog track Music plays as a file](#a-catalog-track-music-plays-as-a-file). They are kept apart from the items of the streaming player. |
 | File player's scheduled end | `bossScheduleReachedEndCallbackForTime` | The item's tag alone, `I/XXX.NN`, and `endTime = N`, the position in the item at which the file player stops playing it. A record with `endTime = nan` is no end. See [The end of a track the file player plays](#the-end-of-a-track-the-file-player-plays). |
 | Level of an audio channel | `, Sound Check o`, for `on` or `off` | The channel's address, `ionc@0x…`, and `scalar N`, the number its samples are multiplied by. It names no item, and is not read when the channel renders offline or the record gives an error. The thread that logged it ties it to an item. See [Music's Sound Check](#musics-sound-check). |
+| Loudness of a track | `Loudness Info Dictionary` | From the part `main loudness parameters`: the loudness of the track, that of its loudest three seconds, and its highest peak. It names no item, and is not read without a loudness that a track can have. The level that follows it on the same thread ties it to one. See [How a track was mastered](#how-a-track-was-mastered). |
 | Pause for an error | `reason: error - identifier:PlaybackStopForError_` together with `STATE MACHINE: Received user event: UserEvent.pause ` | Only its time. It names no item and carries no track metadata. See [When Music pauses by itself](#when-music-pauses-by-itself). |
 
 - **The lifecycle tag** identifies one play of one queue item in this run of Music. It is not a track identifier, which is why a record has to be tied to a track by time.
@@ -535,7 +541,7 @@ Where RateCue reads is decided by `MusicLogAccess.source()` each time the feed s
 
 `logHelper` is `running` or `notRunning` in `menu-status` and in the MCP tool `ratecue_get_format` while RateCue reads through the helper. It is absent from `menu-status`, and null in the tool, for an account that reads the system log itself. Of this, the running app has shown `running` and the service's process identifier. A stopped service has been put only to the watch in the tests, since stopping the real one takes an administrator: the menu line, the log lines and the restart of the feed have not been seen in the running app.
 
-**A helper installed by an earlier release relays that release's records.** The predicate is written into the daemon's property list when the helper is installed, and the daemon runs with it until the helper is installed again. A record the parser has learned since does not reach such an account. The latest are the pause [Music makes by itself](#when-music-pauses-by-itself), which version 15 reads, the level of [Music's Sound Check](#musics-sound-check), which version 14 reads, and the scheduled end of a file player's item, which version 13 reads. `log-helper install` installs the helper again, and so do **Remove Log Helper…** and then **Install Log Helper…** in the menu. RateCue does not compare the installed predicate with its own, so nothing says that the helper is the older one. What an older helper costs is in the section for each record. `decoder-status` shows whether the last two arrive: `latestReport` has `soundCheckLevel` when the level does, and `latestFilePlayerReport` has `scheduledEndSeconds` when the scheduled end does. Nothing shows it for the pause, which is rare. No helper has been installed again for any of the three.
+**A helper installed by an earlier release relays that release's records.** The predicate is written into the daemon's property list when the helper is installed, and the daemon runs with it until the helper is installed again. A record the parser has learned since does not reach such an account. The latest are how [a track was mastered](#how-a-track-was-mastered), which version 16 reads, the pause [Music makes by itself](#when-music-pauses-by-itself), which version 15 reads, the level of [Music's Sound Check](#musics-sound-check), which version 14 reads, and the scheduled end of a file player's item, which version 13 reads. `log-helper install` installs the helper again, and so do **Remove Log Helper…** and then **Install Log Helper…** in the menu. RateCue does not compare the installed predicate with its own, so nothing says that the helper is the older one. What an older helper costs is in the section for each record. `decoder-status` shows whether three of the four arrive: `latestReport` has `master` when the loudness does and `soundCheckLevel` when the level does, and `latestFilePlayerReport` has `scheduledEndSeconds` when the scheduled end does. Nothing shows it for the pause, which is rare. No helper has been installed again for any of the four.
 
 The names, for a script or an administrator: the property list is `/Library/LaunchDaemons/org.ratecue.logfeed.plist`, and `launchctl print system/org.ratecue.logfeed` shows the service. `RateCue log-helper script install` and `script remove` print what is run.
 
@@ -2511,7 +2517,7 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `log-helper [status\|install\|remove]` | The [log helper](#the-log-helper), for an account that is not an administrator. `status` returns JSON: `installed`, `feedTrusted`, `daemon`, `accountIsAdministrator`, `source` (`systemLog` or `helper`), `lastWriteAt` and `feedPath`. `install` and `remove` ask macOS for an administrator's name and password, or run as they are when the command is run as root. |
 | `log-helper script <install\|remove>` | Print exactly what `install` or `remove` runs as root. |
 | `log-format` | Read the current Music format events from the unified log, as JSON. |
-| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log, for the last 900 seconds unless `--last` gives another number, 3600 at most: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported, with `scheduledEndSeconds` when the end that player scheduled for it was read. Each of the two reports has `soundCheckLevel`, the level [Music's Sound Check](#musics-sound-check) gives the item, in percent, when it was read. The report and the next format each carry `setAside` when Music set a better stream aside for the item: its rate and depth, and those of the stream chosen. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
+| `decoder-status [--last <seconds>]` | Read Music's decoder lifecycles from the unified log, for the last 900 seconds unless `--last` gives another number, 3600 at most: the most recent decoder report, with `dolbyAtmos` true when its item is a Dolby Atmos stream, the buffered or queued next format, or `upcomingDolbyAtmos` when what is next is such a stream, and the most recent item Music's file player reported, with `scheduledEndSeconds` when the end that player scheduled for it was read. Each of the two reports has `soundCheckLevel`, the level [Music's Sound Check](#musics-sound-check) gives the item, in percent, when it was read, and `master`, by which numbers [it was mastered](#how-a-track-was-mastered), when those were. The report and the next format each carry `setAside` when Music set a better stream aside for the item: its rate and depth, and those of the stream chosen. It does not interact with Music or audio hardware, and does not attribute the report to a track. |
 | `probe-format [--panel\|--fresh-panel]` | Read unqualified Music evidence without changing playback or the device: the track's rate and kind as Music gives them, with `kindSaysLossy` when the kind names a codec. `--panel` reads an open panel; `--fresh-panel` waits for the user to open it. |
 | `playback <play\|pause\|next>` | Send a Music playback command. |
 | `--make-qualification-kit <new-folder>`, `--make-fixtures <new-folder>` | Generate synthetic audio files in a new directory. The qualification kit also compares each ALAC file with its PCM reference. |
@@ -2519,7 +2525,7 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `soundCheckLevel` is what [Music's Sound Check](#musics-sound-check) multiplies the current track's samples by, in percent, absent when nothing plays or the level is not known, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher, about Music's volume and about the track's level are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the lossless stream Music dropped the current track from while it plays the track in a lossy one (`droppedFrom`, absent at every other time), the device kept at more bits than the track because Music changes the level of its tracks (`depthRoom`, true or absent; see [MIDI Setup Switcher](#midi-setup-switcher)), the preferred device's rate and bit depth, whether that is [the format of the track](#whether-the-device-has-the-tracks-format) (`deviceMatch` and `deviceMatchText`), when Music [paused by itself](#when-music-pauses-by-itself) because it could not play an item (`pausedForErrorAt`, absent at every other time), and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `soundCheckLevel` is what [Music's Sound Check](#musics-sound-check) multiplies the current track's samples by, in percent, absent when nothing plays or the level is not known, `bitsKept` is how many of the track's bits get through to the device while Music turns it down, absent when that is all of them or not known, `masterLoudness`, `masterLoudestPassage` and `masterTruePeak` say [how the track was mastered](#how-a-track-was-mastered), each absent when it is not known, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher, about Music's volume and about the track's level are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the lossless stream Music dropped the current track from while it plays the track in a lossy one (`droppedFrom`, absent at every other time), the device kept at more bits than the track because Music changes the level of its tracks (`depthRoom`, true or absent; see [MIDI Setup Switcher](#midi-setup-switcher)), the preferred device's rate and bit depth, whether that is [the format of the track](#whether-the-device-has-the-tracks-format) (`deviceMatch` and `deviceMatchText`), when Music [paused by itself](#when-music-pauses-by-itself) because it could not play an item (`pausedForErrorAt`, absent at every other time), and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -3058,12 +3064,13 @@ What else could have done it was looked at and was not there. Music's volume sto
 
 A station mixes albums that were mastered at very different loudness, and a listener would reach for the volume at every other track. So that is most likely why a station is levelled. It is inferred, and two things speak for caution: Apple's text does not say that a station has it with the setting off, and a playlist, which can mix albums just as much, was left alone.
 
-**By what rule.** Beside each level, Music's log gives the loudness and the peak that Music holds for the track. For each of 28 tracks of that day the level was the one that brings the track to −16 LUFS, to the three decimals the log has. A track that is quieter than that is turned up, and only until its true peak stands at −1 dB, so one with a loud moment in it stays at 1. The levels ran from 0.355, which is 9 dB quieter, to 1.286, which is 2.2 dB louder. RateCue reads neither the loudness nor the peak: it takes the level Music sets.
+**By what rule.** Beside each level, Music's log gives the loudness and the peak that Music holds for the track. For each of 28 tracks of that day the level was the one that brings the track to −16 LUFS, to the three decimals the log has. A track that is quieter than that is turned up, and only until its true peak stands at −1 dB, so one with a loud moment in it stays at 1. The levels ran from 0.355, which is 9 dB quieter, to 1.286, which is 2.2 dB louder. On Dec 27 it was so for 28 more, and the loudest track of that day, at −6 LUFS, was turned down to 0.316, which is 10 dB. RateCue takes the level Music sets and works none out. What it says of the loudness and the peak is in [the next section](#how-a-track-was-mastered).
 
 **What it does to the samples** is what a digital volume control does: see **Why full scale** in the section before. The products are rounded to the depth the device is set to, and the music comes closer to that rounding by as much as it is turned down:
 
 | Level | Change | In bits |
 | --- | --- | --- |
+| 0.316, the lowest seen, on Dec 27 | 10.0 dB down | 1.7 fewer |
 | 0.355, the lowest of the 28 tracks | 9.0 dB down | 1.5 fewer |
 | 0.473, a 16-bit track of 9:22 PM | 6.5 dB down | 1.1 fewer |
 | 0.579, the track in which it was first heard | 4.7 dB down | 0.8 fewer |
@@ -3075,13 +3082,15 @@ A station mixes albums that were mastered at very different loudness, and a list
 - **Nothing should be clipped.** A quiet track is turned up only until its true peak stands at −1 dB.
 - **RateCue does not choose the depth by the level,** unless the listener asks for it. It shows the arrow, and the device has the track's own format, which is what RateCue is there to confirm. With **At Least 24 Bits When Music Changes the Level** on, such a track gives the device at least 24 bits: **Room for Music's changes of level**, under [MIDI Setup Switcher](#midi-setup-switcher), has when it does and when it leaves the device alone.
 
+**How many bits get through** is worked out from that, by `LevelBits` ([`LevelBits.swift`](Sources/RateCuePlatform/LevelBits.swift)): the device's bits less one for every 6.02 dB down, or the track's own where that is fewer. A 16-bit track at 0.316 keeps 14.3 of its 16 bits on a device at 16 bits, and all of them on one at 24. It is not given for a track that is not turned down, for a lossy one, which has no bits of its own, while Music's own volume is below full scale, which takes more off, while the device differs from the track with nothing to account for it, and where one of the numbers is not known. RateCue Remote has the same rule.
+
 This is arithmetic. How Music rounds, and whether it adds dither, is not known, and nothing was captured.
 
 **Could it be undone?** The listener asked on Dec 26, 2026, whether RateCue could apply the opposite factor, if it knew the number exactly.
 
 - **How well the number is known.** Music's log gives it to three decimals. The levels that turn a track down lie on steps of a quarter of a decibel, as did all 26 different ones in one Mac's records by Dec 27, 2026, so the full number can be worked out from the three decimals: 0.579 is −4.75 dB, or 0.578762. A track that is turned up goes by its peak and lies on no such step.
 - **How well it would have to be known.** By arithmetic, with noise as loud as such tracks are and Music's product kept as a 32-bit float: divided by the full number and rounded to 16 bits, every sample of a 16-bit track came back. Divided by the three decimals, 52 to 95 of 100 came back wrong, by up to 17 steps. For loudness alone three decimals are plenty.
-- **RateCue does not do it and is not meant to.** Nothing it can set makes Music louder than full scale. It would have to take Music's sound in, change it and play it itself. [SPECIFICATION.md](SPECIFICATION.md) rules that out twice, as DSP and as the inspection of a protected stream. And Music changes the level inside a track now and then: undone a moment late, that moment is up to 9 dB too loud.
+- **RateCue does not do it and is not meant to.** Nothing it can set makes Music louder than full scale. It would have to take Music's sound in, change it and play it itself. [SPECIFICATION.md](SPECIFICATION.md) rules that out twice, as DSP and as the inspection of a protected stream. And Music changes the level inside a track now and then: undone a moment late, that moment is up to 10 dB too loud.
 
 **How it is read.** Core Audio logs each level from inside Music's process, in a public field:
 
@@ -3108,11 +3117,11 @@ MEMixerChannel.cpp:4988  ionc@0x7744ba5400 offline false, Sound Check on, flags 
 **What the listener sees**, while the level is not 100% and RateCue is set to switch:
 
 - An arrow after the format in the menu bar, `↓` or `↑`, in violet, where RateCue Remote has it with the number. It is not the `⚠`, which is for what the listener can put right, such as Music's volume slider: with a station nothing is known that stops this. The listener asked for the difference on the day it was found. The format keeps its color. **With a station playing, most of its tracks have an arrow.** With both at once both are shown, and the menu has a line for each.
-- A line in the menu under **Status**: **↓ Music Turns This Track Down to 58%…**, or **↑ Music Turns This Track Up to 129%…**. Resting the pointer on it says in three sentences what Music does. Choosing it says the same at more length, with the number, the difference in decibels and when Music leaves a track alone. The menu bar item's own tooltip gives the level as well.
+- A line in the menu under **Status**: **↓ Music Turns This Track Down to 58%…**, or **↑ Music Turns This Track Up to 129%…**. Where fewer than all of the track's bits get through to the device, it says how many: **↓ Music Turns This Track Down to 32%: 14.3 of 16 Bits Get Through…**. Resting the pointer on it says in three sentences what Music does. Choosing it says the same at more length, with the number, the difference in decibels and when Music leaves a track alone. The menu bar item's own tooltip gives the level as well.
 
 Whether or not RateCue switches, the session log has a line when Music begins to change the level and one when it stops. From one track of a station to the next there is none.
 
-`menu-status` carries `soundCheckLevel`, in percent like `musicVolume`: 58 for the 0.579 in the log. The MCP tool `ratecue_get_format` returns it, `decoder-status` gives it for the latest item of either player, and **Copy Diagnostics** has the line **Level of the track, by Music's Sound Check**. The line in the menu is shown when `switchesDevice` is true and `soundCheckLevel` is there and not 100. `menuTitle` then ends with the arrow, and begins with the `⚠` when a warning is due as well.
+`menu-status` carries `soundCheckLevel`, in percent like `musicVolume`: 58 for the 0.579 in the log. The MCP tool `ratecue_get_format` returns it, `decoder-status` gives it for the latest item of either player, and **Copy Diagnostics** has the lines **Level of the track, by Music's Sound Check** and **Bits of the track at the device**. `bitsKept` beside it is the number of bits that get through, 14.3 for that track, and is absent when all of them do or when it is not known. The line in the menu is shown when `switchesDevice` is true and `soundCheckLevel` is there and not 100. `menuTitle` then ends with the arrow, and begins with the `⚠` when a warning is due as well.
 
 **What it does not cover.** An account that reads through the [log helper](#the-log-helper) needs the helper installed again: one installed before version 14 of the parser does not relay the record, and the level is then not known. A level of 100% does not show that the samples reach the device unchanged: Music's volume, its equalizer and Sound Enhancer stand apart from it.
 
@@ -3138,6 +3147,94 @@ Where the format is confirmed and `soundCheckLevel` is missing, Music writes the
 - Another Mac, and any macOS but 27.3.1. Where Music does not log this record the level is not known, and nothing is shown.
 - Music running two players, as when it crossfades. Tested with made-up records only.
 - With a capture, that the samples at the device are the decoded ones times this number.
+
+## How a track was mastered
+
+A record can be made louder than it comes out by itself, and for years each was made louder than the last. That race is called the loudness war. The listener asked on Dec 27, 2026, that RateCue call it out, after Music had turned a track down to 32%. Beside each level, Music's log has what it takes to do that. RateCue shows it in a line under **Track Format** and changes nothing by it. The code is [`TrackMaster.swift`](Sources/RateCuePlatform/TrackMaster.swift).
+
+**What a loud master costs.** No sample can be larger than full scale. To make a track louder than its highest peak allows, the peaks are pressed down and all the rest is brought up to them. What was pressed out is not in the file. A higher sample rate or more bits do not give it back, and nor does playing the track at a lower volume. Apple's brief for mastering engineers, [Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf), says it so (page 4): trying to make a track louder than full scale allows "results in distortion caused by clipping and a loss in dynamic range". It names "the loudness wars" on the same page, and says that some feel the sound of loudness "can be an appropriate artistic choice for particular songs or albums".
+
+**The numbers are Music's own.** Core Audio logs from inside Music's process, in a public field, what Music holds of a track's loudness. This is the track's own part of such a record, of Dec 27, 2026:
+
+```
+AudioFormatCommon.cpp:308   Loudness Info Dictionary {
+    …
+    "main loudness parameters" =     {
+        "aa ebu loudness range" = 16;
+        "aa ebu max momentary loudness" = "-2";
+        "aa ebu max short-term loudness" = "-2.5";
+        "aa ebu top of loudness range" = "-2.75";
+        "aa itu loudness" = "-6";
+        "aa itu sample peak" = 0;
+        "aa itu true peak" = "0.84375";
+    };
+    "media kind" = Music;
+}
+```
+
+RateCue reads three of them. The album has a part of its own in the record, which is passed over:
+
+| In the record | What it is | In steps of |
+| --- | --- | --- |
+| `aa itu loudness` | How loud the whole track is on average, in LUFS, by the measure of [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770). Closer to 0 is louder. | 0.25 |
+| `aa ebu max short-term loudness` | How loud its loudest three seconds are, in LUFS: the short-term loudness of [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf) | 0.25 |
+| `aa itu true peak` | Its highest peak, in dB from full scale, with those between two samples. So it can stand above 0. | 1/32 |
+
+What they are is taken from their names, which are those of the two standards. The first agrees with what Music does by it: the [level it sets](#musics-sound-check) is the one that brings this loudness to −16 LUFS. Nobody has measured a track to compare.
+
+**What RateCue says.**
+
+| Line in the menu | When |
+| --- | --- |
+| **Loudness War: −6.0 LUFS, Peaks Only 6.8 dB Above Its Average…** | The loudness is −9 LUFS or more |
+| **Dynamic Master: −17.3 LUFS, Peaks 16.9 dB Above Its Average…** | The highest peak stands 14 dB or more above the loudness, and 8 dB or more above that of the loudest three seconds |
+| **Mastered at −12.8 LUFS, Peaks 11.8 dB Above Its Average…** | Neither |
+
+Choosing the line says the same at more length, with the loudest three seconds and what a loud master costs. The tooltip of the menu bar item names a master of the first two kinds. The menu bar itself does not change, and nor does any format, color or device. The line is there whether or not RateCue switches, because it is about the recording and not about this Mac: nothing in it can be put right here.
+
+**Why these three numbers.** No standard draws them. They are a choice, made with RateCue Remote, which has the same:
+
+- **−9 LUFS** is 7 dB louder than the −16 LUFS to which Music brings the tracks of a station, so Music turns such a track down to 45% or less there.
+- **14 dB above the average.** The distance is known as the peak-to-loudness ratio, which [EBU Tech 3343](https://tech.ebu.ch/docs/tech/tech3343.pdf) calls "a measure of micro-dynamics" (page 28). 14 dB is also the room that the K-14 scale of the mastering engineer Bob Katz leaves above its average. [A maker of meters](https://www.meterplugs.com/blog/2016/10/14/k-system-metering-101.html) gives that scale for most pop, rock and country.
+- **8 dB above the loudest three seconds.** The average counts the quiet passages too, so a track that has some can stand far below its peaks and still be pressed flat wherever it is loud. The same maker [gives 8 dB](https://www.meterplugs.com/blog/2017/05/18/crest-factor-psr-and-plr.html) as the least that the mastering engineer Ian Shepherd advises for the loudest parts of a song.
+
+**What was heard on one afternoon.** From noon to 4:09 PM on Dec 27, 2026, Music's log on the Mac mini had this record for 86 different tracks, most of them a station's:
+
+| Master | Tracks | Loudness, in LUFS | Highest peak above it, in dB | Above the loudest three seconds, in dB |
+| --- | --- | --- | --- | --- |
+| Loudness war | 9 | −9.0 to −6.0 | 6.8 to 8.6 | 3.3 to 6.4 |
+| Dynamic | 23 | −17.75 to −13.75 | 14.0 to 17.2 | 9.1 to 14.1 |
+| Neither | 54 | −14.75 to −9.25 | 9.0 to 13.9 | 5.2 to 11.5 |
+
+- **Every one of the nine** was turned down, to between 45% and 32%.
+- **The loudest,** at −6 LUFS, is the track in the record above. At its loudest it is at −2.5 LUFS, 3.3 dB under its highest peak. It has quiet passages too, or its average would stand higher yet.
+- **None of the 23** was dynamic by its average alone.
+- **36 of the 86** have a peak over full scale between two samples, by up to 2.6 dB. What a DAC makes of that is up to the DAC.
+
+**What the numbers do not say.**
+
+- **How good the master is otherwise,** or the music.
+- **Whether anything was pressed down at all.** A steady sound has small peaks by nature.
+- **How much is left in the loudest three seconds.** The highest peak of the track need not lie in them. Where it does not, it is less.
+
+**Which track they belong to.** The record names no item. It comes 0.02 to 1.7 ms before the level Music sets for the same track, from the same thread and with neither of the two records between, 30 times out of 30. So `MusicLevelTracker` keeps it with that level, and ties the level to an item as [Music's Sound Check](#musics-sound-check) has it. An item has the numbers its first level came with. A level that comes later, inside the track, is there for another item that Music prepares, and brings that one's numbers.
+
+`menu-status` carries `masterLoudness`, `masterLoudestPassage` and `masterTruePeak`, as Music has them and not rounded. Each is absent when it is not known. `decoder-status` gives them for the latest item of either player, as `loudness`, `loudestPassage` and `truePeak` in `master`. The MCP tool `ratecue_get_format` returns the three, and **Copy Diagnostics** has the line **Master of the track**.
+
+**What it does not cover.** An account that reads through the [log helper](#the-log-helper) needs the helper installed again: one installed before version 16 of the parser does not relay the record.
+
+**How to look again.** An update of Music or of macOS may change the record. `latestReport` in this command has `master` when it was read for the streamed item that reported last:
+
+```sh
+"$ratecue" decoder-status
+```
+
+**What has been checked, and what has not.** The record above is in the tests as Music logged it, with that of its album ([`TrackMasterTests.swift`](Tests/RateCueTests/TrackMasterTests.swift)). `decoder-status` from this build gave a track that was playing that afternoon the same three numbers as a separate reading of the log. Not checked:
+
+- The running app: the line in the menu, its explanation and the fields in `menu-status`.
+- The numbers themselves, against a measurement of a track.
+- An item Music's file player plays, a Dolby Atmos mix, and a track of the listener's own: whether Music has the numbers for those.
+- Another Mac, and any macOS but 27.3.1. Where Music does not log this record there is no line.
 
 ## When Music pauses by itself
 
@@ -3426,8 +3523,10 @@ By default the helper offers seven read-only tools:
   the device at more bits than the track (`depthRoom`), whether the device has
   the track's format by RateCue's own answer (`deviceMatch`), which other rate
   switchers are running, Music's own volume, the level Music's Sound Check gives
-  the track (`soundCheckLevel`), whether RateCue is set to change the device
-  itself, whether a confirmation rests on a stream label kept from an earlier
+  the track (`soundCheckLevel`) and how many of its bits get through to the
+  device then (`bitsKept`), how the track was mastered (`masterLoudness`,
+  `masterLoudestPassage`, `masterTruePeak`), whether RateCue is set to change the
+  device itself, whether a confirmation rests on a stream label kept from an earlier
   run, and RateCue's processor and memory use.
 - `ratecue_get_diagnostics`: the redacted menu snapshot, with the bit-depth
   model's scores.
@@ -3648,6 +3747,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | [`ListenersChoiceTests.swift`](Tests/RateCueTests/ListenersChoiceTests.swift) | The listener's click on an option that says what the device is given: that each of the three sets the device for the track that plays, that no other option does, nor turning the switcher or **Match Bit Depth** off, nor opening RateCue, that the click is not lost while Music is paused or plays a stream it dropped the track to, that a track in its last two seconds is left to the next one, how long the write has, that it is held to the guards of every other and goes by the decoder's report, and what becomes of a write that is under way. |
 | [`DeviceMatchTests.swift`](Tests/RateCueTests/DeviceMatchTests.swift) | Whether the device has the format of the track: a match, a difference and the three that are on purpose, each with its words, what counts with **Match Bit Depth** off and on a device that does not offer the track's depth, every case in which RateCue does not say, and the fields in `menu-status` and in `ratecue_get_format`. |
 | [`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift) | The level Music gives a track by Sound Check: the record as logged and what is not one, which item it belongs to at a skip, a seek, a change of rate and a track that follows on the same queue, a change inside a track, when the arrow and the line show and what they say, the session log lines, and the field in `menu-status` and in `ratecue_get_format`. |
+| [`TrackMasterTests.swift`](Tests/RateCueTests/TrackMasterTests.swift) | How a track was mastered: the record as Music logged it and what is not one, that it tells nothing of a format, which item it belongs to when the next one is prepared or another is put next, what is called the loudness war and what a dynamic master, the words, the bits that get through to a device while Music turns a track down, and the fields in `menu-status` and in `ratecue_get_format`. |
 | [`ResourceUseTests.swift`](Tests/RateCueTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/RateCueTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
 | [`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift) | A track Music gives no rate for: the file player's three records as Music logged them, the join that gives the rate, the tie to a track, what each codec code is taken to mean, the estimate and its rank below all other evidence, the rule that a lossy file leaves no Lossless panel to read, and the fields in `menu-status` and `ratecue_get_format`. The end of a track the file player plays: the record of the end it scheduled, as Music logged it on Dec 24, 2026, the item it belongs to, the report made ahead for the second of two such tracks, which end a write made ahead goes by and which queued item it takes, and where the boundary then falls. |

@@ -17,6 +17,8 @@ extension RateCueApp {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         append(version.map { "RateCue \($0)" } ?? "RateCue", line: .version)
         append("Track Format: \(display.text())", line: .trackFormat)
+        // Beside the format, since it is as much a part of what the track is, and no format shows it.
+        if let trackMaster { append(trackMaster.menuTitle, action: #selector(showTrackMaster)) }
         append("Evidence: \(display.certainty.rawValue)", line: .evidence)
         append(
             "Detection: rate "
@@ -40,7 +42,9 @@ extension RateCueApp {
         if let title = MusicVolume.menuTitle(for: musicVolume, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showMusicVolumeWarning))
         }
-        if let title = MusicLevel.menuTitle(for: musicLevel, rateCueSwitches: rateCueSwitches) {
+        if let title = MusicLevel.menuTitle(
+            for: musicLevel, rateCueSwitches: rateCueSwitches, bits: levelBits(display, sample: sample)
+        ) {
             append(title, action: #selector(showMusicLevelWarning))
         }
         if logHelperNotRunning {

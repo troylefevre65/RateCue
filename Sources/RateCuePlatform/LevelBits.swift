@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+
+/// How many of a track's bits get through to the device while Music turns the track down (`MusicLevel`).
+///
+/// Music multiplies every sample, and the products are rounded to the depth the device is set to. So every
+/// 6 dB that a track is turned down cost it one of the device's bits. A device with more bits than the track
+/// has room for that: at 24 bits, a 16-bit track can be turned down by 48 dB before it loses any of its own.
+///
+/// This is arithmetic. Nothing was captured, and how Music rounds is not known. RateCue Remote works it out
+/// by the same rule from the level in whole percent, so both have the same number: the levels that turn a
+/// track down lie a quarter of a decibel apart, and the nearest of those is taken.
+public struct LevelBits: Equatable, Sendable {
+    /// How much a track has to be turned down to cost it one bit, in dB: half the size.
+    static let decibelsPerBit = 20 * log10(2.0)
+
+    /// The bits that get through, with one decimal: no more than the track has.
+    public let kept: Double
+    /// The bits of the track, and those of the device.
+    public let track: Int
+    public let device: Int
+
+    /// Nil where there is nothing to say: while Music leaves the track alone or turns it up, or while the
+    /// level is not known. The same goes for a track with no bits of its own, a lossy one. With Music's own
+    /// volume below 100% more is taken off, and nobody has its rule. And where RateCue does not say how the
+    /// device stands, or says that it differs, as for a moment at a change of track, its bits are not the
+    /// ones the track plays with.
+    public init?(level: Double?, volume: Int?, track: Int?, device: Int?, match: DeviceMatch.Answer?) {
+        guard let level = MusicLevel.reading(level), MusicLevel.isChanged(level), level < MusicLevel.unchanged,
+              volume == MusicVolume.full, let track, let device, match == .matches || match == .onPurpose
+        else { return nil }
+        let down = (-20 * log10(level) * 4).rounded() / 4
+        let left = max(0, Double(device) - down / Self.decibelsPerBit)
+        kept = (min(Double(track), left) * 10).rounded() / 10
+        self.track = track
+        self.device = device
+    }
+
+    /// Whether the track loses any of its bits, by a tenth of one or more.
+    public var isLess: Bool { kept < Double(track) }
+
+    /// `14.3 of 16`.
+    public var text: String {
+        String(format: "%.1f of %d", locale: Locale(identifier: "en_US_POSIX"), kept, track)
+    }
+
+    /// What the explanation of Music's level says of it.
+    var sentence: String {
+        isLess ? "Of this track's \(track) bits, \(String(text.prefix { $0 != " " })) get through to the device."
+            : "The device has \(device) bits now, which is room for all \(track) of this track's."
+    }
+}

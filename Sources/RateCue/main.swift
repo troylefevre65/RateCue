@@ -96,6 +96,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// plays or Music's log did not say. The session log goes by the last one known.
     private(set) var musicLevel: Double?
     private var musicLevelLogged: Double?
+    /// How the current track was mastered: see `TrackMaster`. Nil when nothing plays or Music's log did not
+    /// say.
+    private(set) var trackMaster: TrackMaster?
     /// What Keep Alerts Off the Output Device found on the last pass.
     var alertsDecision = AlertsOutput.Decision.leave(.alertsDeviceUnknown)
     /// The name of the device macOS plays alerts and sound effects through.
@@ -953,6 +956,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + (OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
             + (MusicVolume.warning(for: musicVolume, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
             + (MusicLevel.warning(for: musicLevel, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
+            + (trackMaster.map { $0.kind == .other ? "" : " • \($0.explanation.title)" } ?? "")
         button.setAccessibilityLabel(
             panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
                 ?? display.spokenLabel(
@@ -1134,6 +1138,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// says when Music begins or stops changing it. A level that is not known has no line, so a pause
     /// and a change of track have none.
     private func noteMusicLevel() {
+        trackMaster = currentTrackMaster
         musicLevel = currentMusicLevel
         guard let musicLevel else { return }
         if let line = MusicLevel.logLine(from: musicLevelLogged, to: musicLevel) { appendLog(line) }
@@ -1141,8 +1146,23 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showMusicLevelWarning() {
-        guard let warning = MusicLevel.warning(for: musicLevel, rateCueSwitches: rateCueSwitches) else { return }
+        guard let warning = MusicLevel.warning(
+            for: musicLevel, rateCueSwitches: rateCueSwitches, bits: levelBits(formatDisplay(), sample: previous)
+        ) else { return }
         alert(warning.title, detail: warning.detail)
+    }
+
+    /// How many of the track's bits get through to the device while Music turns the track down.
+    func levelBits(_ display: FormatDisplay, sample: PlaybackSample?) -> LevelBits? {
+        LevelBits(
+            level: musicLevel, volume: musicVolume, track: display.format.depth,
+            device: previousDevice?.physicalFormat?.bitDepth, match: deviceMatch(display, sample: sample)?.answer
+        )
+    }
+
+    @objc func showTrackMaster() {
+        guard let explanation = trackMaster?.explanation else { return }
+        alert(explanation.title, detail: explanation.detail)
     }
 
     @objc func quit() { NSApp.terminate(self) }

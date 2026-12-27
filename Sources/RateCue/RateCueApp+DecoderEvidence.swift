@@ -90,8 +90,9 @@ extension RateCueApp {
                 continue
             }
             if levelTracker.ingest(event) { level = true }
-            // The level of a channel says nothing about a format, and starts nothing.
-            if event.kind == .levelSet { continue }
+            // The level of a channel says nothing about a format, and starts nothing. Nor does the loudness
+            // of the track it is for.
+            if event.kind == .levelSet || event.kind == .loudnessInfo { continue }
             // An item has started. A write that is holding Music at a track's end is told, so that it
             // does not move Music when its pause came after that end.
             if event.kind == .reported || event.kind == .fileReported {
@@ -128,7 +129,7 @@ extension RateCueApp {
             // How Music chose the item's stream. The tracker keeps it; it starts nothing.
             case .streamChosen: break
             // Taken above.
-            case .levelSet, .pausedForError: break
+            case .levelSet, .loudnessInfo, .pausedForError: break
             // Video items order rendering every few seconds; the tracker sets those records aside.
             case .prebuffered, .prebufferedLossy, .orderedRendering, .reported:
                 // The item Music holds ready behind the one playing starts nothing by reporting.
@@ -138,7 +139,7 @@ extension RateCueApp {
         }
         if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
         // A level can change in the middle of a track, with nothing else to bring the display up to date.
-        if level, currentMusicLevel != musicLevel { updateButton() }
+        if level, currentMusicLevel != musicLevel || currentTrackMaster != trackMaster { updateButton() }
         // Written at once, for whoever waits for it, and Music looked at.
         if stands {
             look = true
@@ -554,11 +555,17 @@ extension RateCueApp {
     /// The level Music plays the current track at: that of the item its decoder reported for the track,
     /// or its file player. Nil while nothing plays, when Music's log did not say, and when Music's track
     /// rate does not agree with the report, which may then be another track's.
-    var currentMusicLevel: Double? {
+    var currentMusicLevel: Double? { currentLevelledItem.flatMap { levelTracker.level(of: $0) } }
+
+    /// How the current track was mastered. Nil where its level would be not known either.
+    var currentTrackMaster: TrackMaster? { currentLevelledItem.flatMap { levelTracker.master(of: $0) } }
+
+    /// Music's tag for the item that the decoder or the file player reported for the current track.
+    private var currentLevelledItem: String? {
         guard let (_, reportedRate, evidence) = currentDecoderEvidence() else {
-            return currentFilePlayerEvidence().flatMap { levelTracker.level(of: $0.evidence.lifecycle) }
+            return currentFilePlayerEvidence()?.evidence.lifecycle
         }
-        return evidence.agrees(withTrackRate: reportedRate) ? levelTracker.level(of: evidence.lifecycle) : nil
+        return evidence.agrees(withTrackRate: reportedRate) ? evidence.lifecycle : nil
     }
 
     /// The level Music has set for the item that follows on the audio queue playing now. `end` is when the

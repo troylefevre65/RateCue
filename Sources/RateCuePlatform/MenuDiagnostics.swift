@@ -311,6 +311,17 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// and a level over 100 makes it louder. Absent when nothing plays, or Music's log did not say.
     /// `musicVolume` does not show it.
     public let soundCheckLevel: Int?
+    /// How many of the current track's bits get through to the device while Music turns the track down, with
+    /// one decimal: 14.3 of the 16 in `displayBitDepth`. It is what the menu line for the level gives, and
+    /// arithmetic (`LevelBits`). Absent while all of them do, and where RateCue cannot say.
+    public let bitsKept: Double?
+    /// How the current track was mastered, as Music holds it (`TrackMaster`): how loud it is on average and
+    /// in its loudest three seconds, in LUFS, and its highest peak in dB from full scale: -6, -2.5 and
+    /// 0.84375. The peak less the average is how far the peaks stand above it. Absent when nothing plays, or
+    /// Music's log did not say.
+    public let masterLoudness: Double?
+    public let masterLoudestPassage: Double?
+    public let masterTruePeak: Double?
     /// True while RateCue is set to change the device's format itself: MIDI Setup Switcher is on, or
     /// Auto Switch in a build that offers it. The warnings about another rate switcher, about Music's
     /// volume and about the track's level are shown only then, so with `otherRateSwitchers`,
@@ -373,7 +384,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil, resourceUse: ResourceReport? = nil,
         trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil,
         filePlayerCodec: String? = nil, musicVolume: Int? = nil, soundCheckLevel: Int? = nil,
-        switchesDevice: Bool? = nil,
+        bitsKept: Double? = nil, master: TrackMaster? = nil, switchesDevice: Bool? = nil,
         labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil, logHelper: String? = nil,
         displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil, stepUpWait: StepUp? = nil,
         droppedFrom: DroppedFrom? = nil, depthRoom: Bool? = nil, deviceMatch: DeviceMatch? = nil,
@@ -423,6 +434,10 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.alertsOnOutputDevice = alertsOnOutputDevice
         self.musicVolume = musicVolume
         self.soundCheckLevel = soundCheckLevel
+        self.bitsKept = bitsKept
+        self.masterLoudness = master?.loudness
+        self.masterLoudestPassage = master?.loudestPassage
+        self.masterTruePeak = master?.truePeak
         self.switchesDevice = switchesDevice
         self.labelFromEarlierRun = labelFromEarlierRun
         self.keptStreamLabels = keptStreamLabels

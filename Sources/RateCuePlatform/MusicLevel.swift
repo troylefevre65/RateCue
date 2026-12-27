@@ -60,11 +60,13 @@ public enum MusicLevel {
             + (isDown(level) ? "quieter" : "louder")
     }
 
-    /// The line in the menu, which begins with the arrow the menu bar shows. Nil at 100%, when the level
-    /// is not known, and while RateCue only shows the format.
-    public static func menuTitle(for level: Double?, rateCueSwitches: Bool) -> String? {
+    /// The line in the menu, which begins with the arrow the menu bar shows, and says what the track loses
+    /// of its bits where it loses any. Nil at 100%, when the level is not known, and while RateCue only shows
+    /// the format.
+    public static func menuTitle(for level: Double?, rateCueSwitches: Bool, bits: LevelBits? = nil) -> String? {
         guard let arrow = arrow(for: level, rateCueSwitches: rateCueSwitches), let level else { return nil }
-        return "\(arrow.symbol) Music Turns This Track \(isDown(level) ? "Down" : "Up") to \(rounded(level))%…"
+        let costs = bits.map { $0.isLess ? ": \($0.text) Bits Get Through" : "" } ?? ""
+        return "\(arrow.symbol) Music Turns This Track \(isDown(level) ? "Down" : "Up") to \(rounded(level))%\(costs)…"
     }
 
     /// What the menu line shows when the pointer rests on it.
@@ -73,13 +75,15 @@ public enum MusicLevel {
         + "tracks of a station also while it is off. The device is then not sent the samples Music decoded."
 
     /// What the menu line explains. Nil whenever that line is not shown.
-    public static func warning(for level: Double?, rateCueSwitches: Bool) -> (title: String, detail: String)? {
+    public static func warning(
+        for level: Double?, rateCueSwitches: Bool, bits: LevelBits? = nil
+    ) -> (title: String, detail: String)? {
         guard warns(level, rateCueSwitches: rateCueSwitches), let level else { return nil }
         let down = isDown(level)
         return ("Music turns this track \(down ? "down" : "up") to \(rounded(level))%", """
             Music evens out the loudness of tracks. It multiplies every sample of this one by \(factor(level)), which makes it \(difference(level)), before the audio reaches your output device. Music's volume slider does not show it. The rate and bit depth RateCue shows are still the track's, but the device is not sent the samples Music decoded.
 
-            Why it matters: the changed samples are rounded to the device's bit depth\(down ? ", which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise" : ""). \(DepthRoom.explanation)
+            Why it matters: the changed samples are rounded to the device's bit depth\(down ? ", which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise" : "").\(bits.map { " " + $0.sentence } ?? "") \(DepthRoom.explanation)
 
             Music calls this Sound Check, and does it to every track while Sound Check is on in its settings, under Playback. To the tracks of a station it does the same while Sound Check is off, and RateCue knows of no setting that stops that. So the menu bar shows an arrow for it. A \(MenuBarBrand.warning) stands for something you can put right, such as Music's volume slider below 100%. Played from its album or from a playlist, with Sound Check off, the track is left alone. RateCue changes nothing in Music.
             """)
@@ -131,6 +135,11 @@ public enum MusicLevel {
 /// A level can change in the middle of an item. Music sets Sound Check along with the item it prepares
 /// next, and the channel that is playing takes it at once.
 ///
+/// Just before each level, from the same thread, Music logs what it holds of the track's loudness, and works
+/// the level out from that. So the two belong to one item, and it says how the track was mastered
+/// (`TrackMaster`). An item has the one that its first level came with. A level that changes in the middle
+/// of an item can come with that of the item Music prepares next.
+///
 /// This is unverified evidence, as every record of Music's log is. It reaches the arrow in the menu bar
 /// and, with an option that is off by default, the bit depth that a device is given (`DepthRoom`). No format
 /// is shown by it. With that option, a device is changed for it ahead of a track or in a track's first moment. A
@@ -141,6 +150,13 @@ public struct MusicLevelTracker: Sendable {
         let at: Date
         let thread: UInt64?
         let scale: Double
+    }
+
+    /// What Music held of a track when it worked out the level that follows from the same thread.
+    struct Loudness: Equatable, Sendable {
+        let at: Date
+        let thread: UInt64?
+        let master: TrackMaster
     }
 
     /// An item was given an audio queue of its own, which plays on this channel.
@@ -167,7 +183,8 @@ public struct MusicLevelTracker: Sendable {
 
     static let levelCapacity = 128
     static let capacity = 48
-    /// How far apart a level and the start of its item can be logged. A millisecond was the most seen.
+    /// How far apart a level and the start of its item can be logged, and a level and what Music worked it
+    /// out from. A millisecond was the most seen for the first, and 1.7 for the second.
     static let pairWindow: TimeInterval = 0.05
     /// How long before the report of an item that follows on the same queue its level is looked for,
     /// when RateCue does not know what played before it. Seen: 1.4 to 1.6 seconds.
@@ -178,6 +195,7 @@ public struct MusicLevelTracker: Sendable {
     private static let sameRecord: TimeInterval = 0.0005
 
     private var levels: [Level] = []
+    private var loudnesses: [Loudness] = []
     private var ownQueues: [OwnQueue] = []
     private var pipelines: [Pipeline] = []
     private var reports: [Report] = []
@@ -203,6 +221,14 @@ public struct MusicLevelTracker: Sendable {
                 let pipeline = pipelines.remove(at: index)
                 note(OwnQueue(lifecycle: pipeline.lifecycle, at: pipeline.at, channel: channel))
             }
+        case .loudnessInfo:
+            guard let master = event.master else { return false }
+            let loudness = Loudness(at: event.at, thread: event.thread, master: master)
+            guard !loudnesses.contains(where: {
+                $0.thread == loudness.thread && $0.master == master && isSameRecord($0.at, event.at)
+            }) else { return false }
+            Self.insert(loudness, into: &loudnesses, limit: Self.levelCapacity, at: \.at)
+            return true
         case .prebuffered, .prebufferedLossy, .orderedRendering:
             // Music logs such a record for each animated cover its window shows, too. Those have no level.
             guard !event.lifecycle.isEmpty,
@@ -284,6 +310,20 @@ public struct MusicLevelTracker: Sendable {
     public func level(of lifecycle: String) -> Double? {
         guard let channel = reports.last(where: { $0.lifecycle == lifecycle })?.channel else { return nil }
         return levels.last { $0.channel == channel }?.scale
+    }
+
+    /// How the item was mastered, by what Music held of it when it gave the item its first level. Nil when
+    /// that was not seen.
+    public func master(of lifecycle: String) -> TrackMaster? {
+        for report in reports where report.lifecycle == lifecycle {
+            guard let channel = report.channel,
+                  let level = levels.last(where: { $0.channel == channel && $0.at <= report.at }),
+                  let loudness = loudnesses.last(where: {
+                      $0.thread == level.thread && (0...Self.pairWindow).contains(level.at.timeIntervalSince($0.at))
+                  }) else { continue }
+            return loudness.master
+        }
+        return nil
     }
 
     /// The level of an item that Music has prepared and not yet played, on an audio queue of its own. Nil for

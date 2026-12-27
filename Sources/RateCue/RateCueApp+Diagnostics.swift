@@ -150,6 +150,8 @@ extension RateCueApp {
             filePlayerCodec: currentFilePlayerCue?.codec,
             musicVolume: musicVolume,
             soundCheckLevel: MusicLevel.percent(musicLevel),
+            bitsKept: levelBits(display, sample: previous).flatMap { $0.isLess ? $0.kept : nil },
+            master: trackMaster,
             switchesDevice: rateCueSwitches,
             labelFromEarlierRun: display.certainty == .decoderConfirmed && confirmationRestsOnKeptLabel,
             keptStreamLabels: keptLabelsReport,
@@ -175,6 +177,7 @@ extension RateCueApp {
         let dolbyAtmosSignature = "\(snapshot.displayDolbyAtmos ?? false)|\(snapshot.upcomingDolbyAtmos ?? "")|"
             + "\(snapshot.depthRoom ?? false)|\(snapshot.deviceMatchText ?? "")|"
             + "\(snapshot.pausedForErrorAt?.timeIntervalSince1970 ?? 0)|"
+            + "\(snapshot.bitsKept ?? 0)|\(snapshot.masterLoudness ?? 0)|\(snapshot.masterTruePeak ?? 0)|"
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
             + "\(alertsOnOutputDevice.map(String.init) ?? "")|\(musicVolume ?? -1)|\(snapshot.soundCheckLevel ?? -1)|"
@@ -298,6 +301,8 @@ extension RateCueApp {
             Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))
             Music digital volume: \(MusicVolume.diagnosticsText(musicVolume))
             Level of the track, by Music's Sound Check: \(MusicLevel.diagnosticsText(musicLevel))
+            Bits of the track at the device: \(levelBits(formatDisplay(), sample: previous)?.text ?? "nothing taken off, or not known")
+            Master of the track: \(TrackMaster.diagnosticsText(trackMaster))
             \((resourceMeter.report?.diagnosticsLines ?? ["Processor and memory: no reading"]).joined(separator: "\n"))
             Status: \(status(sample: previous))
             """

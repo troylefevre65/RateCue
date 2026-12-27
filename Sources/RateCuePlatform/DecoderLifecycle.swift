@@ -49,6 +49,10 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// multiplies every sample by. It names no item: `lifecycle` is empty. `MusicLevelTracker` ties
         /// it to one.
         case levelSet
+        /// What Music holds of a track's loudness and of its highest peak: `master`. It is logged just before
+        /// the level that Music gives the track. It names no item and no channel: `lifecycle` is empty.
+        /// `MusicLevelTracker` ties it to one.
+        case loudnessInfo
         /// Music paused by itself, because of an error: it could not play the item it went to. It names no
         /// item: `lifecycle` is empty. See `MusicErrorPause`.
         case pausedForError
@@ -99,6 +103,8 @@ public struct MusicDecoderEvent: Equatable, Sendable {
     /// every sample of the channel by. Music uses an address again for a later channel.
     public let channel: String?
     public let scale: Double?
+    /// For `loudnessInfo`, how the track was mastered. Nil for every other record.
+    public let master: TrackMaster?
     /// The thread that logged the record. Two records from one thread a moment apart belong together
     /// where the time alone would not say so. Nil when the record was not read from a log.
     public private(set) var thread: UInt64?
@@ -107,7 +113,7 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil, fromPlayer: Bool = false,
         codec: String? = nil, pipeline: String? = nil, atmos: Bool = false, player: String? = nil,
         plays: Bool? = nil, setAsideRate: Int? = nil, setAsideDepth: Int? = nil, mediaEnd: Double? = nil,
-        channel: String? = nil, scale: Double? = nil, thread: UInt64? = nil
+        channel: String? = nil, scale: Double? = nil, master: TrackMaster? = nil, thread: UInt64? = nil
     ) {
         self.kind = kind
         self.lifecycle = lifecycle
@@ -125,6 +131,7 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         self.mediaEnd = mediaEnd
         self.channel = channel
         self.scale = scale
+        self.master = master
         self.thread = thread
     }
 
@@ -137,7 +144,7 @@ public struct MusicDecoderEvent: Equatable, Sendable {
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 15
+    public static let version = 16
     /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
     /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
@@ -154,7 +161,7 @@ public enum MusicDecoderEventParser {
     /// somebody asked for has `reason: user` there, and an identifier without the name before it.
     static let errorPause = "reason: error - identifier:PlaybackStopForError_"
     /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage CONTAINS ", Sound Check o" OR eventMessage CONTAINS "reason: error - identifier:PlaybackStopForError_" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage CONTAINS ", Sound Check o" OR eventMessage CONTAINS "Loudness Info Dictionary" OR eventMessage CONTAINS "reason: error - identifier:PlaybackStopForError_" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
     /// The latest end of an item that is read, in seconds: a day.
@@ -189,6 +196,7 @@ public enum MusicDecoderEventParser {
         if message.contains("Creating AudioQueue with format") { return audioQueue(message: message, at: at) }
         if message.contains("bossScheduleReachedEndCallbackForTime") { return fileEnd(message: message, at: at) }
         if message.contains(", Sound Check o") { return level(message: message, at: at) }
+        if message.contains("Loudness Info Dictionary") { return loudness(message: message, at: at) }
         if message.contains(errorPause) { return pauseForError(message: message, at: at) }
         let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
         let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
@@ -328,6 +336,34 @@ public enum MusicDecoderEventParser {
             of: #/ionc@(0x[0-9A-Fa-f]{1,16}) offline false, Sound Check o(?:n|ff)[^,]{0,40}, flags 0x[0-9A-Fa-f]+, err 0, scalar ([0-9]{1,3}\.[0-9]{1,6})$/#
         ), let scale = MusicLevel.reading(Double(match.2)) else { return nil }
         return MusicDecoderEvent(kind: .levelSet, lifecycle: "", at: at, channel: String(match.1), scale: scale)
+    }
+
+    /// What Music holds of a track's loudness. Core Audio logs it inside Music's own process, less than two
+    /// milliseconds before the level that Music gives the track by it, and from the same thread:
+    ///
+    ///     AudioFormatCommon.cpp:308   Loudness Info Dictionary {
+    ///         …
+    ///         "main loudness parameters" =     {
+    ///             "aa ebu max short-term loudness" = "-7.25";
+    ///             …
+    ///             "aa itu loudness" = "-10.25";
+    ///             "aa itu sample peak" = 0;
+    ///             "aa itu true peak" = "0.09375";
+    ///         };
+    ///         "media kind" = Music;
+    ///     }
+    ///
+    /// `main` is the track itself. A part named `album` has the same of its album, and is not read.
+    private static func loudness(message: String, at: Date) -> MusicDecoderEvent? {
+        guard let track = message.firstMatch(of: #/"main loudness parameters" = +\{([^{}]*)\}/#) else { return nil }
+        var values: [String: Double] = [:]
+        let number = #/"aa (itu loudness|itu true peak|ebu max short-term loudness)" = "?(-?[0-9]{1,3}(?:\.[0-9]{1,6})?)"?;/#
+        for match in track.1.matches(of: number) { values[String(match.1)] = Double(match.2) }
+        let master = TrackMaster(
+            loudness: values["itu loudness"], truePeak: values["itu true peak"],
+            loudestPassage: values["ebu max short-term loudness"]
+        )
+        return master.map { MusicDecoderEvent(kind: .loudnessInfo, lifecycle: "", at: at, master: $0) }
     }
 
     /// The record of a pause that Music makes by itself, because it could not play the item it went to:
@@ -1021,7 +1057,8 @@ public struct DecoderLifecycleTracker: Sendable {
             }
             insert(buffering, at: index)
         case .orderedRendering, .skipRequested, .backRequested, .fileReported, .filePipelineCreated,
-             .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet, .pausedForError:
+             .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet, .loudnessInfo,
+             .pausedForError:
             break
         case .reported:
             guard let rate = event.rate else { break }

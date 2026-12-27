@@ -235,7 +235,7 @@ Detail: [Music panel estimates](DEVELOPER-ENGINEER.md#music-panel-estimates). Te
 
 **Music levels the tracks of a station.** Seen on Dec 26 on the Mac mini, with macOS 27.3.1 and Music 1.7.3. What was seen is from Music's log, and [the guide](DEVELOPER-ENGINEER.md#musics-sound-check) has the evidence as a table.
 
-- **It turns them down or up by itself, with Sound Check off in its settings.** Each track had a level of its own, from 0.355, which is 9 dB quieter, to 1.286, which is 2.2 dB louder. In playlists and albums that day every level was 1. The volume read 100 throughout. Now and then a station's track is left at 1 as well: six of 38 on Dec 27.
+- **It turns them down or up by itself, with Sound Check off in its settings.** Each track had a level of its own, from 0.355, which is 9 dB quieter, to 1.286, which is 2.2 dB louder. In playlists and albums that day every level was 1. The volume read 100 throughout. Now and then a station's track is left at 1 as well: six of 38 on Dec 27. That day one went down to 0.316, by 10 dB.
 - **No setting is known that stops it.** Of the options Apple's guide lists for [Music's Playback settings](https://support.apple.com/guide/music/playback-settings-musdf855a1b/1.7/mac/27), one is for loudness, Sound Check: "Play all music and music videos at the same volume." Stations are not mentioned.
 - **Apple gives the reason for Sound Check itself:** "to prevent jarring volume changes while a device is shuffling songs" ([Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf), page 5). A station mixes albums that were mastered at very different loudness, so that is most likely why it is levelled. It is an inference. Apple's text does not say that a station has it with the setting off, and a playlist, which can mix albums just as much, was left alone.
 - **The level goes by the track's own loudness.** For each of 28 tracks of that day it was the one that brings the track to −16 LUFS, by the loudness Music's log gave beside it. A quieter track was turned up only until its true peak stood at −1 dB.
@@ -243,9 +243,15 @@ Detail: [Music panel estimates](DEVELOPER-ENGINEER.md#music-panel-estimates). Te
 - **The level is in the log before the track is heard.** Read for two hours of Dec 26 and two of Dec 27. An item that follows on the audio queue of the one before had its level 1.4 to 1.6 seconds before its decoder report, 20 times out of 20, also when it was the level that queue had already. One at another sample rate or bit depth gets a queue of its own ahead, and had its level 7 to 73 seconds before, 22 times out of 22. After a skip, a step back or a start by hand it came 0.03 to 0.11 seconds before the report.
 - **What it costs depends on the depth the device is set to.** At 9:22 PM a station's 16-bit track played at 0.473, 6.5 dB down, with the device at 16 bits. Rounded to 16 bits, that is one bit less of the track, and at 0.355 it is one and a half. A device at 24 bits has eight bits of room below a 16-bit track. This is arithmetic, and nothing was captured.
 
-What RateCue does: it reads the volume every two seconds and the level from Music's log and, while it is set to switch the device, warns when either is not 100%. It changes neither. Where it sets the device's bit depth, the device has the track's own all the same, unless the listener has turned on **At Least 24 Bits When Music Changes the Level**.
+**Music holds how loud each track was mastered.** Seen on Dec 27, on the same Mac.
 
-Detail: [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume) and [Music's Sound Check](DEVELOPER-ENGINEER.md#musics-sound-check). Tests: `MusicVolumeTests.swift`, `MusicLevelTests.swift`.
+- **It logs that beside the level,** 0.02 to 1.7 ms before it, 30 times out of 30: the track's loudness as a whole and at its loudest, its highest peak and the range of its loudness, and the same of its album. The names in the record are those of ITU-R BS.1770 and EBU R 128. Nobody has measured a track to compare.
+- **It is there for a track left at 1 as well.** Four that were played with a level of 1 had it, and so did one of a playlist on Dec 24.
+- **86 different tracks had it from noon to 4:09 PM,** most of them a station's: from −17.75 to −6 LUFS, with the highest peak 6.8 to 17.2 dB above that. Nine were at −9 LUFS or louder, and Music turned each of those down to between 45% and 32%. 23 had their peaks 14 dB or more above their loudness. 36 had a peak over full scale between two samples, by up to 2.6 dB.
+
+What RateCue does: it reads the volume every two seconds and the level from Music's log and, while it is set to switch the device, warns when either is not 100%. It changes neither. In its menu it shows how the track was mastered, and calls it the loudness war from −9 LUFS on. Where it sets the device's bit depth, the device has the track's own all the same, unless the listener has turned on **At Least 24 Bits When Music Changes the Level**.
+
+Detail: [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume), [Music's Sound Check](DEVELOPER-ENGINEER.md#musics-sound-check) and [How a track was mastered](DEVELOPER-ENGINEER.md#how-a-track-was-mastered). Tests: `MusicVolumeTests.swift`, `MusicLevelTests.swift`, `TrackMasterTests.swift`.
 
 ## 12. Music and a device that changes format
 
@@ -308,6 +314,7 @@ The last five are not in the guide. Each says what it rests on.
 - **Queues.** A queue changed while an item is prepared. The last track of a queue, after which Music prepares nothing. A track chosen in Music's window while RateCue holds no item for it. Shuffle and repeat.
 - **Remote commands.** The keyboard's media keys and Control Center. Only the iTunes Remote app was tried.
 - **Music's processing.** What Sound Enhancer and the equalizer do to the samples, and a capture of what the volume and Sound Check do.
+- **The loudness of other tracks.** Whether Music has it for one its file player plays, for a Dolby Atmos mix and for a track of the listener's own.
 - **What else Music levels.** The tracks that Autoplay adds after an album or a playlist, which mix albums as a station does: none was played on the evening of Dec 26. Live radio. Sound Check on in the settings: what Music logs then, and whether it gives a whole album one level, which Apple's text says it can.
 - **Languages.** Music's kinds and the panel's text were read in English only.
 - **Versions.** macOS other than 27.2 to 27.3. The Music version was read on one Mac.
