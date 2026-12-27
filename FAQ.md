@@ -63,6 +63,14 @@ If you would rather keep the detail, turn on **At Least 24 Bits When Music Chang
 
 A quiet track that Music turns up is not clipped: Music stops short of full scale. All of this is arithmetic, not a measurement at a DAC.
 
+### Could RateCue undo what Music does to a track?
+
+No, and that is not planned. RateCue stays out of the sound: Music sends it straight to your DAC. To undo the change, RateCue would have to take in everything Music plays, multiply it back and play it itself, which its [specification](SPECIFICATION.md) rules out.
+
+It would be a risk as well. Music can change the level in the middle of a track, and a correction that came a moment late would play that moment too loud, by up to 9 dB at the levels seen so far.
+
+If a station sounds too quiet, turn up your amplifier. To hear a track as it is, play it from its album or from a playlist.
+
 ### Why does a track I expected to be lossless have no bit depth?
 
 Music may be playing its Dolby Atmos mix. That is a separate, lossy stream, and Music plays it in place of the lossless one when its Dolby Atmos setting allows. RateCue names it as Dolby Atmos. To hear the lossless stereo stream, turn Dolby Atmos off in Music's settings under **Playback**. RateCue does not change Music's settings.
