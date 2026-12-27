@@ -441,12 +441,17 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return .holding
     }
 
+    /// Music's process now, nil when Music does not run. A look that misses it for a moment goes by the process found before.
+    func resolveMusicPID() -> pid_t? {
+        musicProcess.resolve(
+            lookup: NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID).first?.processIdentifier
+        )
+    }
+
     private func tick() async {
         guard reloadSettings() else { return }
         updateDecoderFeed()
-        let pid = musicProcess.resolve(
-            lookup: NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID).first?.processIdentifier
-        )
+        let pid = resolveMusicPID()
         if musicProcess.consecutiveFallbacks == 1 {
             appendLog("Music process lookup came back empty; still following the running Music process")
         }
@@ -649,9 +654,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let outcome = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
                 model.receive(outcome.disposition, for: request)
                 guard !Task.isCancelled, reloadSettings(), generation == preferenceGeneration else { return }
-                guard NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID).first?.processIdentifier == pid else {
-                    return
-                }
+                guard MusicProcessFollower.isMusic(pid) else { return }
                 if let readback = outcome.readback, readback.rate == request.rate {
                     _ = model.step(alignmentInput(readback: readback.rate), now: readback.at)
                     if let confirmedSample = outcome.verifiedSample, model.confirmedWrite == request {
@@ -1024,9 +1027,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             reply(.success(["status": status]))
         case .playback:
-            guard let command = request.argument,
-                  let pid = NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID)
-                      .first?.processIdentifier else { reply(.failure(.musicUnavailable)); return }
+            guard let command = request.argument, let pid = resolveMusicPID() else { reply(.failure(.musicUnavailable)); return }
             Task {
                 let outcome = await Task.detached { MusicObserver.transport(command, pid: pid) }.value
                 reply(outcome.map { .success($0.object) } ?? .failure(.musicUnavailable))

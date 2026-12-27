@@ -326,7 +326,9 @@ public enum MusicFormatPanel {
             check: {
                 try checkAutomaticInteraction(checkAvailability: {
                     guard !Task.isCancelled else { throw CancellationError() }
-                    guard NSRunningApplication(processIdentifier: pid) != nil else { throw AutomaticError.unavailable }
+                    // By the kernel's word: the list of running applications misses Music for a moment now and then, and a reading
+                    // broken off between the press and the close leaves Music's panel open.
+                    guard MusicProcessFollower.isMusic(pid) else { throw AutomaticError.unavailable }
                 }, validatePlayback: validatePlayback)
             },
             now: { ProcessInfo.processInfo.systemUptime },

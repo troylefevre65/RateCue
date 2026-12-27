@@ -654,9 +654,7 @@ public enum RateCueCLI {
 
     static func validMenuSnapshot(
         _ snapshot: MenuDiagnosticsSnapshot, now: Date, maximumAge: TimeInterval = 5,
-        isCurrentMenuProcess: (pid_t) -> Bool = { pid in
-            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == AppIdentity.bundleIdentifier
-        }
+        isCurrentMenuProcess: (pid_t) -> Bool = { AppIdentity.isMenuApp($0) }
     ) -> Bool {
         MenuDiagnosticsStore.isCurrent(snapshot, now: now, maximumAge: maximumAge,
                                        isCurrentMenuProcess: isCurrentMenuProcess)

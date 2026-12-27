@@ -124,7 +124,7 @@ extension RateCueApp {
             updatePreference(.monitorMusic(false))
             return
         }
-        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID).first?.processIdentifier else {
+        guard let pid = resolveMusicPID() else {
             alert("Open Music first", detail: "Start Apple Music, then enable monitoring to grant read-only Automation access.")
             return
         }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 @testable import RateCuePlatform
+import AppKit
 import ApplicationServices
 import Foundation
 import Testing
@@ -303,6 +304,17 @@ struct MusicPanelTests {
         #expect(result == reading)
         #expect(validations > 0)
         #expect(presses == 2)
+    }
+
+    @Test func anAutomaticReadIsOfMusicAlone() {
+        // An application that macOS's list has and that is not Music, such as the Finder, and this test's own process, which is
+        // not in that list. The kernel is asked and not the list, so nothing of either is looked at.
+        let another = NSWorkspace.shared.runningApplications.first { $0.processIdentifier > 0 && $0.bundleIdentifier != "com.apple.Music" }
+        for process in [another?.processIdentifier, getpid()].compactMap({ $0 }) {
+            #expect(throws: MusicFormatPanel.AutomaticError.unavailable) {
+                try MusicFormatPanel.readAutomatically(pid: process, validatePlayback: { Issue.record("asked about the playback") })
+            }
+        }
     }
 
     @Test func automaticReadDoesNotDismissIfCancelledDuringPlaybackValidation() {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 import RateCuePolicy
-import AppKit
 import Darwin
 
 public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
@@ -460,9 +459,7 @@ public struct MenuDiagnosticsStore: Sendable {
 
     public static func isCurrent(
         _ snapshot: MenuDiagnosticsSnapshot, now: Date, maximumAge: TimeInterval = 5,
-        isCurrentMenuProcess: (pid_t) -> Bool = { pid in
-            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == AppIdentity.bundleIdentifier
-        }
+        isCurrentMenuProcess: (pid_t) -> Bool = { AppIdentity.isMenuApp($0) }
     ) -> Bool {
         let age = now.timeIntervalSince(snapshot.snapshotAt)
         return (0...maximumAge).contains(age) && snapshot.processIdentifier > 0
@@ -477,9 +474,7 @@ public struct MenuDiagnosticsStore: Sendable {
     public static func readValidated(
         directory: URL = standardDirectory, now: Date? = nil,
         isCancelled: () -> Bool = { false },
-        isCurrentMenuProcess: (pid_t) -> Bool = { pid in
-            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == AppIdentity.bundleIdentifier
-        }
+        isCurrentMenuProcess: (pid_t) -> Bool = { AppIdentity.isMenuApp($0) }
     ) throws -> MenuDiagnosticsSnapshot {
         guard !isCancelled() else { throw ReadError.cancelled }
         let directoryFD = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)

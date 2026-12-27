@@ -29,13 +29,7 @@ public struct MusicProcessFollower: Sendable {
     }
 
     /// True while `pid` is a live process running Music's executable. Asks the kernel, not LaunchServices.
-    public static func isMusic(_ pid: pid_t) -> Bool {
-        guard pid > 0 else { return false }
-        var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        let length = Int(proc_pidpath(pid, &buffer, UInt32(buffer.count)))
-        guard length > 0, length <= buffer.count else { return false }
-        return String(decoding: buffer[..<length], as: UTF8.self).hasSuffix("/Music.app/Contents/MacOS/Music")
-    }
+    public static func isMusic(_ pid: pid_t) -> Bool { RunningProgram.runs(pid, "/Music.app/Contents/MacOS/Music") }
 }
 
 /// One run of Music: its process identifier and the moment that process started. The system uses an
