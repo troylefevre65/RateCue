@@ -6,7 +6,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.10.2.zip` from the [0.10.2 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.10.2) and double-click it to unzip.
+1. Download `RateCue-0.11.0.zip` from the [0.11.0 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.11.0) and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
 3. macOS asks whether to open RateCue, because it was downloaded. Confirm. You do this once. From 0.9.4 the download is signed with a Developer ID and notarized by Apple, which is what lets macOS open it. A download before 0.9.4 is not notarized, and macOS says it could not verify RateCue: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
@@ -126,7 +126,9 @@ If you use RateCue's **Developer Mode** with a hosted model, a profile matters m
 
 Quit RateCue from its menu, replace the app in Applications with the new one, and open it. Your settings are kept. macOS may ask you to approve the new version the same way as in step 3.
 
-**The update from 0.10.1 to 0.10.2 keeps the signature,** so macOS should keep what it allowed 0.10.1. That was not seen before 0.10.2 was released. The log helper stays as it is, unless it was installed before 0.9.5: then install it once more, as the paragraph on 0.9.5 says.
+**The update from 0.10.2 to 0.11.0 keeps the signature,** so macOS should keep what it allowed 0.10.2. That was not seen before 0.11.0 was released. **An account that uses the log helper installs it once more after the update,** with `RateCue log-helper install` and an administrator's name and password: 0.11.0 reads the level that Music gives a track, and no earlier helper relays that record. Until then 0.11.0 works as 0.10.2 did. It shows no arrow for such a track, and the device's depth goes by the track alone.
+
+**The update from 0.10.1 to 0.10.2 keeps the signature,** and macOS kept what it had allowed 0.10.1 on both Macs where this was looked at, on Dec 26, 2026. The log helper stays as it is, unless it was installed before 0.9.5: then install it once more, as the paragraph on 0.9.5 says.
 
 **The update from 0.10.0 to 0.10.1 keeps the signature,** and macOS kept what it had allowed 0.10.0 on both Macs where this was looked at, on Dec 26, 2026. The log helper stays as it is, unless it was installed before 0.9.5: then install it once more, as the paragraph on 0.9.5 says.
 
@@ -140,7 +142,7 @@ Seen on Dec 23, 2026, on a MacBook Air with macOS 27.3.1, where a build signed t
 
 Accessibility access, if you gave it, does not always come through an update. After one, choose **Music Evidence → Accessibility Access…**. If it says that access is not enabled, give it again. On macOS 27.3 follow [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273).
 
-Both outcomes have been seen on one Mac mini, in twelve updates: two on Dec 14, 2026, one on Dec 15, two on Dec 18, one each on Dec 20 and Dec 21, two on Dec 23, and one each on Dec 24, Dec 25 and Dec 26. It had macOS 27.3 for the first eight and 27.3.1 for the last four.
+Both outcomes have been seen on one Mac mini, in thirteen updates: two on Dec 14, 2026, one on Dec 15, two on Dec 18, one each on Dec 20 and Dec 21, two on Dec 23, one each on Dec 24 and Dec 25, and two on Dec 26. It had macOS 27.3 for the first eight and 27.3.1 for the last five.
 
 - **0.8.3 replaced 0.8.2, and the access was lost.** macOS still had the entry for 0.8.2 and did not take it for 0.8.3.
 - **0.8.4 replaced 0.8.3, and the access was kept.** It had been given to 0.8.3 that afternoon under **System & App Protection Override**, with Music as the app to control. RateCue said that access was enabled, and it still said so a day later. Nothing was given again. Music was read without the Automation prompt too. The first panel read with that access, on Dec 15, brought up a question from macOS: see [Accessibility access on macOS 27.3](#accessibility-access-on-macos-273).
@@ -150,9 +152,9 @@ Both outcomes have been seen on one Mac mini, in twelve updates: two on Dec 14, 
 - **0.9.2 replaced 0.9.1, and the access was kept.** On Dec 21, from the download, with Music paused. The two share a signature. RateCue said that access was enabled at its first reading, 19 seconds after it started. Nothing was given again. Music was read without the Automation prompt, and the settings were kept. No panel read has been seen with 0.9.2.
 - **0.9.3 replaced 0.9.2, and the access was kept.** On Dec 23, from the download, with Music paused. The two share a signature. RateCue said that access was enabled at its first reading, 15 seconds after it started. Nothing was given again. Music was read without the Automation prompt, and the settings were kept. No panel read has been seen with 0.9.3.
 - **0.9.4 replaced 0.9.3, and the access was kept.** On Dec 23, from the download, with Music paused. The signature changed, to the Developer ID's. RateCue said that access was enabled at its first reading, 51 seconds after it started. Nothing was given again. Music was read from the first second, and the settings were kept.
-- **0.9.5 replaced 0.9.4, 0.10.0 replaced 0.9.5, and 0.10.1 replaced 0.10.0, and the access was kept each time.** On Dec 24, Dec 25 and Dec 26, from the downloads, with Music playing. The four share a signature. RateCue said that access was enabled at its first reading, and nothing was given again. The settings were kept, but for the two that 0.10.0 no longer has. A MacBook Air with macOS 27.3.1 kept its access through the same three updates.
+- **0.9.5 replaced 0.9.4, 0.10.0 replaced 0.9.5, 0.10.1 replaced 0.10.0, and 0.10.2 replaced 0.10.1, and the access was kept each time.** On Dec 24, on Dec 25 and twice on Dec 26, from the downloads, with Music playing. The five share a signature. RateCue said that access was enabled at its first reading, and nothing was given again. The settings were kept, but for the two that 0.10.0 no longer has. A MacBook Air with macOS 27.3.1 kept its access through the same four updates.
 
-Why the first was lost and the others kept is not known. The signature of the download changed in the first two: the downloads 0.8.0 to 0.8.3 each have a signature of their own, and 0.8.4 carries the one the downloads up to 0.7.0 share. 0.8.5 carries it too, so the third update left the signature as it was. 0.9.0 carries it as well, and so did the build between, so the two updates of Dec 18 left it as it was too. 0.9.1 carries it, so the update of Dec 20 did the same. 0.9.2 and 0.9.3 carry it too, so the update of Dec 21 and the first of Dec 23 did as well. 0.9.4 changed it once more, and 0.9.5 to 0.10.2 carry the signature of 0.9.4. That the access came through the updates that kept the signature does not show that the signature is why: the second update changed it and kept the access as well, and so did the update to 0.9.4. What macOS logged at the update of Dec 20 points the same way. It still held the entry it made for 0.8.3, found that 0.9.1 did not match it, and answered no for that entry. It answered yes for its newer record of RateCue, the kind that lists the apps RateCue may control, and RateCue had the access. For Automation it checked the signature, and the signature matched. At the update to 0.9.3 it logged all of that again, and at the update of Dec 21 the same two answers about the access. Before macOS 27.3 the access was lost with an update: the notes for 0.8.3 record that on a MacBook Air with macOS 27.2.1. The [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged each time.
+Why the first was lost and the others kept is not known. The signature of the download changed in the first two: the downloads 0.8.0 to 0.8.3 each have a signature of their own, and 0.8.4 carries the one the downloads up to 0.7.0 share. 0.8.5 carries it too, so the third update left the signature as it was. 0.9.0 carries it as well, and so did the build between, so the two updates of Dec 18 left it as it was too. 0.9.1 carries it, so the update of Dec 20 did the same. 0.9.2 and 0.9.3 carry it too, so the update of Dec 21 and the first of Dec 23 did as well. 0.9.4 changed it once more, and 0.9.5 to 0.11.0 carry the signature of 0.9.4. That the access came through the updates that kept the signature does not show that the signature is why: the second update changed it and kept the access as well, and so did the update to 0.9.4. What macOS logged at the update of Dec 20 points the same way. It still held the entry it made for 0.8.3, found that 0.9.1 did not match it, and answered no for that entry. It answered yes for its newer record of RateCue, the kind that lists the apps RateCue may control, and RateCue had the access. For Automation it checked the signature, and the signature matched. At the update to 0.9.3 it logged all of that again, and at the update of Dec 21 the same two answers about the access. Before macOS 27.3 the access was lost with an update: the notes for 0.8.3 record that on a MacBook Air with macOS 27.2.1. The [developer guide](DEVELOPER-ENGINEER.md#music-panel-estimates) has what macOS logged each time.
 
 ### Updating to 0.5.0 from an earlier version
 
@@ -218,7 +220,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.10.2.zip
+shasum -a 256 ~/Downloads/RateCue-0.11.0.zip
 ```
 
 Compare the result with the SHA-256 on the release page.

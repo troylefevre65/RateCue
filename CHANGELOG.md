@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
+RateCue says when Music itself turns a track down or up, marks that apart from what you can put right, and gives the device no fewer than 24 bits for such a track. Music does this to the tracks of a station, with Sound Check off in its settings too. The update from 0.10.2 keeps the signature. **An account that uses the log helper installs it once more after the update:** an earlier one does not relay the record that all of this rests on. The build number goes from 36 to 37.
+
 ### Added
 
 - **RateCue says when Music itself turns a track down or up.** Music evens out the loudness of tracks, which it calls Sound Check: it multiplies every sample of a track by a number that goes by the track's loudness. Its volume control does not show it, and RateCue's warning about that volume stayed silent. While RateCue is set to switch the device, a violet arrow now stands at the left of the menu bar item, `↓` or `↑`, and the menu says **↓ Music Turns This Track Down to 58%…**, or **↑ Music Turns This Track Up to 129%…**. Choosing the line says what Music does, by how many decibels, and when it leaves a track alone.
@@ -47,6 +51,8 @@ Repairs for pairing a handset with RateCue Remote, and nothing else. **Pair a Ha
 
   Read in macOS's log on Dec 26, 2026, with 0.10.1 on a Mac mini with macOS 27.3.1: the window was ordered off the screen 10 milliseconds after the first click had opened it, and RateCue came to the front with the second click, eight seconds later. Checked by tests that the window comes forward before the helper is asked, and that it does not leave with its app. On that Mac a trial app in the background showed such a window as 0.10.1 opened it, not at all, and as it is opened now, before the windows of the app in front. **Not yet clicked in the running app.**
 
+Seen since the release. On Dec 26, 2026, the 0.10.2 download replaced 0.10.1 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.10.1. No setting changed on either. On the Mac mini the update took one second, inside a track, and Music played on through it. **The first click on Pair a Handset… was enough there:** RateCue came to the front, its window was on the screen 0.07 seconds later, and it stayed until it was closed. Still not seen: a second pairing in the same window, after a handset has paired.
+
 ## [0.10.1] - 2026-12-26
 
 Four repairs, a larger QR code for pairing a handset, and a FAQ. One repair is heard: when Music takes a track down to a lossy stream and back up, the device is left as it is, where it was silent twice. The other three are for those who use StreamWatch and for developers. The update from 0.10.0 keeps the signature, and the log helper stays as it is. **That first repair had not met its case on a device when this was released.** Music goes down when the connection fails it, which cannot be asked of it. The build number goes from 34 to 35.
@@ -86,6 +92,8 @@ Four repairs, a larger QR code for pairing a handset, and a FAQ. One repair is h
   Checked by a full run of `sh Scripts/check.sh`: the folder had as many files after it as before. Nothing in the app is changed.
 
 Seen since the release. On Dec 26, 2026, the 0.10.1 download replaced 0.10.0 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.10.0. On the MacBook Air RateCue reported the Accessibility access as enabled and nothing withheld by Music. On the Mac mini macOS asked nothing, and Music played on through the update, for which RateCue was away for one second. No setting changed on either.
+
+**The first repair met its case on the DAC that evening, with 0.10.2, which has it as it is here.** On the Mac mini a 96 kHz / 24-bit track went down to a lossy stream at 8:15:54 PM and stayed on it for 15 seconds. The device was at 96 kHz before, during and after, and macOS's log has no stop of it around that time. How those seconds sounded is not known.
 
 ## [0.10.0] - 2026-12-25
 
@@ -556,6 +564,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.11.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.0
 [0.10.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.2
 [0.10.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.1
 [0.10.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.0

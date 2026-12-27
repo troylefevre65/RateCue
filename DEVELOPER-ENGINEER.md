@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.10.2 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.11.0 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -2804,7 +2804,7 @@ A station mixes albums that were mastered at very different loudness, and a list
 - **A device at 16 bits** has no room below a 16-bit track, so this comes off the track's own 16. It is what happened up to 0.10.2 with **Match Bit Depth** on, which set the device to the track's depth. On that Mac mini it is on. The 16-bit track at 0.473 played with the device at 16 bits, and of the status records since Nov 29 with a 16-bit track and the device at 44.1 kHz, 1,346 have the device at 16 bits and 34 at more.
 - **A device at 24 bits** has eight bits of room below a 16-bit track, and the rounding stays below anything the track has. From a 24-bit track the same fraction of a bit comes off 24.
 - **Nothing should be clipped.** A quiet track is turned up only until its true peak stands at −1 dB.
-- **So RateCue gives the device at least 24 bits for such a track,** where it sets the bit depth, since the version after 0.10.2. [Room for Music's changes of level](#midi-setup-switcher) has when it does and when it leaves the device alone.
+- **So RateCue gives the device at least 24 bits for such a track,** where it sets the bit depth, since 0.11.0. [Room for Music's changes of level](#midi-setup-switcher) has when it does and when it leaves the device alone.
 
 This is arithmetic. How Music rounds, and whether it adds dither, is not known, and nothing was captured.
 
