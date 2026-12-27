@@ -8,8 +8,9 @@ import Foundation
 /// has room for that: at 24 bits, a 16-bit track can be turned down by 48 dB before it loses any of its own.
 ///
 /// This is arithmetic. Nothing was captured, and how Music rounds is not known. RateCue Remote works it out
-/// by the same rule from the level in whole percent, so both have the same number: the levels that turn a
-/// track down lie a quarter of a decibel apart, and the nearest of those is taken.
+/// by the same rule from the level in whole percent. The levels that turn a track down lie a quarter of a
+/// decibel apart, and the nearest of those is taken, so down to 25% both have the same number. Below that two
+/// of them can share one percent, and the remotes can be a tenth of a bit off. The lowest level seen is 32%.
 public struct LevelBits: Equatable, Sendable {
     /// How much a track has to be turned down to cost it one bit, in dB: half the size.
     static let decibelsPerBit = 20 * log10(2.0)
