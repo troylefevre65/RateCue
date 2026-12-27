@@ -47,6 +47,7 @@ extension RateCueApp {
             // With a wait, the device is set for the stream Music set aside, not for the one it plays.
             streamDropped: wait == nil && streamDropped
         )
+        depthRoom.isNeeded = DepthRoom.isNeeded(level: currentMusicLevel, volume: musicVolume)
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate,
             enabled: settings.midiSetupSwitcher,
@@ -54,8 +55,10 @@ extension RateCueApp {
             playing: sample.playback?.state == .playing,
             routeConfirmed: sample.route == [preferred.objectID],
             device: preferred,
-            now: candidate.observedAt
+            now: candidate.observedAt,
+            room: depthRoom
         )
+        depthRoom.note(decision, on: preferred)
         func report(_ status: String) {
             guard midiSetupStatus != status else { return }
             midiSetupStatus = status
@@ -69,6 +72,7 @@ extension RateCueApp {
         case .alreadyAligned:
             midiSetupAttempt = attempt
             let device = deviceFormatText(preferred)
+                + roomNote(rate: rate, depth: depth, device: preferred, deviceDepth: preferred.physicalFormat?.bitDepth)
             if let wait {
                 stepUpWait = wait
                 report("Device is at \(device) for the stream Music set aside; the track began at \(began).")
@@ -86,6 +90,11 @@ extension RateCueApp {
             report("Music dropped the track to a lossy stream at \(target); "
                 + "the device was left at \(deviceFormatText(preferred)).")
             return
+        case .roomLater:
+            midiSetupAttempt = attempt
+            report("Device already at \(deviceFormatText(preferred)). Music changes the level of the track; "
+                + "the device is given room for that with its next change, not while the track plays.")
+            return
         case .tooLate:
             report("Switch deadline passed for \(target); late evidence was not applied.")
             return
@@ -97,11 +106,12 @@ extension RateCueApp {
         }
         guard let request = decision.request else { return }
         midiSetupAttempt = attempt
+        let room = roomNote(rate: rate, depth: depth, device: preferred, deviceDepth: request.depth)
         startMIDISetupSwitch(
             request, candidate: candidate, device: preferred, pid: pid,
             status: wait == nil
-                ? "Switching to \(request.summary) from \(source.rawValue) evidence…"
-                : "Switching to \(request.summary) for the stream Music set aside; the track began at \(began)…"
+                ? "Switching to \(request.summary)\(room) from \(source.rawValue) evidence…"
+                : "Switching to \(request.summary)\(room) for the stream Music set aside; the track began at \(began)…"
         ) { [weak self] outcome in
             guard let self, self.epoch == candidate.epoch,
                   self.previous?.playback?.trackID == candidate.trackID else { return }
@@ -132,6 +142,14 @@ extension RateCueApp {
     func deviceFormatText(_ device: OutputDevice?) -> String {
         guard let device, let rate = device.nominalRate else { return FormatText.unknown }
         return FormatText.format(rate: rate, depth: device.physicalFormat?.bitDepth)
+    }
+
+    /// What the session log says of a device that is at more bits than the track, for `DepthRoom`.
+    private func roomNote(rate: Int, depth: Int?, device: OutputDevice, deviceDepth: Int?) -> String {
+        DepthRoom.logNote(
+            trackDepth: depth, rate: rate, device: device, deviceDepth: deviceDepth,
+            matchBitDepth: settings.midiSetupMatchBitDepth
+        )
     }
 
     /// Runs one guarded write off the main actor. `completion` runs only if the switcher is still enabled.
@@ -353,10 +371,17 @@ extension RateCueApp {
             playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint,
             writeDelay: trackEnd == nil ? 0 : TrackEndHold.maximumApproach
         )
+        // Music sets the level of an item as it begins, unless the item needs another sample rate and so an
+        // audio queue of its own. Until then it is taken to go on as it does with the one that is playing.
+        depthRoom.isNeeded = DepthRoom.isNeeded(
+            level: levelTracker.level(prepared: upcoming.lifecycle) ?? currentMusicLevel, volume: musicVolume
+        )
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
-            playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now
+            playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now,
+            room: depthRoom
         )
+        depthRoom.note(decision, on: preferred)
         // Nothing to do when the next track plays in the format the device already has.
         guard decision.reason == .ready, let request = decision.request,
               let previousRate = preferred.nominalRate else { return false }
@@ -379,8 +404,9 @@ extension RateCueApp {
             heldSwitchItemStarted = itemStarted
         }
         // Said in the session log, so that a device set above the format the track begins in is explained.
-        let setAside = wait == nil ? ""
-            : " (the stream Music set aside; the track begins at \(FormatText.format(rate: upcoming.rate, depth: upcoming.depth)))"
+        let setAside = (wait == nil ? ""
+            : " (the stream Music set aside; the track begins at \(FormatText.format(rate: upcoming.rate, depth: upcoming.depth)))")
+            + roomNote(rate: rate, depth: depth, device: preferred, deviceDepth: request.depth)
         let status: String
         timing.commandOrigin = command?.origin.rawValue
         // The log names no sender. A command its window did not log reached Music from somewhere else.
@@ -480,10 +506,14 @@ extension RateCueApp {
             epoch: epoch, trackID: trackID, rate: pending.previousRate, depth: pending.previousDepth,
             source: .prebuffer, playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
         )
+        // The track is played to its end after all. A device that was only given more bits for it keeps them.
+        depthRoom.isNeeded = false
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
-            playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now
+            playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now,
+            room: depthRoom
         )
+        depthRoom.note(decision, on: preferred)
         guard decision.reason == .ready, let request = decision.request else {
             midiSetupStatus = "The predicted track change did not happen."
             appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")

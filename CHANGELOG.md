@@ -10,7 +10,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
   - **Whoever plays a station will see it for most tracks.** Music does this to a station's tracks with Sound Check off in its settings too, and no setting is known that stops it. Played from its album or from a playlist, with Sound Check off, a track is left alone.
   - **For scripts,** `menu-status` and the MCP adapter's `ratecue_get_format` have `soundCheckLevel`, in percent, whether or not RateCue switches, and `decoder-status` has it for the latest item. Copy Diagnostics has a line, and the session log says when Music begins to change the level and when it stops. The README's script that watches for anything that changes the audio names it as well.
   - **An account that reads through the log helper** needs the helper installed again. An older one does not relay the record this rests on. RateCue then gives no warning, as before.
-  - Nothing else changes: not the format on display or its color, and not what RateCue writes to the device.
+  - The format on display and its color do not change. What the device is given does, under **Changed**.
   - **What was found is written down in full:** what Music did and when, why it most likely does it, what it costs at 16 and at 24 bits, and how to look again after an update of Music. It is in [How Apple Music behaves](MUSIC-BEHAVIOR.md#11-musics-own-volume), in the [guide](DEVELOPER-ENGINEER.md#musics-sound-check) and in short in the [FAQ](FAQ.md#why-does-music-do-that-to-a-station).
 
   Found on Dec 26, 2026, on a Mac mini with macOS 27.3.1. A track was put next while a station played, and the station's track got 4.7 dB louder in the same second: Music had switched its Sound Check off for both. For each of 28 tracks of that day the number was the one that brings the track to −16 LUFS, and a quieter track was turned up only until its peak stood at −1 dB. Checked by tests with Music's records, and with 69 minutes of its log put through the new reading: each of the 19 tracks had its level when it began. **Not yet seen in the running app,** and not tried with Sound Check on.
@@ -18,6 +18,12 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 ### Changed
 
 - **The warning mark `⚠` in the menu bar is red, and stands for what you can put right:** Music's volume slider below full scale, another app that switches the device, a device write that failed. What Music does to a station's tracks by itself has the violet arrow, so that the two are told apart at a glance, by shape and by color. With both at once the `⚠` is shown, and the menu has both lines. The mark took the bar's own color before. For scripts, `menuTitle` in `menu-status` begins with `↓` or `↑` for such a track.
+- **A track whose level Music changes gives the device at least 24 bits.** What Music multiplies is rounded to the depth the device is set to, and **Match Bit Depth** set it to 16 bits for a 16-bit track. A station's track that Music turned down to 47% lost a bit of its 16 that way. At 24 bits the rounding stays below anything such a track holds. The same goes for Music's own volume slider below full.
+  - **No track is broken into for it.** A DAC is silent for most of a second while it changes format. So the device is given the room along with a change that is due anyway, or ahead of a track with **Switch Ahead of Track Change** on, and never while a track plays.
+  - **It keeps the room** for the tracks that follow at the same rate, until another change is due. A station's 16- and 24-bit tracks at one rate no longer change the device between them.
+  - A track Music leaves alone is given its own depth, as before. In albums and playlists, with Sound Check off, nothing changes.
+
+  Checked by tests. By the formats of 938 tracks of four weeks on one Mac, 642 of them at 16 bits, a listener whose every track is levelled would have had 251 changes of the device in place of 437, and 14 of the 16-bit tracks with the device at 16 bits. That is arithmetic. **Not yet tried with a DAC.**
 
 ## [0.10.2] - 2026-12-26
 

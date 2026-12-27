@@ -198,6 +198,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var midiSetupStatus: String?
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)?
+    /// Whether the device has room for what Music does to the level of its tracks.
+    var depthRoom = DepthRoom()
     private var musicProcess = MusicProcessFollower()
     var decoderProcessID: pid_t?
     var decoderTracker = DecoderLifecycleTracker()
@@ -754,6 +756,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 midiSetupAttempt = nil
                 midiSetupStatus = nil
                 midiSetupWritten = nil
+                depthRoom = DepthRoom()
                 predictiveSwitch = nil
                 settlePredictedSwitch("cancelled")
                 predictiveAttemptLifecycle = nil
@@ -827,6 +830,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // It is also left on purpose while Music plays a lossy stream it dropped the track to.
             if settings.midiSetupSwitcher, streamDroppedFrom != nil {
                 return "Device was left at \(deviceFormatText(device)); Music dropped the track to \(display.text())"
+            }
+            // And it is at more bits than the track on purpose where Music changes the level of its tracks.
+            if settings.midiSetupSwitcher, deviceRate == rate, depthRoom.isGiven(to: device) {
+                return "Device is at \(deviceFormatText(device)), with room for Music's changes of level; track is \(display.text())"
             }
             return "Device is at \(deviceFormatText(device)); track is \(display.text())"
         }

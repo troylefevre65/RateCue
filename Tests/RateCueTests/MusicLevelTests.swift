@@ -208,6 +208,19 @@ struct MusicLevelTests {
         #expect(tracker.level(of: Self.wdz) == nil)
     }
 
+    @Test func theLevelOfAnItemWithAQueueOfItsOwnIsKnownBeforeItPlays() throws {
+        // 21 seconds before the 44.1 kHz item is reported, while the 192 kHz one plays at its own level.
+        let ahead = try Self.followed(Array(Self.changeOfRate[..<6]))
+        #expect(ahead.level(prepared: Self.wdz) == 0.579)
+        #expect(ahead.level(of: Self.wdz) == nil)
+        #expect(ahead.level(of: Self.rfz) == 0.891)
+        // One that will follow on the queue that is playing has none yet.
+        #expect(ahead.level(prepared: Self.hoq) == nil)
+        // The newest level of its channel counts.
+        let since = try Self.followed(Self.changeOfRate)
+        #expect(since.level(prepared: Self.wdz) == 1)
+    }
+
     @Test func aChangeInTheMiddleOfATrackIsSeenAtOnce() throws {
         var tracker = try Self.followed(Self.changeOfRate.dropLast())
         #expect(tracker.level(of: Self.wdz) == 0.579)
@@ -451,7 +464,12 @@ struct MusicLevelTests {
         let up = try #require(MusicLevel.warning(for: 1.288, rateCueSwitches: true))
         #expect(up.title == "Music turns this track up to 129%")
         #expect(up.detail.contains("by 1.288, which makes it 2.2 dB louder"))
-        #expect(up.detail.contains("the changed samples are rounded to the device's bit depth.\n"))
+        #expect(up.detail.contains("the changed samples are rounded to the device's bit depth. With Match Bit Depth on, "))
+        // What RateCue does about the rounding is said in both, and beside the volume slider.
+        let slider = try #require(MusicVolume.warning(for: 58, rateCueSwitches: true))
+        for text in [down.detail, up.detail, slider.detail] {
+            #expect(text.contains(". With Match Bit Depth on, MIDI Setup Switcher gives the device at least 24 bits for such a track, so that the rounding stays below what a 16-bit recording holds.\n"))
+        }
         #expect(!up.detail.contains("quietest detail"))
         for text in [down.detail, up.detail, MusicLevel.toolTip] { #expect(!text.lowercased().contains("bit-perfect")) }
         #expect(MusicLevel.toolTip.count < 400)

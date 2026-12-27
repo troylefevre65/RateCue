@@ -55,7 +55,9 @@ One side effect can be heard. When you put a track next while a station plays, M
 At most a little. It depends on the bit depth your DAC is set to, because a track that is turned down to 58% needs about one bit more to keep all of its detail.
 
 - **DAC set to 24 bits:** a 16-bit track has eight bits to spare, so none of its detail is lost.
-- **DAC set to 16 bits:** there is nothing to spare. At the lowest level seen, a bit and a half of the 16 is rounded away. RateCue sets a DAC to 16 bits for a 16-bit track when **Match Bit Depth** is on.
+- **DAC set to 16 bits:** there is nothing to spare. At the lowest level seen, a bit and a half of the 16 is rounded away.
+
+So RateCue gives your DAC at least 24 bits for such a track, when **MIDI Setup Switcher** and **Match Bit Depth** are on. It does that between two tracks and not while one plays, because a DAC is silent for a moment when it changes format. After that the DAC stays there. That is why it can show 24 bits for a 16-bit track.
 
 A quiet track that Music turns up is not clipped: Music stops short of full scale. All of this is arithmetic, not a measurement at a DAC.
 
