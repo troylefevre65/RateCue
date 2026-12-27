@@ -49,7 +49,7 @@ extension RateCueApp {
         if let problem = snapshot.problem { append(problem, line: .remoteProblem, to: remote) }
         remote.addItem(.separator())
         append(
-            remotePairingWindow == nil ? "Pair a Handset…" : "Pairing a Handset…",
+            remotePairingWindow?.isPairing == true ? "Pairing a Handset…" : "Pair a Handset…",
             action: #selector(pairRemoteHandset), enabled: snapshot.canPair, to: remote
         )
         if !handsets.isEmpty {
@@ -153,18 +153,19 @@ extension RateCueApp {
 
     /// Has the helper open a pairing and shows it in a window of its own, which stays until it is closed.
     @objc func pairRemoteHandset() {
-        if let remotePairingWindow {
-            remotePairingWindow.bringForward()
-            return
-        }
         // The window opens in this click and asks the helper from there, once more: the menu's rows are as
-        // old as the menu.
-        let window = RemotePairingWindow(open: { [remoteHelper] in try remoteHelper.pairing() }) { [weak self] paired in
-            guard let self else { return }
-            self.remotePairingWindow = nil
-            if paired { self.appendLog("RateCue Remote helper: a handset was paired") }
-            self.refreshRemoteHelper()
-        }
+        // old as the menu. One that is still there comes forward, and opens the next pairing if its last has ended.
+        let window = remotePairingWindow ?? RemotePairingWindow(
+            open: { [remoteHelper] in try remoteHelper.pairing() },
+            paired: { [weak self] in
+                self?.appendLog("RateCue Remote helper: a handset was paired")
+                self?.refreshRemoteHelper()
+            },
+            ended: { [weak self] in
+                self?.remotePairingWindow = nil
+                self?.refreshRemoteHelper()
+            }
+        )
         remotePairingWindow = window
         window.begin()
     }

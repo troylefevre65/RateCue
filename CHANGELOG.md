@@ -2,13 +2,19 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
-## [Unreleased]
+## [0.10.2] - 2026-12-26
+
+Repairs for pairing a handset with RateCue Remote, and nothing else. **Pair a Handset…** shows its window at the first click, where it took two. Once a handset has paired, the check number stands alone in large digits, so that no other number is taken for it. The next handset can be paired without closing the window first. The update from 0.10.1 keeps the signature, and the log helper stays as it is. The build number goes from 35 to 36.
 
 ### Changed
 
 - **Once a handset has paired, the pairing window shows the check number alone, in large digits.** The QR code and the six-digit code are gone then, as they are when the two minutes have run out: nobody can use them any more. A handset that paired by the typed code asks for the check number at that moment, and keeps the pairing only when the person there says that the two are the same. The window still had the code in large digits, and the check number, which has six digits too, in a line of small text above the last. Whoever compared the large one found a difference, and the handset kept nothing, while the Mac said that it had paired.
 
   That may be what happened on Dec 26, 2026 with 0.10.1: a new handset paired by the typed code and never connected. It tried the used-up pairing twice more, was then removed at the Mac, and paired at once by a new QR code. What its screen said was not seen.
+
+- **Once a pairing has ended, Pair a Handset… opens the next one.** The window stays after that, with how the pairing ended, until it is closed. Choosing the item again only brought that window forward, so the next handset took a close and one more choice. The next pairing now opens in the same window, and the menu says **Pairing a Handset…** only while one is open. The session log has its line about a paired handset when the handset pairs, and not when the window is closed.
+
+  Checked by tests, and with a small program and a made-up helper: two pairings one after the other in one window, on the screen both times. **Not yet clicked in the running app.**
 
 ### Fixed
 
@@ -55,6 +61,8 @@ Four repairs, a larger QR code for pairing a handset, and a FAQ. One repair is h
 - **For developers: the tests leave no files in `~/Library/Preferences`.** The tests that need settings took a preference domain with a name of its own and removed it when they ended. macOS keeps an empty file for such a domain, and writes it again when it is deleted straight away. On Dec 25, 2026 there were 1,379 of them on one Mac. The settings of a test are now in a temporary folder, which goes with the test. The files that earlier runs left are named `RateCue.tests.*.plist`. They are empty, and they can be deleted.
 
   Checked by a full run of `sh Scripts/check.sh`: the folder had as many files after it as before. Nothing in the app is changed.
+
+Seen since the release. On Dec 26, 2026, the 0.10.1 download replaced 0.10.0 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.10.0. On the MacBook Air RateCue reported the Accessibility access as enabled and nothing withheld by Music. On the Mac mini macOS asked nothing, and Music played on through the update, for which RateCue was away for one second. No setting changed on either.
 
 ## [0.10.0] - 2026-12-25
 
@@ -525,6 +533,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.10.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.2
 [0.10.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.1
 [0.10.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.0
 [0.9.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.9.5

@@ -664,12 +664,14 @@ struct RemoteHelperTests {
     @MainActor
     private final class Trial {
         private(set) var broughtForward = 0
-        private(set) var ended: [Bool] = []
+        private(set) var paired = 0
+        private(set) var ended = 0
         private(set) var window: RemotePairingWindow!
 
         init(open: @escaping @Sendable () throws -> RemoteHelper.PairingSession) {
             window = RemotePairingWindow(
-                open: open, toFront: { [unowned self] _ in broughtForward += 1 }, ended: { [unowned self] in ended.append($0) }
+                open: open, toFront: { [unowned self] _ in broughtForward += 1 },
+                paired: { [unowned self] in paired += 1 }, ended: { [unowned self] in ended += 1 }
             )
         }
     }
@@ -701,8 +703,9 @@ struct RemoteHelperTests {
         try await wait { texts(in: trial.window) != ["Asking the helper to open a pairing…"] }
         #expect(texts(in: trial.window) == ["The helper is not running. Start it, then pair."])
         trial.window.panel.close()
-        try await wait { !trial.ended.isEmpty }
-        #expect(trial.ended == [false])
+        try await wait { trial.ended > 0 }
+        #expect(trial.ended == 1)
+        #expect(trial.paired == 0)
     }
 
     @MainActor @Test func theWindowFollowsAPairingToTheHandsetThatPaired() async throws {
@@ -713,9 +716,65 @@ struct RemoteHelperTests {
         #expect(texts(in: trial.window) == Self.afterAPairing)
         // Coming forward once more is the menu's doing, and nothing else's.
         #expect(trial.broughtForward == 1)
+        #expect(trial.paired == 1)
+        #expect(trial.ended == 0)
         trial.window.panel.close()
-        try await wait { !trial.ended.isEmpty }
-        #expect(trial.ended == [true])
+        try await wait { trial.ended > 0 }
+        #expect(trial.ended == 1)
+        #expect(trial.paired == 1)
+    }
+
+    /// A helper whose `pair` runs one script after the other, and refuses when there is none left.
+    private final class InTurn: @unchecked Sendable {
+        private let lock = NSLock()
+        private var scripts: [String]
+        private var count = 0
+
+        init(_ scripts: [String]) { self.scripts = scripts }
+
+        /// How often it was asked for a pairing.
+        var asked: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return count
+        }
+
+        func next() -> RemoteHelper.PairingSession {
+            lock.lock()
+            defer { lock.unlock() }
+            count += 1
+            return RemoteHelper.PairingSession(command: ["/bin/sh", "-c", scripts.isEmpty ? "exit 1" : scripts.removeFirst()])
+        }
+    }
+
+    @MainActor @Test func theItemOpensTheNextPairingOnceTheLastHasEnded() async throws {
+        let second = Self.opening.replacingOccurrences(of: "123456", with: "654321")
+        let helper = InTurn(["echo '\(Self.opening)'; echo '\(Self.paired)'", "echo '\(second)'; exec sleep 60"])
+        let trial = Trial { helper.next() }
+        #expect(!trial.window.isPairing)
+        trial.window.begin()
+        #expect(trial.window.isPairing)
+        try await wait { !trial.window.isPairing }
+        #expect(texts(in: trial.window) == Self.afterAPairing)
+
+        // Nobody closed the window. The next choice of the item is for another handset.
+        trial.window.begin()
+        #expect(trial.window.isPairing)
+        #expect(texts(in: trial.window) == ["Asking the helper to open a pairing…"])
+        try await wait { texts(in: trial.window).contains("654 321") }
+        #expect(texts(in: trial.window).contains("654 321"))
+        #expect(!texts(in: trial.window).contains("123 456"))
+        #expect(trial.broughtForward == 2)
+
+        // While that one is open, choosing the item brings the window forward and asks for nothing.
+        trial.window.begin()
+        #expect(trial.broughtForward == 3)
+        #expect(texts(in: trial.window).contains("654 321"))
+        #expect(helper.asked == 2)
+        trial.window.panel.close()
+        try await wait { trial.ended > 0 }
+        #expect(trial.ended == 1)
+        #expect(trial.paired == 1)
     }
 
     @MainActor @Test func aWindowClosedBeforeTheHelperAnsweredOpensNoPairing() async throws {
@@ -729,9 +788,9 @@ struct RemoteHelperTests {
         trial.window.begin()
         // Closed before the answer is seen: this test has not waited for anything yet.
         trial.window.panel.close()
-        try await wait { !asked.all.isEmpty && !trial.ended.isEmpty }
+        try await wait { !asked.all.isEmpty && trial.ended > 0 }
         #expect(asked.all.count == 1)
-        #expect(trial.ended == [false])
+        #expect(trial.ended == 1)
         try await Task.sleep(for: .milliseconds(300))
         #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
