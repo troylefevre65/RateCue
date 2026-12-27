@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-27
+
+The device has the track's own bit depth again: 0.11.0 gave it at least 24 bits for every track of a station, and that is an option now, and off. The violet arrow stands after the format, and RateCue's mark in the menu bar can be switched off. The update from 0.11.0 keeps the signature. **The log helper stays as it is,** unless it was installed before 0.11.0: then install it once more. The build number goes from 37 to 38.
+
 ### Added
 
 - **RateCue's mark in the menu bar can be switched off,** with **Display Options → Show RateCue Mark**. The format then stands alone, or the name `RateCue` when there is no format to show, and a warning still has its red `⚠`. For scripts, `config set --show-mark on|off`, and `showMark` in `ratecue_get_settings` and `ratecue_set_preference`.
@@ -49,7 +53,7 @@ Seen since the release. On Dec 26, 2026, the 0.11.0 download replaced 0.10.2 on 
 
 - **The track that was playing had its level a second after the start,** read back from Music's log: 65%, with `↓` in the menu's title. The three after it had theirs as they began: 53, 67 and 65%. With Music's slider below full the title had `⚠` in place of the arrow, and the arrow again at full. A tablet with RateCue Remote showed the levels of the first three.
 - **The DAC was given 24 bits once,** ahead of the second track, with 0.79 seconds of silence between the two. The two tracks after that, at 24 and at 16 bits, took no change. Nothing changed inside a track.
-- **Every 16-bit track of the station then played on a DAC at 24 bits,** which defeats what RateCue is there to confirm. The next version makes it an option, and off.
+- **Every 16-bit track of the station then played on a DAC at 24 bits,** which defeats what RateCue is there to confirm. 0.11.1 makes it an option, and off.
 
 ## [0.10.2] - 2026-12-26
 
@@ -586,6 +590,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.11.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.1
 [0.11.0]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.0
 [0.10.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.2
 [0.10.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.10.1
