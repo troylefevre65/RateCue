@@ -213,7 +213,7 @@ public struct FilePlayerTracker: Sendable {
             if scheduledEnds.count > Self.capacity { scheduledEnds.removeFirst(scheduledEnds.count - Self.capacity) }
             return false
         case .queued, .queuedLossy, .prebuffered, .prebufferedLossy, .orderedRendering, .reported,
-             .skipRequested, .backRequested, .streamChosen, .levelSet:
+             .skipRequested, .backRequested, .streamChosen, .levelSet, .pausedForError:
             return false
         }
     }

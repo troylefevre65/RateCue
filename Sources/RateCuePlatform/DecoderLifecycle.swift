@@ -49,6 +49,9 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// multiplies every sample by. It names no item: `lifecycle` is empty. `MusicLevelTracker` ties
         /// it to one.
         case levelSet
+        /// Music paused by itself, because of an error: it could not play the item it went to. It names no
+        /// item: `lifecycle` is empty. See `MusicErrorPause`.
+        case pausedForError
 
         /// True for the records `FilePlayerTracker` follows. The lifecycle tracker sets them aside.
         public var isFilePlayerRecord: Bool {
@@ -134,7 +137,7 @@ public struct MusicDecoderEvent: Equatable, Sendable {
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 14
+    public static let version = 15
     /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
     /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
@@ -147,8 +150,11 @@ public enum MusicDecoderEventParser {
     /// The whole record Music's player logs when a step back goes to the item before. A step back that
     /// restarts the item playing is logged as `play> mpc> cmd> setPosition`, which is not read.
     public static let playerBackCommand = "play> mpc> cmd> skipPrevious"
+    /// What the records have that Music's player logs when it pauses for an error of its own. A pause that
+    /// somebody asked for has `reason: user` there, and an identifier without the name before it.
+    static let errorPause = "reason: error - identifier:PlaybackStopForError_"
     /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage CONTAINS ", Sound Check o" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage CONTAINS ", Sound Check o" OR eventMessage CONTAINS "reason: error - identifier:PlaybackStopForError_" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
     /// The latest end of an item that is read, in seconds: a day.
@@ -183,6 +189,7 @@ public enum MusicDecoderEventParser {
         if message.contains("Creating AudioQueue with format") { return audioQueue(message: message, at: at) }
         if message.contains("bossScheduleReachedEndCallbackForTime") { return fileEnd(message: message, at: at) }
         if message.contains(", Sound Check o") { return level(message: message, at: at) }
+        if message.contains(errorPause) { return pauseForError(message: message, at: at) }
         let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
         let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
         let isOrdering = !isStart && message.contains("fpfs_StartTrackPlaying")
@@ -321,6 +328,17 @@ public enum MusicDecoderEventParser {
             of: #/ionc@(0x[0-9A-Fa-f]{1,16}) offline false, Sound Check o(?:n|ff)[^,]{0,40}, flags 0x[0-9A-Fa-f]+, err 0, scalar ([0-9]{1,3}\.[0-9]{1,6})$/#
         ), let scale = MusicLevel.reading(Double(match.2)) else { return nil }
         return MusicDecoderEvent(kind: .levelSet, lifecycle: "", at: at, channel: String(match.1), scale: scale)
+    }
+
+    /// The record of a pause that Music makes by itself, because it could not play the item it went to:
+    ///
+    ///     [PL:9ScXom7rY] STATE MACHINE: Received user event: UserEvent.pause - fadeOut:0.0s - reason: error - identifier:PlaybackStopForError_<a UUID> in state: NaturalTransitionState
+    ///
+    /// "User event" is what Music calls every order to its player. It logs four more records of the same
+    /// one, as it carries it out and watches it. This is the first that stands for it.
+    private static func pauseForError(message: String, at: Date) -> MusicDecoderEvent? {
+        message.contains("STATE MACHINE: Received user event: UserEvent.pause ")
+            ? MusicDecoderEvent(kind: .pausedForError, lifecycle: "", at: at) : nil
     }
 
     /// A four-character code with its padding removed: `aac ` is `aac`.
@@ -1003,7 +1021,7 @@ public struct DecoderLifecycleTracker: Sendable {
             }
             insert(buffering, at: index)
         case .orderedRendering, .skipRequested, .backRequested, .fileReported, .filePipelineCreated,
-             .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet:
+             .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet, .pausedForError:
             break
         case .reported:
             guard let rate = event.rate else { break }

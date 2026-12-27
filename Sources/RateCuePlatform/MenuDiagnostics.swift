@@ -352,6 +352,10 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let deviceMatch: String?
     /// The same in words, as the menu's Status line has them: "Device matches the track format".
     public let deviceMatchText: String?
+    /// When Music paused by itself because it could not play the item it went to, from its own log
+    /// (`MusicErrorPause`), for as long as it stands there. `playbackState` is `paused` then, as it is for a
+    /// pause somebody asked for: this tells the two apart. Absent otherwise.
+    public let pausedForErrorAt: Date?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -372,7 +376,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         switchesDevice: Bool? = nil,
         labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil, logHelper: String? = nil,
         displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil, stepUpWait: StepUp? = nil,
-        droppedFrom: DroppedFrom? = nil, depthRoom: Bool? = nil, deviceMatch: DeviceMatch? = nil
+        droppedFrom: DroppedFrom? = nil, depthRoom: Bool? = nil, deviceMatch: DeviceMatch? = nil,
+        pausedForErrorAt: Date? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -429,6 +434,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.depthRoom = depthRoom
         self.deviceMatch = deviceMatch?.answer.rawValue
         self.deviceMatchText = deviceMatch?.text
+        self.pausedForErrorAt = pausedForErrorAt
     }
 }
 

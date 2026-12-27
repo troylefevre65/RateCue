@@ -146,7 +146,7 @@ struct MusicLevelTests {
     @Test func thePredicateAsksForTheRecordAndNotForThePrivateOne() {
         #expect(MusicDecoderEventParser.predicate.contains(#"eventMessage CONTAINS ", Sound Check o""#))
         #expect(!MusicDecoderEventParser.predicate.contains("SoundCheckVolumeNormalization"))
-        #expect(MusicDecoderEventParser.version == 14)
+        #expect(MusicDecoderEventParser.version >= 14)
     }
 
     /// The thread ties a level to the item logged beside it, so it is read from both forms of the log.

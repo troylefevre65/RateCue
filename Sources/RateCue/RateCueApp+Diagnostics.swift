@@ -164,7 +164,8 @@ extension RateCueApp {
                 : nil,
             // And, by an option, it has more bits than the track where Music changes the level of its tracks.
             depthRoom: hasDepthRoom(display) ? true : nil,
-            deviceMatch: deviceMatch(display, sample: previous)
+            deviceMatch: deviceMatch(display, sample: previous),
+            pausedForErrorAt: musicErrorPause.at
         )
         let stepUpSignature = "\(snapshot.upcoming?.setAside.map { "\($0.rateHz):\($0.bitDepth)" } ?? "")|"
             + (snapshot.stepUpWait.map {
@@ -173,6 +174,7 @@ extension RateCueApp {
             + (snapshot.droppedFrom.map { "\($0.rateHz):\($0.bitDepth)|" } ?? "|")
         let dolbyAtmosSignature = "\(snapshot.displayDolbyAtmos ?? false)|\(snapshot.upcomingDolbyAtmos ?? "")|"
             + "\(snapshot.depthRoom ?? false)|\(snapshot.deviceMatchText ?? "")|"
+            + "\(snapshot.pausedForErrorAt?.timeIntervalSince1970 ?? 0)|"
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
             + "\(alertsOnOutputDevice.map(String.init) ?? "")|\(musicVolume ?? -1)|\(snapshot.soundCheckLevel ?? -1)|"

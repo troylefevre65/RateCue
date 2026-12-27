@@ -457,7 +457,7 @@ or switching path.
 
 ### The parser
 
-The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 14. The stream is started with this predicate and nothing wider:
+The parser is `MusicDecoderEventParser` in [`DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift), version 15. The stream is started with this predicate and nothing wider:
 
 ```
 process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
@@ -469,6 +469,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
     OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime"
     OR eventMessage CONTAINS "fasb_log: ["
     OR eventMessage CONTAINS ", Sound Check o"
+    OR eventMessage CONTAINS "reason: error - identifier:PlaybackStopForError_"
     OR eventMessage == "play> cmd> skipNext command"
     OR eventMessage == "play> cmd> goBack command"
     OR eventMessage == "play> mpc> cmd> skipNext"
@@ -486,6 +487,7 @@ process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying"
 | File player report, file player pipeline and audio queue | `itemfig_ReportAudioPlaybackThroughFigLog`, `itemfig_createRenderTriplesForAudio` and `Creating AudioQueue with format` | What Music's file player says about an item it plays. See [A catalog track Music plays as a file](#a-catalog-track-music-plays-as-a-file). They are kept apart from the items of the streaming player. |
 | File player's scheduled end | `bossScheduleReachedEndCallbackForTime` | The item's tag alone, `I/XXX.NN`, and `endTime = N`, the position in the item at which the file player stops playing it. A record with `endTime = nan` is no end. See [The end of a track the file player plays](#the-end-of-a-track-the-file-player-plays). |
 | Level of an audio channel | `, Sound Check o`, for `on` or `off` | The channel's address, `ionc@0x…`, and `scalar N`, the number its samples are multiplied by. It names no item, and is not read when the channel renders offline or the record gives an error. The thread that logged it ties it to an item. See [Music's Sound Check](#musics-sound-check). |
+| Pause for an error | `reason: error - identifier:PlaybackStopForError_` together with `STATE MACHINE: Received user event: UserEvent.pause ` | Only its time. It names no item and carries no track metadata. See [When Music pauses by itself](#when-music-pauses-by-itself). |
 
 - **The lifecycle tag** identifies one play of one queue item in this run of Music. It is not a track identifier, which is why a record has to be tied to a track by time.
 - **Bounds.** A rate outside 8,000–768,000 Hz is rejected. The lossless depths are 16, 20, 24 and 32. A report with any other depth, in practice zero, is a lossy rendition: the rate stands and the depth is unknown. A video item has no audio group, and a lossless group the parser does not recognize is unknown, not lossy.
@@ -533,7 +535,7 @@ Where RateCue reads is decided by `MusicLogAccess.source()` each time the feed s
 
 `logHelper` is `running` or `notRunning` in `menu-status` and in the MCP tool `ratecue_get_format` while RateCue reads through the helper. It is absent from `menu-status`, and null in the tool, for an account that reads the system log itself. Of this, the running app has shown `running` and the service's process identifier. A stopped service has been put only to the watch in the tests, since stopping the real one takes an administrator: the menu line, the log lines and the restart of the feed have not been seen in the running app.
 
-**A helper installed by an earlier release relays that release's records.** The predicate is written into the daemon's property list when the helper is installed, and the daemon runs with it until the helper is installed again. A record the parser has learned since does not reach such an account: the level of [Music's Sound Check](#musics-sound-check), which version 14 reads, is the latest, and the scheduled end of a file player's item, which version 13 reads, is the one before. `log-helper install` installs the helper again, and so do **Remove Log Helper…** and then **Install Log Helper…** in the menu. RateCue does not compare the installed predicate with its own, so nothing says that the helper is the older one. What an older helper costs is in the section for each record. `decoder-status` shows whether these two arrive: `latestReport` has `soundCheckLevel` when the first does, and `latestFilePlayerReport` has `scheduledEndSeconds` when the second does. No helper has been installed again for either.
+**A helper installed by an earlier release relays that release's records.** The predicate is written into the daemon's property list when the helper is installed, and the daemon runs with it until the helper is installed again. A record the parser has learned since does not reach such an account. The latest are the pause [Music makes by itself](#when-music-pauses-by-itself), which version 15 reads, the level of [Music's Sound Check](#musics-sound-check), which version 14 reads, and the scheduled end of a file player's item, which version 13 reads. `log-helper install` installs the helper again, and so do **Remove Log Helper…** and then **Install Log Helper…** in the menu. RateCue does not compare the installed predicate with its own, so nothing says that the helper is the older one. What an older helper costs is in the section for each record. `decoder-status` shows whether the last two arrive: `latestReport` has `soundCheckLevel` when the level does, and `latestFilePlayerReport` has `scheduledEndSeconds` when the scheduled end does. Nothing shows it for the pause, which is rare. No helper has been installed again for any of the three.
 
 The names, for a script or an administrator: the property list is `/Library/LaunchDaemons/org.ratecue.logfeed.plist`, and `launchctl print system/org.ratecue.logfeed` shows the service. `RateCue log-helper script install` and `script remove` print what is run.
 
@@ -2517,7 +2519,7 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `soundCheckLevel` is what [Music's Sound Check](#musics-sound-check) multiplies the current track's samples by, in percent, absent when nothing plays or the level is not known, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher, about Music's volume and about the track's level are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the lossless stream Music dropped the current track from while it plays the track in a lossy one (`droppedFrom`, absent at every other time), the device kept at more bits than the track because Music changes the level of its tracks (`depthRoom`, true or absent; see [MIDI Setup Switcher](#midi-setup-switcher)), the preferred device's rate and bit depth, whether that is [the format of the track](#whether-the-device-has-the-tracks-format) (`deviceMatch` and `deviceMatchText`), and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `soundCheckLevel` is what [Music's Sound Check](#musics-sound-check) multiplies the current track's samples by, in percent, absent when nothing plays or the level is not known, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher, about Music's volume and about the track's level are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the lossless stream Music dropped the current track from while it plays the track in a lossy one (`droppedFrom`, absent at every other time), the device kept at more bits than the track because Music changes the level of its tracks (`depthRoom`, true or absent; see [MIDI Setup Switcher](#midi-setup-switcher)), the preferred device's rate and bit depth, whether that is [the format of the track](#whether-the-device-has-the-tracks-format) (`deviceMatch` and `deviceMatchText`), when Music [paused by itself](#when-music-pauses-by-itself) because it could not play an item (`pausedForErrorAt`, absent at every other time), and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
 
@@ -3136,6 +3138,46 @@ Where the format is confirmed and `soundCheckLevel` is missing, Music writes the
 - Another Mac, and any macOS but 27.3.1. Where Music does not log this record the level is not known, and nothing is shown.
 - Music running two players, as when it crossfades. Tested with made-up records only.
 - With a capture, that the samples at the device are the decoded ones times this number.
+
+## When Music pauses by itself
+
+On Dec 27, 2026, a station stopped between two tracks and stood there. Nothing on the screen said why, and to Music's scripting interface it was `paused`, as for any pause. Music's log has the reason. This is from a Mac mini with macOS 27.3.1 and Music 1.7.3:
+
+1. As a track began, Music asked Apple's store for the station's item after it. The server answered with an error.
+2. Music played the track to its end, went on to that item all the same, and paused there at 0:00. That was five and a half minutes after the error.
+3. Told to play, it let go of the item and stopped, with no track.
+
+**How it is told from a pause somebody asked for.** Music logs a pause as an order to its player, and the order has a reason:
+
+```
+[PL:AAAAAAAAA] STATE MACHINE: Received user event: UserEvent.pause - fadeOut:0.0s - reason: error - identifier:PlaybackStopForError_<a UUID> in state: NaturalTransitionState
+[PL:AAAAAAAAA] STATE MACHINE: Received user event: UserEvent.pause - fadeOut:0.0s - reason: user - identifier:<a UUID> in state: PlayingState
+```
+
+The first is Music's own. The second is one that was asked for. RateCue's four of that afternoon, made while the device changed, all read so, and so did a pause of the listener's the night before, which did not come through the scripting interface. Music logs four more records of the same order, as it carries it out and watches it. The parser takes the one above and passes over those.
+
+**What RateCue does about it: it says so.** It starts nothing and skips nothing. `MusicErrorPause` ([`MusicErrorPause.swift`](Sources/RateCuePlatform/MusicErrorPause.swift)) holds the time of the record:
+
+- **The session log** has the line `Music paused by itself: its log gives an error as the reason`.
+- **`menu-status`** has `pausedForErrorAt`, the time of the record, and is written at once. `playbackState` beside it is `paused`.
+- **It ends** when RateCue finds Music playing, or stopped with no track, when Music logs a skip or a step back, and when Music is started anew. A look that began less than a second after the record does not count, since it can still have found the track before. Neither does one that Music did not answer.
+- **A RateCue that is opened while Music stands there** does not know of it. Only the live stream counts, and not what is read back from the log.
+
+**What it is for.** The listener wants RateCue Remote's helper to go on to the next track by itself in this case, and in no other. A helper that went by `paused` alone could undo a pause of the listener's. By this field it cannot.
+
+**To see whether a silence was one of these,** within some hours, from an account that can read the log:
+
+```sh
+/usr/bin/log show --last 1h --predicate 'process == "Music" AND eventMessage CONTAINS "PlaybackStopForError"'
+```
+
+**What it does not cover.** An account that reads through the [log helper](#the-log-helper) needs the helper installed again: one installed before version 15 of the parser does not relay the record.
+
+**What has been checked, and what has not.** The five records of Dec 27 are in the tests as Music logged them, with the player's name and the identifiers made up, and one of a pause that was asked for ([`MusicErrorPauseTests.swift`](Tests/RateCueTests/MusicErrorPauseTests.swift)). Not checked:
+
+- The running app. This was written after that error, and none has come since.
+- Whether a skip gets Music on from there.
+- What Music logs with no network, for an item that has been withdrawn, and on another Mac.
 
 ## Processor and memory use
 

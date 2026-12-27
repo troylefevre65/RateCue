@@ -154,6 +154,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var filePlayerTracker = FilePlayerTracker()
     /// The level Music gives each item it plays.
     var levelTracker = MusicLevelTracker()
+    /// Since when Music has stood still by itself, for an error of its own.
+    var musicErrorPause = MusicErrorPause()
     /// What the session log last said about a file player report, so each is logged once.
     var filePlayerLogged: String?
     var filePlayerReadTask: Task<Void, Never>?
@@ -516,6 +518,11 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             decoderProcessID = pid
         }
+        // What this look found, not what is kept through one without an answer.
+        musicErrorPause.take(
+            observedSample.playback?.state,
+            lookBegan: Date(timeIntervalSinceNow: observedSample.at - ProcessInfo.processInfo.systemUptime)
+        )
         // Before the evidence is applied below: a label read back can confirm a report in this pass.
         restoreDecoderLabels()
         if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {
