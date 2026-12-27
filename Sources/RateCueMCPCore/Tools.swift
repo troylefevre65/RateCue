@@ -16,7 +16,7 @@ public enum MCPToolset {
     /// that could turn it on could meet that condition for itself.
     private static let preferences = [
         "monitorMusic", "autoSwitch", "showSampleRate", "showBitDepth", "midiSetupSwitcher",
-        "midiMatchBitDepth", "midiSwitchPause", "midiSwitchStepUp", "keepAlertsOffOutput"
+        "midiMatchBitDepth", "midiDepthRoom", "midiSwitchPause", "midiSwitchStepUp", "keepAlertsOffOutput"
     ]
     private static let commands = AppExchange.Action.playback.arguments!
 
@@ -44,6 +44,7 @@ public enum MCPToolset {
             "developerMode": value.developerMode,
             "midiSetupSwitcher": value.midiSetupSwitcher,
             "midiMatchBitDepth": value.midiSetupMatchBitDepth,
+            "midiDepthRoom": value.midiSetupDepthRoom,
             "midiSwitchAheadMilliseconds": value.midiSetupPredictiveLeadMilliseconds as Any? ?? null,
             "midiSwitchPause": value.midiSetupPauseDuringSwitch,
             "midiSwitchStepUp": value.midiSetupSwitchForStepUp,
@@ -60,7 +61,7 @@ public enum MCPToolset {
     public static func format(reader: @escaping MCPServer.Reader) -> MCPTool {
         MCPTool(
             name: "ratecue_get_format",
-            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, whether a lossy stream is Dolby Atmos, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, with the better stream Music set aside for it when it set one aside, or that it is a Dolby Atmos stream, the device's format, in stepUpWait the stream the device is being kept at while Music plays a lesser one and is expected to switch to it, and in droppedFrom the lossless stream Music dropped the track from while it plays a lossy one, which are the two times the device and the track differ on purpose, whether macOS plays alerts and sound effects through that device, Music's own volume, which turns the audio down when it is below 100, whether RateCue is set to change the device's format itself, which is when it warns of a reduced volume or another rate switcher, and whether a confirmation rests on a stream label kept from an earlier run of RateCue. An estimate is unverified.",
+            description: "Read the format RateCue shows for the current track and how sure it is: source rate and depth or lossy, whether a lossy stream is Dolby Atmos, the certainty level, whether it is confirmed or an estimate, the next track's buffered or queued format, with the better stream Music set aside for it when it set one aside, or that it is a Dolby Atmos stream, the device's format, in stepUpWait the stream the device is being kept at while Music plays a lesser one and is expected to switch to it, in droppedFrom the lossless stream Music dropped the track from while it plays a lossy one, and in depthRoom whether an option keeps the device at more bits than the track because Music changes the level of its tracks, which are the three times the device and the track differ on purpose, whether macOS plays alerts and sound effects through that device, Music's own volume, which turns the audio down when it is below 100, whether RateCue is set to change the device's format itself, which is when it warns of a reduced volume or another rate switcher, and whether a confirmation rests on a stream label kept from an earlier run of RateCue. An estimate is unverified.",
             outputSchema: FormatOutput.schema
         ) { _, cancelled in try FormatOutput.make(reader(cancelled)) }
     }
@@ -342,6 +343,7 @@ public enum MCPToolset {
                 case "showBitDepth": .showBitDepth(on)
                 case "midiSetupSwitcher": .midiSetupSwitcher(on)
                 case "midiMatchBitDepth": .midiSetupMatchBitDepth(on)
+                case "midiDepthRoom": .midiSetupDepthRoom(on)
                 case "midiSwitchPause": .midiSetupPauseDuringSwitch(on)
                 case "midiSwitchStepUp": .midiSetupSwitchForStepUp(on)
                 case "keepAlertsOffOutput": .keepAlertsOffOutput(on)

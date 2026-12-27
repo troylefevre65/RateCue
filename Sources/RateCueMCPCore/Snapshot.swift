@@ -187,6 +187,9 @@ public enum FormatOutput {
         else { throw SnapshotError.invalid }
         // Music dropped the track to the stream on display, which is then lossy and not Dolby Atmos.
         guard s.droppedFrom == nil || (lossy && !dolbyAtmos) else { throw SnapshotError.invalid }
+        // The device has more bits than the track for what Music does to its level, and so it has more.
+        guard s.depthRoom != true || (s.deviceBitDepth ?? 0) > (s.displayBitDepth ?? .max)
+        else { throw SnapshotError.invalid }
         // Only a format Music's decoder confirmed can rest on a kept label, and only while one is held.
         guard s.labelFromEarlierRun != true || (certainty == .decoderConfirmed && s.keptStreamLabels != nil)
         else { throw SnapshotError.invalid }
@@ -219,6 +222,8 @@ public enum FormatOutput {
             "droppedFrom": s.droppedFrom.map {
                 ["rateHz": $0.rateHz, "bitDepth": $0.bitDepth] as [String: Any]
             } ?? null,
+            // While this is true, the device has more bits than the track on purpose.
+            "depthRoom": s.depthRoom ?? false,
             "decoderFeed": s.decoderFeed as Any? ?? null,
             "displayKeptAwake": s.displayKeptAwake as Any? ?? null,
             "otherRateSwitchers": s.otherRateSwitchers ?? [],
@@ -289,7 +294,7 @@ public enum FormatOutput {
             "certainty": ["enum": FormatDisplay.Certainty.allCases.map(\.level)],
             "confirmed": boolean, "estimate": boolean, "upcoming": upcoming,
             "deviceRateHz": rate, "deviceBitDepth": depth, "stepUpWait": stepUpWait,
-            "droppedFrom": losslessStream,
+            "droppedFrom": losslessStream, "depthRoom": boolean,
             "decoderFeed": ["enum": feeds + [null] as [Any]],
             "displayKeptAwake": ["type": ["boolean", "null"]],
             "otherRateSwitchers": [

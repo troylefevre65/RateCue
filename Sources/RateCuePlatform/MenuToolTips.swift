@@ -30,8 +30,11 @@ public enum MenuToolTips {
         "toggleMIDISetupSwitcher": "Sets the selected device's sample rate when the track's format differs from "
             + "it, as you would by hand in Audio MIDI Setup. It writes only to a USB or Thunderbolt device that "
             + "Music is confirmed to be playing to.",
-        "toggleMIDIMatchBitDepth": "Sets the device's bit depth along with its sample rate. A track whose level "
-            + "Music changes gets at least 24 bits.",
+        "toggleMIDIMatchBitDepth": "Sets the device's bit depth along with its sample rate.",
+        "toggleMIDIDepthRoom": "Music turns the tracks of a station down or up, and what comes of that is rounded to "
+            + "the device's bit depth. With this on, such a track gives the device at least \(DepthRoom.bitDepth) bits, "
+            + "so that nothing of a 16-bit track is rounded away. The device is then not at the track's own bit "
+            + "depth. It needs Match Bit Depth.",
         "selectPredictiveLead": "When the device changes for the next track. Off: once Music's decoder reports the "
             + "new track. Otherwise: this long before the current track is predicted to end, and at once when "
             + "Music is told to skip or go back. With Pause Music While the Device Switches on, a change made "

@@ -4,6 +4,16 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **The device has the track's own bit depth again, whatever Music does to the track's level.** 0.11.0 gives it at least 24 bits for a track Music turns down or up. So every 16-bit track of a station played on a device at 24 bits, and RateCue is there to confirm that the two are the same. That is an option now, and off: **At Least 24 Bits When Music Changes the Level**, under **Match Bit Depth**.
+  - **Off, the device is set as 0.10.2 set it.** The arrow in the menu bar, the red `⚠` and the level in `menu-status` stay as 0.11.0 has them.
+  - **On, it does what 0.11.0 does** for a track Music turns down or up, and with Music's own volume slider below full: at least 24 bits, given between two tracks and not while one plays, and kept for the tracks that follow at the same rate. Nothing of a 16-bit track is rounded away then, and the device is not at the track's own depth. It needs **Match Bit Depth**.
+  - **A device that 0.11.0 left at 24 bits** takes the track's own depth with the next track, and not inside the one that plays.
+  - **For scripts,** `config set --midi-depth-room on|off`, and `midiDepthRoom` in `ratecue_get_settings` and `ratecue_set_preference`. `menu-status` and `ratecue_get_format` have `depthRoom`, which is true while the option keeps the device at more bits than the track, so that such a difference can be told from a mismatch.
+
+  Checked by tests. **Not yet seen in the running app.**
+
 ## [0.11.0] - 2026-12-26
 
 RateCue says when Music itself turns a track down or up, marks that apart from what you can put right, and gives the device no fewer than 24 bits for such a track. Music does this to the tracks of a station, with Sound Check off in its settings too. The update from 0.10.2 keeps the signature. **An account that uses the log helper installs it once more after the update:** an earlier one does not relay the record that all of this rests on. The build number goes from 36 to 37.
@@ -28,6 +38,12 @@ RateCue says when Music itself turns a track down or up, marks that apart from w
   - A track Music leaves alone is given its own depth, as before. In albums and playlists, with Sound Check off, nothing changes.
 
   Checked by tests. By the formats of 938 tracks of four weeks on one Mac, 642 of them at 16 bits, a listener whose every track is levelled would have had 251 changes of the device in place of 437, and 14 of the 16-bit tracks with the device at 16 bits. That is arithmetic. **Not yet tried with a DAC.**
+
+Seen since the release. On Dec 26, 2026, the 0.11.0 download replaced 0.10.2 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.10.2. No setting changed on either. On the Mac mini the update took one second, inside a station's track, and Music played on through it.
+
+- **The track that was playing had its level a second after the start,** read back from Music's log: 65%, with `↓` in the menu's title. The three after it had theirs as they began: 53, 67 and 65%. With Music's slider below full the title had `⚠` in place of the arrow, and the arrow again at full. A tablet with RateCue Remote showed the levels of the first three.
+- **The DAC was given 24 bits once,** ahead of the second track, with 0.79 seconds of silence between the two. The two tracks after that, at 24 and at 16 bits, took no change. Nothing changed inside a track.
+- **Every 16-bit track of the station then played on a DAC at 24 bits,** which defeats what RateCue is there to confirm. The next version makes it an option, and off.
 
 ## [0.10.2] - 2026-12-26
 

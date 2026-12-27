@@ -408,7 +408,7 @@ struct InterfaceParityTests {
         try withStore { store in
             try store.apply([
                 .midiSetupMatchBitDepth(false), .midiSetupPredictiveLead(300), .midiSetupPauseDuringSwitch(true),
-                .midiSetupSwitchForStepUp(true),
+                .midiSetupSwitchForStepUp(true), .midiSetupDepthRoom(true),
                 .automaticUpdateCheck(true), .presentationMode(true), .device("secret-device-uid")
             ])
             let all = tools(snapshot: snapshot(update: "0.3.1"), store: store)
@@ -422,6 +422,7 @@ struct InterfaceParityTests {
             #expect(settings["midiSwitchAheadMilliseconds"] as? Int == 300)
             #expect(settings["midiSwitchPause"] as? Bool == true)
             #expect(settings["midiSwitchStepUp"] as? Bool == true)
+            #expect(settings["midiDepthRoom"] as? Bool == true)
             #expect(settings["automaticUpdateCheck"] as? Bool == true)
             #expect(settings["presentationMode"] as? Bool == true)
             // On unless it was turned off.
@@ -490,6 +491,7 @@ struct InterfaceParityTests {
             // set before.
             for (name, read) in [
                 ("midiMatchBitDepth", { try store.read().midiSetupMatchBitDepth }),
+                ("midiDepthRoom", { try store.read().midiSetupDepthRoom }),
                 ("midiSwitchPause", { try store.read().midiSetupPauseDuringSwitch }),
                 ("midiSwitchStepUp", { try store.read().midiSetupSwitchForStepUp }),
                 ("keepAlertsOffOutput", { try store.read().keepAlertsOffOutput })

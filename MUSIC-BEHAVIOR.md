@@ -234,7 +234,7 @@ Detail: [Music panel estimates](DEVELOPER-ENGINEER.md#music-panel-estimates). Te
 - **The level can change inside a track.** Music sets Sound Check with the item it prepares next, and the item playing takes it at once. With a track put next in a station, the station's track was turned up in the same second: by 4.7 dB once, with the track put next from a handset, and by 2.7 dB once, with a track put next by hand in Music's window. The station's first track after that began at full level and was turned down about a second in, by 5.5 and 5.0 dB.
 - **What it costs depends on the depth the device is set to.** At 9:22 PM a station's 16-bit track played at 0.473, 6.5 dB down, with the device at 16 bits. Rounded to 16 bits, that is one bit less of the track, and at 0.355 it is one and a half. A device at 24 bits has eight bits of room below a 16-bit track. This is arithmetic, and nothing was captured.
 
-What RateCue does: it reads the volume every two seconds and the level from Music's log and, while it is set to switch the device, warns when either is not 100%. It changes neither. Where it sets the device's bit depth, such a track gives the device at least 24 bits.
+What RateCue does: it reads the volume every two seconds and the level from Music's log and, while it is set to switch the device, warns when either is not 100%. It changes neither. Where it sets the device's bit depth, the device has the track's own all the same, unless the listener has turned on **At Least 24 Bits When Music Changes the Level**.
 
 Detail: [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume) and [Music's Sound Check](DEVELOPER-ENGINEER.md#musics-sound-check). Tests: `MusicVolumeTests.swift`, `MusicLevelTests.swift`.
 

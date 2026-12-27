@@ -26,6 +26,10 @@ public enum RateCueCLI {
                                                (default off). It does not set the bit depth.
         --midi-setup-switcher <on|off>         Beta: switch the selected device before the track-start deadline.
         --midi-match-bit-depth <on|off>        Let that switcher also set the device's output bit depth (default on).
+        --midi-depth-room <on|off>             With --midi-match-bit-depth on: give the device at least 24 bits
+                                               for a track Music turns down or up, so that nothing of a
+                                               16-bit track is rounded away. The device is then not at the
+                                               track's own bit depth (default off).
         --midi-switch-ahead <off|0...1000>     Beta: write the next track's buffered format this many
                                                milliseconds before the predicted track end.
         --midi-switch-pause <on|off>           Beta: pause Music a tenth of a second before the track
@@ -1063,7 +1067,7 @@ public enum RateCueCLI {
         let options = try parseOptions(
             args, allowed: ["--device", "--local-audio", "--monitor-music", "--auto-switch", "--show-rate", "--show-depth",
                             "--auto-read-panel", "--developer-mode", "--midi-setup-switcher", "--midi-match-bit-depth",
-                            "--midi-switch-ahead", "--midi-switch-pause", "--midi-switch-step-up",
+                            "--midi-depth-room", "--midi-switch-ahead", "--midi-switch-pause", "--midi-switch-step-up",
                             "--automatic-update-check",
                             "--presentation-mode", "--keep-alerts-off-output"],
             flags: ["--clear-local-audio"]
@@ -1082,6 +1086,7 @@ public enum RateCueCLI {
             ("--developer-mode", SettingEdit.developerMode),
             ("--midi-setup-switcher", SettingEdit.midiSetupSwitcher),
             ("--midi-match-bit-depth", SettingEdit.midiSetupMatchBitDepth),
+            ("--midi-depth-room", SettingEdit.midiSetupDepthRoom),
             ("--midi-switch-pause", SettingEdit.midiSetupPauseDuringSwitch),
             ("--midi-switch-step-up", SettingEdit.midiSetupSwitchForStepUp),
             ("--automatic-update-check", SettingEdit.automaticUpdateCheck),

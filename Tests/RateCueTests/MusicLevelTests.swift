@@ -464,11 +464,11 @@ struct MusicLevelTests {
         let up = try #require(MusicLevel.warning(for: 1.288, rateCueSwitches: true))
         #expect(up.title == "Music turns this track up to 129%")
         #expect(up.detail.contains("by 1.288, which makes it 2.2 dB louder"))
-        #expect(up.detail.contains("the changed samples are rounded to the device's bit depth. With Match Bit Depth on, "))
-        // What RateCue does about the rounding is said in both, and beside the volume slider.
+        #expect(up.detail.contains("the changed samples are rounded to the device's bit depth. At Least 24 Bits When Music Changes the Level, "))
+        // What there is to do about the rounding is said in both, and beside the volume slider.
         let slider = try #require(MusicVolume.warning(for: 58, rateCueSwitches: true))
         for text in [down.detail, up.detail, slider.detail] {
-            #expect(text.contains(". With Match Bit Depth on, MIDI Setup Switcher gives the device at least 24 bits for such a track, so that the rounding stays below what a 16-bit recording holds.\n"))
+            #expect(text.contains(". At Least 24 Bits When Music Changes the Level, an option under MIDI Setup Switcher that is off by default, gives the device the bits for what comes of it, so that the rounding stays below what a 16-bit recording holds. The device is then not at the track's own bit depth.\n"))
         }
         #expect(!up.detail.contains("quietest detail"))
         for text in [down.detail, up.detail, MusicLevel.toolTip] { #expect(!text.lowercased().contains("bit-perfect")) }

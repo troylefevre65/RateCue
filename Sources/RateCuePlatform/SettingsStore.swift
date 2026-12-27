@@ -15,6 +15,9 @@ public struct RateCueSettings: Encodable, Equatable, Sendable {
     public var midiSetupSwitcher = false
     /// Lets the MIDI Setup Switcher also set the output stream's bit depth.
     public var midiSetupMatchBitDepth = true
+    /// Gives the device at least 24 bits for a track whose level Music changes (`DepthRoom`). Off, the
+    /// device has each track's own depth, which is what RateCue is there to confirm.
+    public var midiSetupDepthRoom = false
     /// How long before the predicted track boundary the switcher writes the next track's format. Nil is off.
     public var midiSetupPredictiveLeadMilliseconds: Int?
     /// Pauses Music while a write made ahead of the track change takes effect, and starts it again after.
@@ -60,6 +63,7 @@ public enum SettingEdit: Sendable {
     case developerMode(Bool)
     case midiSetupSwitcher(Bool)
     case midiSetupMatchBitDepth(Bool)
+    case midiSetupDepthRoom(Bool)
     case midiSetupPredictiveLead(Int?)
     case midiSetupPauseDuringSwitch(Bool)
     case midiSetupSwitchForStepUp(Bool)
@@ -132,7 +136,7 @@ public struct SettingsStore: Sendable {
         guard CFPreferencesAppSynchronize(domain as CFString) else { throw SyncError() }
         let keys = ["preferredUID", "approvedAudioPath", "approvedFolder", "observeMusic", "automatic",
                     "autoReadMusicPanel", "showRate", "showDepth", "developerMode", "midiSetupSwitcher",
-                    "midiSetupMatchBitDepth", "midiSetupPredictiveLeadMs",
+                    "midiSetupMatchBitDepth", "midiSetupDepthRoom", "midiSetupPredictiveLeadMs",
                     "midiSetupPauseDuringSwitch", "midiSetupSwitchForStepUp", "automaticUpdateCheck",
                     "presentationMode", "keepAlertsOffOutput"]
         let values = CFPreferencesCopyMultiple(keys as CFArray, domain as CFString,
@@ -152,6 +156,7 @@ public struct SettingsStore: Sendable {
         settings.developerMode = values["developerMode"] as? Bool ?? false
         settings.midiSetupSwitcher = values["midiSetupSwitcher"] as? Bool ?? false
         settings.midiSetupMatchBitDepth = values["midiSetupMatchBitDepth"] as? Bool ?? true
+        settings.midiSetupDepthRoom = values["midiSetupDepthRoom"] as? Bool ?? false
         settings.midiSetupPredictiveLeadMilliseconds = (values["midiSetupPredictiveLeadMs"] as? Int)
             .flatMap { (0...1_000).contains($0) ? $0 : nil }
         settings.midiSetupPauseDuringSwitch = values["midiSetupPauseDuringSwitch"] as? Bool ?? false
@@ -189,6 +194,7 @@ public struct SettingsStore: Sendable {
             case let .developerMode(on): set("developerMode", on)
             case let .midiSetupSwitcher(on): set("midiSetupSwitcher", on)
             case let .midiSetupMatchBitDepth(on): set("midiSetupMatchBitDepth", on)
+            case let .midiSetupDepthRoom(on): set("midiSetupDepthRoom", on)
             case let .midiSetupPredictiveLead(milliseconds):
                 set("midiSetupPredictiveLeadMs", milliseconds.map { max(0, min(1_000, $0)) })
             case let .midiSetupPauseDuringSwitch(on): set("midiSetupPauseDuringSwitch", on)

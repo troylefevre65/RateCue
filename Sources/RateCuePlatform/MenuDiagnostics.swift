@@ -341,6 +341,10 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// `deviceRateHz` and `displayRateHz` can differ without anything being wrong. `displayLossy` is true
     /// with it, and `displayDolbyAtmos` is not. Absent otherwise.
     public let droppedFrom: DroppedFrom?
+    /// True while the device is kept at more bits than the track on display, for what Music does to the
+    /// level of its tracks: the option At Least 24 Bits When Music Changes the Level. `deviceBitDepth` is
+    /// above `displayBitDepth` for that time without anything being wrong. Absent otherwise.
+    public let depthRoom: Bool?
 
     public init(
         snapshotAt: Date, processIdentifier: Int32, menuTitle: String, certainty: String,
@@ -361,7 +365,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         switchesDevice: Bool? = nil,
         labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil, logHelper: String? = nil,
         displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil, stepUpWait: StepUp? = nil,
-        droppedFrom: DroppedFrom? = nil
+        droppedFrom: DroppedFrom? = nil, depthRoom: Bool? = nil
     ) {
         self.schemaVersion = 2
         self.correlationModelVersion = correlationModelVersion
@@ -415,6 +419,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.upcomingDolbyAtmos = upcomingDolbyAtmos
         self.stepUpWait = stepUpWait
         self.droppedFrom = droppedFrom
+        self.depthRoom = depthRoom
     }
 }
 

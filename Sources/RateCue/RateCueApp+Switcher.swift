@@ -47,7 +47,7 @@ extension RateCueApp {
             // With a wait, the device is set for the stream Music set aside, not for the one it plays.
             streamDropped: wait == nil && streamDropped
         )
-        depthRoom.isNeeded = DepthRoom.isNeeded(level: currentMusicLevel, volume: musicVolume)
+        depthRoom.weigh(level: currentMusicLevel, volume: musicVolume, isOn: settings.midiSetupDepthRoom)
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate,
             enabled: settings.midiSetupSwitcher,
@@ -373,8 +373,9 @@ extension RateCueApp {
         )
         // Music sets the level of an item as it begins, unless the item needs another sample rate and so an
         // audio queue of its own. Until then it is taken to go on as it does with the one that is playing.
-        depthRoom.isNeeded = DepthRoom.isNeeded(
-            level: levelTracker.level(prepared: upcoming.lifecycle) ?? currentMusicLevel, volume: musicVolume
+        depthRoom.weigh(
+            level: levelTracker.level(prepared: upcoming.lifecycle) ?? currentMusicLevel, volume: musicVolume,
+            isOn: settings.midiSetupDepthRoom
         )
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
@@ -507,7 +508,7 @@ extension RateCueApp {
             source: .prebuffer, playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
         )
         // The track is played to its end after all. A device that was only given more bits for it keeps them.
-        depthRoom.isNeeded = false
+        depthRoom.weigh(level: nil, volume: nil, isOn: settings.midiSetupDepthRoom)
         let decision = MIDISetupSwitcher.decide(
             candidate: candidate, enabled: true, matchBitDepth: settings.midiSetupMatchBitDepth,
             playing: true, routeConfirmed: sample.route == [preferred.objectID], device: preferred, now: now,

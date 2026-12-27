@@ -95,6 +95,11 @@ extension RateCueApp {
             let matchDepth = append("Match Bit Depth", action: #selector(toggleMIDIMatchBitDepth))
             matchDepth.indentationLevel = 1
             matchDepth.state = settings.midiSetupMatchBitDepth ? .on : .off
+            let depthRoom = append(
+                DepthRoom.optionTitle, action: #selector(toggleMIDIDepthRoom), enabled: settings.midiSetupMatchBitDepth
+            )
+            depthRoom.indentationLevel = 2
+            depthRoom.state = settings.midiSetupDepthRoom ? .on : .off
             let predictive = NSMenu(title: "Switch Ahead of Track Change")
             let lead = settings.midiSetupPredictiveLeadMilliseconds
             for choice in [nil] + RateCueSettings.predictiveLeadChoices.map(Optional.some) {

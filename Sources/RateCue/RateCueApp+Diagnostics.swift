@@ -161,7 +161,10 @@ extension RateCueApp {
             // And it is left as it was while Music plays a lossy stream it dropped the track to.
             droppedFrom: display.lossy && !display.dolbyAtmos
                 ? streamDroppedFrom.flatMap { from in from.depth.map { .init(rateHz: from.rate, bitDepth: $0) } }
-                : nil
+                : nil,
+            // And, by an option, it has more bits than the track where Music changes the level of its tracks.
+            depthRoom: settings.midiSetupSwitcher && depthRoom.explains(previousDevice, above: display.format.depth)
+                ? true : nil
         )
         let stepUpSignature = "\(snapshot.upcoming?.setAside.map { "\($0.rateHz):\($0.bitDepth)" } ?? "")|"
             + (snapshot.stepUpWait.map {
@@ -169,6 +172,7 @@ extension RateCueApp {
             } ?? "|")
             + (snapshot.droppedFrom.map { "\($0.rateHz):\($0.bitDepth)|" } ?? "|")
         let dolbyAtmosSignature = "\(snapshot.displayDolbyAtmos ?? false)|\(snapshot.upcomingDolbyAtmos ?? "")|"
+            + "\(snapshot.depthRoom ?? false)|"
         let signature = "\(snapshot.menuTitle)|\(snapshot.certainty)|\(snapshot.posterior16)|\(snapshot.posterior24)|"
             + "\(displayWake.isHeld)|\(otherSwitchers.joined(separator: ","))|"
             + "\(alertsOnOutputDevice.map(String.init) ?? "")|\(musicVolume ?? -1)|\(snapshot.soundCheckLevel ?? -1)|"
@@ -274,6 +278,7 @@ extension RateCueApp {
             Automatic depth: \(automaticPanelStatus ?? "No automatic check result")
             MIDI Setup Switcher: \(settings.midiSetupSwitcher ? "on" : "off")\(midiSetupStatus.map { "; \($0)" } ?? "")
             Match bit depth: \(settings.midiSetupMatchBitDepth ? "on" : "off")
+            At least \(DepthRoom.bitDepth) bits when Music changes the level: \(settings.midiSetupDepthRoom ? "on" : "off")
             Switch ahead of track change: \(settings.midiSetupPredictiveLeadMilliseconds.map { "\($0) ms early" } ?? "off")
             Pause Music while the device switches: \(settings.midiSetupPauseDuringSwitch ? "on" : "off")
             Switch for the stream Music steps up to: \(stepUpDiagnosticText)

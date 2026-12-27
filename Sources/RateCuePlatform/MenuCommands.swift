@@ -21,6 +21,7 @@ public enum MenuCommands {
         "toggleAutomatic": "--auto-switch <on|off>",
         "toggleMIDISetupSwitcher": "--midi-setup-switcher <on|off>",
         "toggleMIDIMatchBitDepth": "--midi-match-bit-depth <on|off>",
+        "toggleMIDIDepthRoom": "--midi-depth-room <on|off>",
         "selectPredictiveLead": "--midi-switch-ahead <off|0...1000>",
         "togglePauseDuringSwitch": "--midi-switch-pause <on|off>",
         "toggleSwitchForStepUp": "--midi-switch-step-up <on|off>",

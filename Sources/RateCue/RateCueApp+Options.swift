@@ -28,6 +28,10 @@ extension RateCueApp {
         updatePreference(.midiSetupMatchBitDepth(!settings.midiSetupMatchBitDepth))
     }
 
+    @objc func toggleMIDIDepthRoom() {
+        updatePreference(.midiSetupDepthRoom(!settings.midiSetupDepthRoom))
+    }
+
     @objc func selectPredictiveLead(_ sender: NSMenuItem) {
         guard sender.tag >= 0 else {
             updatePreference(.midiSetupPredictiveLead(nil))

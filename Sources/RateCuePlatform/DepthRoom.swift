@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// The bit depth a device is given for a track whose level Music changes.
+/// The bit depth a device is given for a track whose level Music changes. It is an option, and off by
+/// default (`RateCueSettings.midiSetupDepthRoom`).
+///
+/// RateCue is there to confirm that a device has the format of the track it plays. So by itself it gives a
+/// device each track's own depth, whatever Music does to the track's level. This is for a listener who
+/// would rather have the bits.
 ///
 /// Music multiplies every sample of a track that it turns down or up, by Sound Check (`MusicLevel`) or by
 /// its volume slider (`MusicVolume`), and what comes of it is rounded to the depth the device is set to. On
 /// a device at 16 bits that comes off a 16-bit track itself: a bit and a half of it at the lowest level
 /// seen. At 24 bits there are eight bits of room below such a track, and nothing it has is rounded away.
-/// So with Match Bit Depth on, a track like that gives the device no fewer than 24 bits.
+/// So with this and Match Bit Depth on, a track like that gives the device no fewer than 24 bits.
 ///
 /// A device is silent for most of a second while it changes format, which is worse than the rounding. So
 /// this never costs a break inside a track, and it spares some between two:
@@ -20,9 +25,11 @@ import Foundation
 public struct DepthRoom: Equatable, Sendable {
     /// The fewest bits of a device that has the room.
     public static let bitDepth = 24
+    /// The option's name in the menu.
+    public static let optionTitle = "At Least \(bitDepth) Bits When Music Changes the Level"
 
-    /// Whether Music changes the level of the track that the device is wanted for.
-    public var isNeeded = false
+    /// Whether the option is on and Music changes the level of the track that the device is wanted for.
+    public internal(set) var isNeeded = false
     /// The format in which the device was given the room.
     private var given: Given?
 
@@ -35,13 +42,16 @@ public struct DepthRoom: Equatable, Sendable {
     public init() {}
 
     /// What the explanations of Music's level and of its volume say of it.
-    static let explanation = "With Match Bit Depth on, MIDI Setup Switcher gives the device at least \(bitDepth) bits for "
-        + "such a track, so that the rounding stays below what a 16-bit recording holds."
+    static let explanation = "\(optionTitle), an option under MIDI Setup Switcher that is off by default, gives the "
+        + "device the bits for what comes of it, so that the rounding stays below what a 16-bit recording holds. "
+        + "The device is then not at the track's own bit depth."
 
-    /// Whether Music changes the samples of a track it plays at this level, with its volume slider there.
-    /// What is not known is taken for unchanged.
-    public static func isNeeded(level: Double?, volume: Int?) -> Bool {
-        MusicLevel.isChanged(level) || MusicVolume.isReduced(volume)
+    /// Takes what Music does to the track that the device is wanted for: the level it plays it at, and where
+    /// its volume slider stands. What is not known is taken for unchanged. With the option off nothing is
+    /// needed for either, and a device that was given the room before does not keep it.
+    public mutating func weigh(level: Double?, volume: Int?, isOn: Bool) {
+        isNeeded = isOn && (MusicLevel.isChanged(level) || MusicVolume.isReduced(volume))
+        if !isOn { given = nil }
     }
 
     /// The bit depth to give the device for a track of `depth` bits.
@@ -52,6 +62,13 @@ public struct DepthRoom: Equatable, Sendable {
     public func isGiven(to device: OutputDevice) -> Bool {
         guard let given, let format = device.physicalFormat else { return false }
         return given == Given(device: device.uid, rate: format.rate, bitDepth: format.bitDepth)
+    }
+
+    /// Whether it is for the room that `device` has more bits than a track of `depth`. The menu and
+    /// `menu-status` say so: a device at another depth than the track's is a mismatch otherwise.
+    public func explains(_ device: OutputDevice?, above depth: Int?) -> Bool {
+        guard let device, let depth, let bits = device.physicalFormat?.bitDepth else { return false }
+        return bits > depth && isGiven(to: device)
     }
 
     /// Whether a device at `bitDepth` is left there for a track that would be given `planned` bits.

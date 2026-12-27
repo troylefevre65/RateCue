@@ -749,6 +749,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if next.midiSetupSwitcher != settings.midiSetupSwitcher
                 || next.midiSetupMatchBitDepth != settings.midiSetupMatchBitDepth
+                || next.midiSetupDepthRoom != settings.midiSetupDepthRoom
                 || next.midiSetupPredictiveLeadMilliseconds != settings.midiSetupPredictiveLeadMilliseconds {
                 midiSetupSwitchTask?.cancel()
                 midiSetupSwitchTask = nil
@@ -831,8 +832,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if settings.midiSetupSwitcher, streamDroppedFrom != nil {
                 return "Device was left at \(deviceFormatText(device)); Music dropped the track to \(display.text())"
             }
-            // And it is at more bits than the track on purpose where Music changes the level of its tracks.
-            if settings.midiSetupSwitcher, deviceRate == rate, depthRoom.isGiven(to: device) {
+            // And, by an option, it is at more bits than the track where Music changes the level of its tracks.
+            if settings.midiSetupSwitcher, deviceRate == rate, depthRoom.explains(device, above: display.format.depth) {
                 return "Device is at \(deviceFormatText(device)), with room for Music's changes of level; track is \(display.text())"
             }
             return "Device is at \(deviceFormatText(device)); track is \(display.text())"
