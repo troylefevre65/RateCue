@@ -2724,12 +2724,12 @@ A station mixes albums that were mastered at very different loudness, and a list
 | Level | Change | In bits |
 | --- | --- | --- |
 | 0.355, the lowest of the 28 tracks | 9.0 dB down | 1.5 fewer |
+| 0.473, a 16-bit track of 9:22 PM | 6.5 dB down | 1.1 fewer |
 | 0.579, the track in which it was first heard | 4.7 dB down | 0.8 fewer |
-| 0.708, a track of 9:22 PM | 3.0 dB down | 0.5 fewer |
 | 1 | none | none |
 | 1.286, the highest | 2.2 dB up | none fewer |
 
-- **A device at 16 bits** has no room below a 16-bit track, so this comes off the track's own 16. It is what happens with **Match Bit Depth** on, which sets the device to the track's depth. On that Mac mini it is on. The track at 0.708 played with the device at 16 bits, and of the status records since Nov 29 with a 16-bit track and the device at 44.1 kHz, 1,346 have the device at 16 bits and 34 at more.
+- **A device at 16 bits** has no room below a 16-bit track, so this comes off the track's own 16. It is what happens with **Match Bit Depth** on, which sets the device to the track's depth. On that Mac mini it is on. The 16-bit track at 0.473 played with the device at 16 bits, and of the status records since Nov 29 with a 16-bit track and the device at 44.1 kHz, 1,346 have the device at 16 bits and 34 at more.
 - **A device at 24 bits** has eight bits of room below a 16-bit track, and the rounding stays below anything the track has. From a 24-bit track the same fraction of a bit comes off 24.
 - **Nothing should be clipped.** A quiet track is turned up only until its true peak stands at −1 dB.
 - **RateCue does not choose the depth by the level.** It warns, and sets the device as it would without it.
