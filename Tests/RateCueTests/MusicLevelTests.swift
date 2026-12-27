@@ -247,8 +247,6 @@ struct MusicLevelTests {
         #expect(tracker.level(of: "<0x3|I/CCC.01>") == 1)
     }
 
-    /// A seek gives the item a new queue on another channel. The item plays on it once it is reported
-    /// again, and it is that channel the next change is for.
     /// As logged on Dec 27, 2026: Music sets the level of an item on the queue it follows on while the item
     /// before is still heard, some 1.3 to 1.5 s before that one ends.
     @Test func theLevelOfAnItemThatFollowsOnTheSameQueueIsKnownBeforeItPlays() {
@@ -260,6 +258,9 @@ struct MusicLevelTests {
         ])
         // The first ends at 204.2 s by Music's position and finish. Nothing says how the second will play.
         #expect(tracker.level(prepared: second) == nil)
+        #expect(tracker.level(following: first, endingAt: Self.at(204.2)) == nil)
+        // A level set just then on another channel is that of another queue.
+        tracker.ingest(Self.set("0xc", 202.6, 0.891, thread: 4))
         #expect(tracker.level(following: first, endingAt: Self.at(204.2)) == nil)
         tracker.ingest(Self.set("0xa", 202.843, 0.487, thread: 3))
         #expect(tracker.level(following: first, endingAt: Self.at(204.2)) == 0.487)
@@ -285,6 +286,8 @@ struct MusicLevelTests {
         #expect(tracker.level(following: playing, endingAt: Self.at(444.57)) == 1)
     }
 
+    /// A seek gives the item a new queue on another channel. The item plays on it once it is reported
+    /// again, and it is that channel the next change is for.
     @Test func afterASeekTheItemPlaysOnItsNewChannel() {
         let item = "<0x1|I/AAA.01>"
         var tracker = MusicLevelTracker()
