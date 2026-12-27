@@ -133,7 +133,13 @@ struct DepthRoomTests {
         #expect(DepthRoom.explanation.hasPrefix(DepthRoom.optionTitle))
         let toolTip = try #require(MenuToolTips.actions["toggleMIDIDepthRoom"])
         #expect(toolTip.contains("The device is then not at the track's own bit depth."))
-        #expect(MenuToolTips.actions["toggleMIDIMatchBitDepth"] == "Sets the device's bit depth along with its sample rate.")
+        // The other two options that say what the device is given have it in their texts too that a click
+        // acts at once: the listener hears it.
+        #expect(toolTip.contains("A click acts at once, with a moment of silence."))
+        for action in ["toggleMIDISetupSwitcher", "toggleMIDIMatchBitDepth"] {
+            let text = try #require(MenuToolTips.actions[action])
+            #expect(text.hasSuffix("Turned on while a track plays, it acts at once, with a moment of silence."))
+        }
     }
 
     // MARK: - What it does when it is on

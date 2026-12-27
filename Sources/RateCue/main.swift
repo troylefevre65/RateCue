@@ -198,8 +198,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var midiSetupWritten: (trackID: String, summary: String)?
     /// Whether the device has room for what Music does to the level of its tracks.
     var depthRoom = DepthRoom()
-    /// The listener's last change of that option, until the device has been set by it.
+    /// The listener's last change of an option that says what the device is given, until that is done.
     var listenersChoice = ListenersChoice()
+    /// True once the options have been read. What is read first is how they stand, and no change of them.
+    private var settingsRead = false
     private var musicProcess = MusicProcessFollower()
     var decoderProcessID: pid_t?
     var decoderTracker = DecoderLifecycleTracker()
@@ -747,20 +749,14 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 automaticPanelStatus = nil
                 if next.monitorMusic != automation { panelSnapshot = nil }
             }
-            let switchingChanged = next.midiSetupSwitcher != settings.midiSetupSwitcher
-                || next.midiSetupMatchBitDepth != settings.midiSetupMatchBitDepth
-                || next.midiSetupPredictiveLeadMilliseconds != settings.midiSetupPredictiveLeadMilliseconds
-            if switchingChanged {
+            if next.stopsSwitch(comparedTo: settings) {
                 midiSetupSwitchTask?.cancel()
                 midiSetupSwitchTask = nil
                 midiSetupSwitchIsPredictive = false
                 predictiveSwitch = nil
                 settlePredictedSwitch("cancelled")
             }
-            // A write that is under way, or that stands ahead of the next track, is not undone for this
-            // one: it changes how many bits the device is given, not whether RateCue sets it. The track
-            // is weighed by it once that write has settled.
-            if switchingChanged || next.midiSetupDepthRoom != settings.midiSetupDepthRoom {
+            if next.weighsTrackAgain(comparedTo: settings) {
                 midiSetupAttempt = nil
                 midiSetupStatus = nil
                 midiSetupWritten = nil
@@ -771,7 +767,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Let the current evidence be weighed again under the new options.
                 appliedDecoderEvidence = nil
             }
-            listenersChoice.take(from: settings, to: next)
+            listenersChoice.take(from: settingsRead ? settings : nil, to: next)
+            settingsRead = true
             if next.developerMode != settings.developerMode {
                 developerStatusTask?.cancel()
                 developerStatusTask = nil
@@ -803,6 +800,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             try store.apply([edit])
             if reloadSettings() { updateButton() }
+            // What the listener has asked for is not left to the look that is due next. The one that is
+            // begun now weighs the track that plays by it, and sets the device.
+            if listenersChoice.isPending { audioRefresh.signal() }
         } catch {
             alert("Could not update RateCue preferences", detail: error.localizedDescription)
         }

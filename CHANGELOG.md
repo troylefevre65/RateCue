@@ -6,11 +6,14 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Changed
 
-- **At Least 24 Bits When Music Changes the Level acts at once.** Turn the option off while a track plays, and the device takes that track's own bit depth there and then. Turn it on, and a track Music turns down or up gives the device its 24 bits. 0.11.1 waits for the next track, so that a device could stand at 24 bits for a 16-bit track until its end, with the option off. The device is silent for a moment while it changes. For a Schiit Eitr 2 that went from 24 to 16 bits at an unchanged rate, Core Audio's log has 0.14 seconds.
+- **What you switch acts at once, for the track that plays.** 0.11.1 waits for the next track, so that a device stood at another format than the one you had just asked for until the track's end. The device is silent for a moment while it changes. For a Schiit Eitr 2 that went from 24 to 16 bits at an unchanged rate, Core Audio's log has 0.14 seconds. A change of sample rate takes most of a second.
+  - **MIDI Setup Switcher,** turned on, gives the device the track's format.
+  - **Match Bit Depth,** turned on, gives it the track's bit depth.
+  - **At Least 24 Bits When Music Changes the Level,** turned off, gives it the track's own bit depth. Turned on, it gives it 24 bits where Music turns the track down or up.
   - **With Music paused,** the change is made when the music goes on.
   - **In the last two seconds of a track** it is left to the next one, which the device may be set for already.
-  - **By itself RateCue still breaks into no track for it.** Nor does it when **MIDI Setup Switcher** or **Match Bit Depth** is turned on: a track that is under way then is left as it is, as before.
-  - **For scripts,** `config set --midi-depth-room` and `ratecue_set_preference` do the same as the click.
+  - **By itself RateCue still breaks into no track for it.** With the options on already, opening RateCue in the middle of a track leaves that track alone, as does an update. Turning **MIDI Setup Switcher** or **Match Bit Depth** off leaves the device as it is.
+  - **For scripts,** `config set` with `--midi-setup-switcher`, `--midi-match-bit-depth` or `--midi-depth-room`, and `ratecue_set_preference`, do the same as the click.
 
 ### Fixed
 

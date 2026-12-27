@@ -50,7 +50,7 @@ public struct MIDISetupSwitchCandidate: Sendable {
     /// True when Music dropped the track to this stream from a lossless one, and the stream is neither
     /// lossless nor Dolby Atmos: `DecoderLifecycleTracker.Evidence.droppedFrom`.
     public let streamDropped: Bool
-    /// True when the listener has just changed the option that says what the device is given, and this is
+    /// True when the listener has just changed an option that says what the device is given, and this is
     /// the track that plays: `ListenersChoice`. The change is their own request, so it does not matter
     /// how long ago the track began.
     public let askedFor: Bool

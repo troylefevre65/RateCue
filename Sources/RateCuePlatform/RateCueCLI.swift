@@ -25,7 +25,9 @@ public enum RateCueCLI {
                                                header of an authorized local file differs from it
                                                (default off). It does not set the bit depth.
         --midi-setup-switcher <on|off>         Beta: switch the selected device before the track-start deadline.
+                                               Turned on, it acts at once, for the track that plays.
         --midi-match-bit-depth <on|off>        Let that switcher also set the device's output bit depth (default on).
+                                               Turned on, it acts at once, for the track that plays.
         --midi-depth-room <on|off>             With --midi-match-bit-depth on: give the device at least 24 bits
                                                for a track Music turns down or up, so that nothing of a
                                                16-bit track is rounded away. The device is then not at the
