@@ -208,6 +208,19 @@ struct DepthRoomTests {
         #expect(asked.isGiven(to: Self.dac(96_000, 24)))
     }
 
+    @Test func aDeviceWithoutTheRoomIsNotTakenToHaveIt() {
+        // A stream with no depth of its own plays on whatever depth the device has. The menu says of a
+        // device that has the room why it is at more bits than the track, and of 16 bits that is not so.
+        var room = Self.room()
+        for (depth, hasRoom) in [(16, false), (24, true), (32, true)] {
+            let device = Self.dac(44_100, depth)
+            let decision = Self.decide(44_100, nil, on: device, room, from: .decoder)
+            #expect(decision.reason == .alreadyAligned)
+            room.note(decision, on: device)
+            #expect(room.isGiven(to: device) == hasRoom)
+        }
+    }
+
     @Test func aTrackChangeThatDidNotHappenTakesNoRoomBack() {
         // The device was given room ahead of a track, and the one before it goes on. To take the room back
         // would break into it for nothing.

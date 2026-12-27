@@ -69,7 +69,8 @@ public struct DepthRoom: Equatable, Sendable {
                 given = Given(device: device.uid, rate: request.rate, bitDepth: depth)
             }
         case .alreadyAligned:
-            if isNeeded, let format = device.physicalFormat {
+            // A track with no depth of its own is aligned at any depth, and a device at 16 bits has no room.
+            if isNeeded, let format = device.physicalFormat, format.bitDepth >= Self.bitDepth {
                 given = Given(device: device.uid, rate: format.rate, bitDepth: format.bitDepth)
             }
         default:
