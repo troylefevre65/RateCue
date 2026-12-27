@@ -65,7 +65,7 @@ public struct DepthRoom: Equatable, Sendable {
         switch decision.reason {
         case .ready:
             given = nil
-            if isNeeded, let request = decision.request, let depth = request.depth {
+            if isNeeded, let request = decision.request, let depth = request.depth, depth >= Self.bitDepth {
                 given = Given(device: device.uid, rate: request.rate, bitDepth: depth)
             }
         case .alreadyAligned:

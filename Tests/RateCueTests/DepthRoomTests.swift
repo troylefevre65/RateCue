@@ -219,6 +219,12 @@ struct DepthRoomTests {
             room.note(decision, on: device)
             #expect(room.isGiven(to: device) == hasRoom)
         }
+        // Nor has a device that offers no more than 16 bits, once it was set for such a track.
+        let narrow = Self.dac(offers: [16])
+        let decision = Self.decide(96_000, 16, on: narrow, room, from: .decoder)
+        #expect(decision.request?.depth == 16)
+        room.note(decision, on: narrow)
+        #expect(!room.isGiven(to: Self.dac(96_000, 16, offers: [16])))
     }
 
     @Test func aTrackChangeThatDidNotHappenTakesNoRoomBack() {
