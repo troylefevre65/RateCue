@@ -86,6 +86,9 @@ public enum MIDISetupSwitchReason: String, Sendable, Codable {
     case alreadyAligned
     /// Music dropped the track to a stream that is not lossless, and the device is left as it is.
     case streamDropped
+    /// The device has the track's own format. Music changes the level of the track, and the device is
+    /// given the room for that with its next change, not while this track plays: `DepthRoom`.
+    case roomLater
     case ready
 }
 
@@ -383,7 +386,8 @@ public enum MIDISetupSwitcher {
         playing: Bool,
         routeConfirmed: Bool,
         device: OutputDevice?,
-        now: TimeInterval
+        now: TimeInterval,
+        room: DepthRoom = DepthRoom()
     ) -> MIDISetupSwitchDecision {
         guard enabled else { return .init(reason: .disabled, request: nil) }
         guard playing, device != nil else { return .init(reason: .unavailable, request: nil) }
@@ -395,14 +399,23 @@ public enum MIDISetupSwitcher {
         guard device.supports(candidate.rate) else { return .init(reason: .unsupportedRate, request: nil) }
         guard let currentRate = device.nominalRate else { return .init(reason: .unavailable, request: nil) }
         // Without a source depth, or a stream that can take one, only the nominal rate is managed.
-        let format = matchBitDepth
-            ? candidate.depth.flatMap { device.physicalFormatPlan(rate: candidate.rate, sourceDepth: $0) }
-            : nil
-        let depthAligned = format.map {
-            device.physicalFormat?.bitDepth == $0.bitDepth && device.physicalFormat?.rate == candidate.rate
-        } ?? true
-        if currentRate == candidate.rate, depthAligned {
-            return .init(reason: .alreadyAligned, request: nil)
+        func plan(for depth: Int?) -> PhysicalFormatPlan? {
+            guard matchBitDepth, let depth else { return nil }
+            return device.physicalFormatPlan(rate: candidate.rate, sourceDepth: depth)
+        }
+        func isSet(to plan: PhysicalFormatPlan?) -> Bool {
+            guard currentRate == candidate.rate else { return false }
+            guard let plan else { return true }
+            guard let current = device.physicalFormat, current.rate == candidate.rate else { return false }
+            return current.bitDepth == plan.bitDepth
+                || room.leaves(device, at: current.bitDepth, for: plan.bitDepth)
+        }
+        // A track whose level Music changes gives the device more bits than it has itself.
+        let format = plan(for: candidate.depth.map(room.depth(for:)))
+        if isSet(to: format) { return .init(reason: .alreadyAligned, request: nil) }
+        // Not while it plays, when the device has the track's own format: that is a break for this alone.
+        if !candidate.source.precedesPlayback, isSet(to: plan(for: candidate.depth)) {
+            return .init(reason: .roomLater, request: nil)
         }
         // A device is silent for most of a second while it changes format. To follow Music down to a
         // lossy stream and back up again is two such breaks inside the track, for a few seconds that

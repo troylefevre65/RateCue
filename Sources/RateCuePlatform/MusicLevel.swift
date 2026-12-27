@@ -78,7 +78,7 @@ public enum MusicLevel {
         return ("Music turns this track \(down ? "down" : "up") to \(rounded(level))%", """
             Music evens out the loudness of tracks. It multiplies every sample of this one by \(factor(level)), which makes it \(difference(level)), before the audio reaches your output device. Music's volume slider does not show it. The rate and bit depth RateCue shows are still the track's, but the device is not sent the samples Music decoded.
 
-            Why it matters: the changed samples are rounded to the device's bit depth\(down ? ", which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise" : "").
+            Why it matters: the changed samples are rounded to the device's bit depth\(down ? ", which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise" : ""). \(DepthRoom.explanation)
 
             Music calls this Sound Check, and does it to every track while Sound Check is on in its settings, under Playback. To the tracks of a station it does the same while Sound Check is off, and RateCue knows of no setting that stops that. So the menu bar shows an arrow for it. A \(MenuBarBrand.Notice.warning.symbol) stands for something you can put right, such as Music's volume slider below 100%. Played from its album or from a playlist, with Sound Check off, the track is left alone. RateCue changes nothing in Music.
             """)
@@ -130,8 +130,10 @@ public enum MusicLevel {
 /// A level can change in the middle of an item. Music sets Sound Check along with the item it prepares
 /// next, and the channel that is playing takes it at once.
 ///
-/// This is unverified evidence, as every record of Music's log is. It reaches a warning and nothing
-/// else: no format is shown and no device is set by it.
+/// This is unverified evidence, as every record of Music's log is. It reaches the arrow in the menu bar,
+/// and the bit depth that a device is given along with a change (`DepthRoom`): no format is shown by it,
+/// and no device is changed for it while a track plays. A wrong level can cost a device nothing but bits
+/// it did not need.
 public struct MusicLevelTracker: Sendable {
     struct Level: Equatable, Sendable {
         let channel: String
@@ -278,5 +280,12 @@ public struct MusicLevelTracker: Sendable {
     public func level(of lifecycle: String) -> Double? {
         guard let channel = reports.last(where: { $0.lifecycle == lifecycle })?.channel else { return nil }
         return levels.last { $0.channel == channel }?.scale
+    }
+
+    /// The level of an item that Music has prepared and not yet played. Nil for one that will follow on the
+    /// queue that is playing: Music sets the level of such an item as it begins.
+    public func level(prepared lifecycle: String) -> Double? {
+        guard let queue = ownQueues.last(where: { $0.lifecycle == lifecycle }) else { return nil }
+        return levels.last { $0.channel == queue.channel }?.scale
     }
 }

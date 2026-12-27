@@ -249,6 +249,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/TrackEndHold.swift`](Sources/RateCuePlatform/TrackEndHold.swift) | Where Music is paused for a device switch made at a track's end, and what becomes of the part of the track that is left. |
 | [`Sources/RateCuePlatform/MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift) | Music's own volume, as its scripting dictionary gives it, and the warning when it is below full scale. |
 | [`Sources/RateCuePlatform/MusicLevel.swift`](Sources/RateCuePlatform/MusicLevel.swift) | The level Music gives a track by Sound Check: which item a level in its log belongs to, and the warning when it is not 100%. |
+| [`Sources/RateCuePlatform/DepthRoom.swift`](Sources/RateCuePlatform/DepthRoom.swift) | The bit depth a device is given for a track whose level Music changes, and for how long it keeps it. |
 | [`Sources/RateCuePlatform/DecoderLabelStore.swift`](Sources/RateCuePlatform/DecoderLabelStore.swift) | The file of stream labels kept from one run to the next. |
 | [`Sources/RateCuePlatform/MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing, and the read of the log for the time RateCue was not running. |
 | [`Sources/RateCuePlatform/MusicLogAccess.swift`](Sources/RateCuePlatform/MusicLogAccess.swift) | Why the `log` tool refused, and where this account reads Music's records: the system log or the log helper's file. |
@@ -1180,6 +1181,69 @@ Schiit Eitr 2 went from 44.1 kHz / 16-bit to 96 kHz / 24-bit and back at
 natural track changes, and several times between 16-bit and 24-bit at an
 unchanged 44.1 kHz. Each was confirmed by RateCue's readback and continuity
 check, and the first of each kind by a separate read of the device afterwards.
+
+**Room for Music's changes of level.** Music multiplies every sample of a track
+that it turns down or up, by [Sound Check](#musics-sound-check), as it does with
+a station's tracks, or by [its volume slider](#musics-digital-volume). What
+comes of it is rounded to the depth the device is set to. On a device at 16 bits
+that comes off a 16-bit track itself. So with **Match Bit Depth** on such a
+track gives the device at least 24 bits: the next depth the device offers from
+there up, or its widest. Up to 0.10.2 it gave the device its own 16. The code is
+[`DepthRoom.swift`](Sources/RateCuePlatform/DepthRoom.swift), and
+`MIDISetupSwitcher.decide` goes by it.
+
+- **No track is broken into for it.** A DAC is silent for most of a second while
+  it changes format, and that is worse than the rounding. The device is given
+  the room along with a change that is due anyway, or ahead of a track, as
+  [switching ahead](#midi-setup-switcher) does. When a report finds the device
+  at the track's own format, `decide` answers `roomLater` and nothing is written.
+- **It can cost one change between two tracks** that would not have been made
+  without it: with **Switch Ahead** on and the device at 16 bits, ahead of the
+  second track whose level Music changes. From there on the device has the room.
+  For a station that falls between two recordings. With Sound Check on in Music's
+  settings it can fall between the first two tracks of an album that runs on
+  without a gap.
+- **The device keeps the room** for every track at the same rate, until another
+  change is due. A track put next in a station is left at its level, and to take
+  the device to 16 bits for it and back would be two changes for nothing: at 24
+  bits that track loses nothing. A track that is left alone gives the device its
+  own depth again with the next change.
+- **Which level counts.** The track's own, when its decoder report is weighed.
+  Ahead of a track it is the one Music has set for that item, which it does 15 to
+  21 seconds ahead for an item at another rate. An item that follows at the same
+  rate has none yet, and the level of the track that is playing is taken.
+- **A level that is wrong** can cost the device nothing but bits it did not need.
+  It comes from Music's log and is no more than evidence. So it chooses no rate
+  and no smaller depth, and one that is not known counts as 100%.
+
+The status line reads `Device is at 44.1 kHz / 24-bit, with room for Music's
+changes of level; track is 44.1 kHz / 16-bit`, and the session log has `(the
+track is 16-bit; the rest is room for Music's changes of level)` beside the
+device's format. `deviceBitDepth` in `menu-status` is then higher than
+`displayBitDepth`, which is no fault. For a reader that takes it for one,
+`soundCheckLevel` and `musicVolume` say what the track's level is.
+
+What it comes to, by the formats of 938 tracks that played on the Mac mini from
+Nov 29 to Dec 26, 2026, 642 of them at 16 bits, in 19 sittings that are each
+taken to begin with the device at 16 bits:
+
+| Had every track been levelled | Changes of the device's format | Of those, for the depth alone | 16-bit tracks with the device at 16 bits |
+| --- | --- | --- | --- |
+| Each track gives its own depth, as up to 0.10.2 | 437 | 204 | 642 |
+| With the room, and **Switch Ahead** on | 251 | 18 | 14 |
+
+This is arithmetic on the order of the formats. Music's own records of two hours
+of Dec 26, 2026, most of them a station, were run through the same code as well,
+with the levels they have, for a device that was only computed. Of 34 items the
+device changed for 5 in place of 14, never inside a track, and each of the 25
+items at 16 bits had it at 24. The level was known for all 34 once they had
+begun, and ahead for the 12 that had an audio queue of their own.
+
+The rules are tested with made-up tracks
+([`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift)), and the
+level of an item that is prepared with Music's records of Dec 26. The part in
+the app, which passes the level on and words the lines, has no test. No DAC has
+been set by a build with this yet.
 
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
@@ -2660,7 +2724,7 @@ Music has a volume control of its own: the slider in its window, which its scrip
 
 **Why full scale.** A digital volume control multiplies every sample by a number below one. This is what the menu line and its explanation tell the listener, and it is arithmetic, not a measurement made here:
 
-- The products are rounded to the device's bit depth, and what is smaller than the last bit is gone. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none, and **Match Bit Depth** sets the device to the track's depth.
+- The products are rounded to the device's bit depth, and what is smaller than the last bit is gone. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none. So **Match Bit Depth** gives the device at least 24 bits while the volume is below 100, by the rules under [MIDI Setup Switcher](#midi-setup-switcher).
 - The DAC's own noise does not go down with the music, so the music sits closer to it.
 - Whatever the room, the samples are no longer the ones Music decoded.
 
@@ -2737,10 +2801,10 @@ A station mixes albums that were mastered at very different loudness, and a list
 | 1 | none | none |
 | 1.286, the highest | 2.2 dB up | none fewer |
 
-- **A device at 16 bits** has no room below a 16-bit track, so this comes off the track's own 16. It is what happens with **Match Bit Depth** on, which sets the device to the track's depth. On that Mac mini it is on. The 16-bit track at 0.473 played with the device at 16 bits, and of the status records since Nov 29 with a 16-bit track and the device at 44.1 kHz, 1,346 have the device at 16 bits and 34 at more.
+- **A device at 16 bits** has no room below a 16-bit track, so this comes off the track's own 16. It is what happened up to 0.10.2 with **Match Bit Depth** on, which set the device to the track's depth. On that Mac mini it is on. The 16-bit track at 0.473 played with the device at 16 bits, and of the status records since Nov 29 with a 16-bit track and the device at 44.1 kHz, 1,346 have the device at 16 bits and 34 at more.
 - **A device at 24 bits** has eight bits of room below a 16-bit track, and the rounding stays below anything the track has. From a 24-bit track the same fraction of a bit comes off 24.
 - **Nothing should be clipped.** A quiet track is turned up only until its true peak stands at −1 dB.
-- **RateCue does not choose the depth by the level.** It warns, and sets the device as it would without it.
+- **So RateCue gives the device at least 24 bits for such a track,** where it sets the bit depth, since the version after 0.10.2. [Room for Music's changes of level](#midi-setup-switcher) has when it does and when it leaves the device alone.
 
 This is arithmetic. How Music rounds, and whether it adds dither, is not known, and nothing was captured.
 
@@ -3263,6 +3327,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | [`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition, wording, that it shows only while RateCue switches, and when Auto Switch counts as switching. Both fields in `menu-status`. |
 | [`AlertsOutputTests.swift`](Tests/RateCueTests/AlertsOutputTests.swift) | Keep Alerts Off the Output Device: each case in which alerts are moved or left alone, which built-in output is chosen, the option's default and its `config set` flag, a write refused for a device that is gone, the wording, and the field in `menu-status`. |
 | [`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift) | Music's digital volume: which replies count as a reading, when the warning shows and what it says, the text for the pointer, the session log lines, when Music is asked, and the field in `menu-status` and in `ratecue_get_format`. |
+| [`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift) | The bit depth a device is given for a track whose level Music changes: when it is given, that no track is broken into for it, how long the device keeps it and what ends that, devices that offer other depths, that nothing changes where no level is changed or the depth is not set, and what the session log says. |
 | [`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift) | The level Music gives a track by Sound Check: the record as logged and what is not one, which item it belongs to at a skip, a seek, a change of rate and a track that follows on the same queue, a change inside a track, when the arrow and the line show and what they say, the session log lines, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`ResourceUseTests.swift`](Tests/RateCueTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/RateCueTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |

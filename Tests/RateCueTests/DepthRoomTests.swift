@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: GPL-3.0-only
+@testable import RateCuePlatform
+import CoreAudio
+import Foundation
+import RateCuePolicy
+import Testing
+
+/// The bit depth a device is given for a track whose level Music changes: when it is given, when it is
+/// kept, and that no track is broken into for it.
+struct DepthRoomTests {
+    private static let rates = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000]
+
+    private static func dac(
+        _ rate: Int = 44_100, _ depth: Int = 16, offers depths: [Int] = [16, 24, 32], uid: String = "dac"
+    ) -> OutputDevice {
+        OutputDevice(
+            objectID: 17, uid: uid, name: "DAC", transport: kAudioDeviceTransportTypeUSB, nominalRate: rate,
+            availableRates: rates.map { Double($0)...Double($0) }, isRateSettable: true, outputStream: 18,
+            physicalFormat: PhysicalFormat(rate: rate, bitDepth: depth, isMixable: true),
+            physicalFormats: rates.flatMap { rate in
+                depths.map { PhysicalFormatOption(rate: rate, bitDepth: $0, isMixable: true) }
+            },
+            isPhysicalFormatSettable: true
+        )
+    }
+
+    private static func decide(
+        _ rate: Int, _ depth: Int?, on device: OutputDevice, _ room: DepthRoom,
+        from source: MIDISetupEvidenceSource = .prebuffer, matchBitDepth: Bool = true, dropped: Bool = false
+    ) -> MIDISetupSwitchDecision {
+        MIDISetupSwitcher.decide(
+            candidate: MIDISetupSwitchCandidate(
+                epoch: Epoch(playback: 1, route: 1), trackID: "track", rate: rate, depth: depth, source: source,
+                playbackBoundary: 100, observedAt: 100.1, endpoint: device.endpoint, streamDropped: dropped
+            ),
+            enabled: true, matchBitDepth: matchBitDepth, playing: true, routeConfirmed: true, device: device,
+            now: 100.2, room: room
+        )
+    }
+
+    private static func room(needed: Bool = true) -> DepthRoom {
+        var room = DepthRoom()
+        room.isNeeded = needed
+        return room
+    }
+
+    /// A device that follows what is decided for it, as the app has it: the level is weighed, the device
+    /// decided on and written to, and what was decided is remembered.
+    private struct Player {
+        var device: OutputDevice
+        var room = DepthRoom()
+        /// Every format the device was set to, with whether a track was playing then.
+        var written: [(format: String, insideATrack: Bool)] = []
+
+        /// `ahead` is what is known of the track before it begins, and `begun` what is known then.
+        mutating func play(_ rate: Int, _ depth: Int?, ahead: Bool?, begun: Bool) {
+            if let ahead { weigh(rate, depth, needed: ahead, from: .prebuffer) }
+            weigh(rate, depth, needed: begun, from: .decoder)
+        }
+
+        private mutating func weigh(_ rate: Int, _ depth: Int?, needed: Bool, from source: MIDISetupEvidenceSource) {
+            room.isNeeded = needed
+            let decision = decide(rate, depth, on: device, room, from: source)
+            room.note(decision, on: device)
+            guard let request = decision.request else { return }
+            written.append((request.summary, !source.precedesPlayback))
+            device = dac(request.rate, request.depth ?? device.physicalFormat?.bitDepth ?? 0)
+        }
+    }
+
+    @Test func musicChangesTheSamplesByItsLevelOrByItsVolume() {
+        for (level, volume, needed) in [
+            (0.355, 100, true), (0.579, nil, true), (1.286, 100, true), (1, 70, true), (nil, 99, true),
+            (1, 100, false), (1, nil, false), (nil, nil, false), (nil, 100, false),
+            // Within a rounding of 100%, and what is no level or volume at all.
+            (0.9999, 100, false), (-0.5, 100, false), (.nan, nil, false), (1, 140, false)
+        ] as [(Double?, Int?, Bool)] {
+            #expect(DepthRoom.isNeeded(level: level, volume: volume) == needed)
+        }
+    }
+
+    @Test func aTrackMusicTurnsDownGivesTheDeviceNoFewerThan24Bits() {
+        for (depth, given) in [(16, 24), (20, 24), (24, 24), (32, 32)] {
+            let decision = Self.decide(96_000, depth, on: Self.dac(), Self.room())
+            #expect(decision.reason == .ready)
+            #expect(decision.request?.rate == 96_000)
+            #expect(decision.request?.depth == given)
+        }
+        // By itself the track gives the device its own depth, as ever.
+        #expect(Self.decide(96_000, 16, on: Self.dac(), DepthRoom()).request?.depth == 16)
+    }
+
+    @Test func aDeviceTakesTheRoomItOffers() {
+        // With no 24 bits to offer it takes the next wider depth.
+        #expect(Self.decide(96_000, 16, on: Self.dac(offers: [16, 32]), Self.room()).request?.depth == 32)
+        // One with nothing wider is set as before, and is not asked for more with each track.
+        let narrow = Self.dac(offers: [16])
+        #expect(Self.decide(96_000, 16, on: narrow, Self.room()).request?.depth == 16)
+        #expect(Self.decide(44_100, 16, on: narrow, Self.room()).reason == .alreadyAligned)
+        #expect(Self.decide(44_100, 16, on: narrow, Self.room(), from: .decoder).reason == .alreadyAligned)
+        // One that is wider already is left alone.
+        #expect(Self.decide(44_100, 16, on: Self.dac(44_100, 24), Self.room()).reason == .alreadyAligned)
+        #expect(Self.decide(44_100, 16, on: Self.dac(44_100, 32), Self.room()).reason == .alreadyAligned)
+        #expect(Self.decide(44_100, 24, on: Self.dac(44_100, 32), Self.room()).reason == .alreadyAligned)
+    }
+
+    @Test func noTrackIsBrokenIntoForIt() {
+        // The device has the track's own format. To change it now would silence it for most of a second.
+        for source in [MIDISetupEvidenceSource.decoder, .panel] {
+            let decision = Self.decide(44_100, 16, on: Self.dac(), Self.room(), from: source)
+            #expect(decision.reason == .roomLater)
+            #expect(!decision.shouldWrite)
+        }
+        // Ahead of the next track nothing of that track sounds yet.
+        let ahead = Self.decide(44_100, 16, on: Self.dac(), Self.room())
+        #expect(ahead.reason == .ready)
+        #expect(ahead.request?.summary == "44.1 kHz / 24-bit")
+        // Where the track needs a change by itself, the room comes with it.
+        #expect(Self.decide(48_000, 16, on: Self.dac(), Self.room(), from: .decoder).request?.summary == "48 kHz / 24-bit")
+        #expect(Self.decide(44_100, 24, on: Self.dac(), Self.room(), from: .decoder).request?.summary == "44.1 kHz / 24-bit")
+        // A device of that depth at another rate is not where the track needs it.
+        #expect(Self.decide(44_100, 16, on: Self.dac(96_000, 24), Self.room(), from: .decoder).request?.summary == "44.1 kHz / 24-bit")
+    }
+
+    @Test func theDeviceKeepsTheRoomForTheTracksThatFollow() {
+        var player = Player(device: Self.dac())
+        // A station's first track plays with the device as it found it.
+        player.play(44_100, 16, ahead: false, begun: true)
+        #expect(player.written.isEmpty)
+        // Ahead of the second it is given the room, once.
+        for depth in [16, 24, 16, 16, 24, 16] { player.play(44_100, depth, ahead: true, begun: true) }
+        #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit"])
+        // A track that is put next is left at its level, and so is the start of the one after it.
+        player.play(44_100, 16, ahead: true, begun: false)
+        player.play(44_100, 16, ahead: false, begun: false)
+        player.play(44_100, 24, ahead: false, begun: false)
+        player.play(44_100, 16, ahead: false, begun: true)
+        #expect(player.written.count == 1)
+        // Other rates are followed as ever, each with room.
+        player.play(192_000, 24, ahead: true, begun: true)
+        player.play(44_100, 16, ahead: true, begun: true)
+        #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit", "192 kHz / 24-bit", "44.1 kHz / 24-bit"])
+        #expect(!player.written.contains { $0.insideATrack })
+    }
+
+    @Test func withSwitchAheadOffTheRoomComesWithTheNextChange() {
+        var player = Player(device: Self.dac())
+        for _ in 0..<3 { player.play(44_100, 16, ahead: nil, begun: true) }
+        #expect(player.written.isEmpty)
+        player.play(44_100, 24, ahead: nil, begun: true)
+        for depth in [16, 24, 16] { player.play(44_100, depth, ahead: nil, begun: true) }
+        #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit"])
+    }
+
+    @Test func aTrackThatIsLeftAloneTakesItsOwnDepthWithTheNextChange() {
+        var player = Player(device: Self.dac(44_100, 24))
+        player.play(44_100, 16, ahead: true, begun: true)
+        // An album after the station: at the same rate the device stays, with nothing lost.
+        for _ in 0..<4 { player.play(44_100, 16, ahead: false, begun: false) }
+        #expect(player.written.isEmpty)
+        #expect(player.room.isGiven(to: player.device))
+        // With the next rate it is at the track's depth again, and follows it from there on.
+        player.play(48_000, 16, ahead: false, begun: false)
+        player.play(48_000, 24, ahead: false, begun: false)
+        player.play(48_000, 16, ahead: false, begun: false)
+        #expect(player.written.map(\.format) == ["48 kHz / 16-bit", "48 kHz / 24-bit", "48 kHz / 16-bit"])
+        #expect(!player.room.isGiven(to: player.device))
+        // Back at the format in which it once had the room, it is there for the track's own depth.
+        player.play(44_100, 24, ahead: false, begun: false)
+        #expect(!player.room.isGiven(to: player.device))
+        player.play(44_100, 16, ahead: false, begun: false)
+        #expect(player.written.map(\.format).suffix(2) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
+    }
+
+    @Test func withNoLevelChangedTheDeviceFollowsEachTracksDepth() {
+        for depth in [16, 24] {
+            for other in [16, 24] {
+                for source in [MIDISetupEvidenceSource.decoder, .panel, .prebuffer] {
+                    let decision = Self.decide(44_100, depth, on: Self.dac(44_100, other), DepthRoom(), from: source)
+                    #expect(decision.reason == (depth == other ? .alreadyAligned : .ready))
+                    #expect(decision.request?.depth == (depth == other ? nil : depth))
+                }
+            }
+        }
+    }
+
+    @Test func theRoomIsForgottenWhenSomethingElseSetsTheDevice() {
+        var room = Self.room()
+        let device = Self.dac(44_100, 24)
+        #expect(!room.isGiven(to: device))
+        room.note(Self.decide(44_100, 16, on: device, room), on: device)
+        #expect(room.isGiven(to: device))
+        // At another depth or rate, or on another device, it is not the format RateCue left.
+        for other in [Self.dac(44_100, 32), Self.dac(48_000, 24), Self.dac(44_100, 24, uid: "other")] {
+            #expect(!room.isGiven(to: other))
+        }
+        room.isNeeded = false
+        #expect(Self.decide(44_100, 16, on: device, room).reason == .alreadyAligned)
+        #expect(Self.decide(44_100, 16, on: Self.dac(44_100, 32), room).request?.depth == 16)
+        // A write that was asked for and not made leaves nothing behind that counts.
+        var asked = Self.room()
+        asked.note(Self.decide(96_000, 16, on: Self.dac(), asked), on: Self.dac())
+        #expect(!asked.isGiven(to: Self.dac()))
+        #expect(asked.isGiven(to: Self.dac(96_000, 24)))
+        // A decision that leaves the device where it is changes nothing.
+        let late = MIDISetupSwitchDecision(reason: .tooLate, request: nil)
+        asked.note(late, on: Self.dac(96_000, 24))
+        #expect(asked.isGiven(to: Self.dac(96_000, 24)))
+    }
+
+    @Test func aDeviceWithoutTheRoomIsNotTakenToHaveIt() {
+        // A stream with no depth of its own plays on whatever depth the device has. The menu says of a
+        // device that has the room why it is at more bits than the track, and of 16 bits that is not so.
+        var room = Self.room()
+        for (depth, hasRoom) in [(16, false), (24, true), (32, true)] {
+            let device = Self.dac(44_100, depth)
+            let decision = Self.decide(44_100, nil, on: device, room, from: .decoder)
+            #expect(decision.reason == .alreadyAligned)
+            room.note(decision, on: device)
+            #expect(room.isGiven(to: device) == hasRoom)
+        }
+    }
+
+    @Test func aTrackChangeThatDidNotHappenTakesNoRoomBack() {
+        // The device was given room ahead of a track, and the one before it goes on. To take the room back
+        // would break into it for nothing.
+        var room = Self.room()
+        room.note(Self.decide(44_100, 16, on: Self.dac(), room), on: Self.dac())
+        room.isNeeded = false
+        #expect(Self.decide(44_100, 16, on: Self.dac(44_100, 24), room).reason == .alreadyAligned)
+        // A device that was set to another rate goes back to what it was.
+        room = Self.room()
+        room.note(Self.decide(96_000, 24, on: Self.dac(), room), on: Self.dac())
+        room.isNeeded = false
+        #expect(Self.decide(44_100, 16, on: Self.dac(96_000, 24), room).request?.summary == "44.1 kHz / 16-bit")
+    }
+
+    @Test func whereTheDepthIsNotSetNothingChanges() {
+        // With Match Bit Depth off, and for a stream with no depth of its own.
+        let rateOnly = Self.decide(96_000, 16, on: Self.dac(), Self.room(), matchBitDepth: false)
+        #expect(rateOnly.reason == .ready)
+        #expect(rateOnly.request?.format == nil)
+        #expect(Self.decide(44_100, 16, on: Self.dac(), Self.room(), matchBitDepth: false).reason == .alreadyAligned)
+        #expect(Self.decide(48_000, nil, on: Self.dac(), Self.room()).request?.format == nil)
+        #expect(Self.decide(44_100, nil, on: Self.dac(), Self.room()).reason == .alreadyAligned)
+        // A lossy stream Music dropped the track to still moves nothing.
+        #expect(Self.decide(48_000, nil, on: Self.dac(), Self.room(), from: .decoder, dropped: true).reason == .streamDropped)
+    }
+
+    @Test func theSessionLogSaysWhatTheBitsAreFor() {
+        func note(_ track: Int?, set: Int?, on device: OutputDevice = Self.dac(), match: Bool = true) -> String {
+            DepthRoom.logNote(trackDepth: track, rate: 44_100, device: device, deviceDepth: set, matchBitDepth: match)
+        }
+        #expect(note(16, set: 24) == " (the track is 16-bit; the rest is room for Music's changes of level)")
+        for (track, set) in [(16, 16), (24, 24), (nil, 24), (16, nil)] as [(Int?, Int?)] {
+            #expect(note(track, set: set).isEmpty)
+        }
+        // A device that has no 16 bits to offer is at 24 for another reason, and so is one whose depth
+        // RateCue does not set.
+        #expect(note(16, set: 24, on: Self.dac(44_100, 24, offers: [24, 32])).isEmpty)
+        #expect(note(16, set: 24, match: false).isEmpty)
+    }
+}
