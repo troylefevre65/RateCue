@@ -45,6 +45,10 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         /// a stereo stream that is not lossless. `lifecycle` is the item's tag alone, such as
         /// `I/VZU.01`: the record does not give the item's address.
         case streamChosen
+        /// Music set the level of one of its audio channels: `channel`, and `scale`, the number it
+        /// multiplies every sample by. It names no item: `lifecycle` is empty. `MusicLevelTracker` ties
+        /// it to one.
+        case levelSet
 
         /// True for the records `FilePlayerTracker` follows. The lifecycle tracker sets them aside.
         public var isFilePlayerRecord: Bool {
@@ -88,11 +92,19 @@ public struct MusicDecoderEvent: Equatable, Sendable {
     /// For `fileEndScheduled`, where the file player stops playing the item: a position in the item,
     /// in seconds. Nil for every other record.
     public let mediaEnd: Double?
+    /// For `levelSet`, the address Music gives for the audio channel, and the number it multiplies
+    /// every sample of the channel by. Music uses an address again for a later channel.
+    public let channel: String?
+    public let scale: Double?
+    /// The thread that logged the record. Two records from one thread a moment apart belong together
+    /// where the time alone would not say so. Nil when the record was not read from a log.
+    public private(set) var thread: UInt64?
 
     public init(
         kind: Kind, lifecycle: String, at: Date, rate: Int? = nil, depth: Int? = nil, fromPlayer: Bool = false,
         codec: String? = nil, pipeline: String? = nil, atmos: Bool = false, player: String? = nil,
-        plays: Bool? = nil, setAsideRate: Int? = nil, setAsideDepth: Int? = nil, mediaEnd: Double? = nil
+        plays: Bool? = nil, setAsideRate: Int? = nil, setAsideDepth: Int? = nil, mediaEnd: Double? = nil,
+        channel: String? = nil, scale: Double? = nil, thread: UInt64? = nil
     ) {
         self.kind = kind
         self.lifecycle = lifecycle
@@ -108,12 +120,21 @@ public struct MusicDecoderEvent: Equatable, Sendable {
         self.setAsideRate = setAsideRate
         self.setAsideDepth = setAsideDepth
         self.mediaEnd = mediaEnd
+        self.channel = channel
+        self.scale = scale
+        self.thread = thread
+    }
+
+    func logged(on thread: UInt64?) -> MusicDecoderEvent {
+        var event = self
+        event.thread = thread
+        return event
     }
 }
 
 /// A versioned, bounded parser for the Music log records RateCue recognizes. Anything else is ignored.
 public enum MusicDecoderEventParser {
-    public static let version = 13
+    public static let version = 14
     /// The whole record Music's window logs for a skip to the next item, about 200 ms before that item
     /// starts.
     public static let skipCommand = "play> cmd> skipNext command"
@@ -127,7 +148,7 @@ public enum MusicDecoderEventParser {
     /// restarts the item playing is logged as `play> mpc> cmd> setPosition`, which is not read.
     public static let playerBackCommand = "play> mpc> cmd> skipPrevious"
     /// Every field this parser reads is one Music logs as public, so no log-privacy profile is needed.
-    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
+    public static let predicate = #"process == "Music" AND (eventMessage CONTAINS "fpfs_StartTrackPlaying" OR eventMessage CONTAINS "fpfs_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "fpfs_ReportVariantSwitchStart" OR eventMessage CONTAINS "itemfig_ReportAudioPlaybackThroughFigLog" OR eventMessage CONTAINS "itemfig_createRenderTriplesForAudio" OR eventMessage CONTAINS "Creating AudioQueue with format" OR eventMessage CONTAINS "bossScheduleReachedEndCallbackForTime" OR eventMessage CONTAINS "fasb_log: [" OR eventMessage CONTAINS ", Sound Check o" OR eventMessage == "play> cmd> skipNext command" OR eventMessage == "play> cmd> goBack command" OR eventMessage == "play> mpc> cmd> skipNext" OR eventMessage == "play> mpc> cmd> skipPrevious")"#
     static let maximumMessageLength = 8_192
     static let losslessDepths: Set<Int> = [16, 20, 24, 32]
     /// The latest end of an item that is read, in seconds: a day.
@@ -161,6 +182,7 @@ public enum MusicDecoderEventParser {
         if message.contains("itemfig_createRenderTriplesForAudio") { return filePipeline(message: message, at: at) }
         if message.contains("Creating AudioQueue with format") { return audioQueue(message: message, at: at) }
         if message.contains("bossScheduleReachedEndCallbackForTime") { return fileEnd(message: message, at: at) }
+        if message.contains(", Sound Check o") { return level(message: message, at: at) }
         let isReport = message.contains("fpfs_ReportAudioPlaybackThroughFigLog")
         let isStart = message.contains("fpfs_StartTrackPlaying") && message.contains("playback switches")
         let isOrdering = !isStart && message.contains("fpfs_StartTrackPlaying")
@@ -288,6 +310,19 @@ public enum MusicDecoderEventParser {
         return MusicDecoderEvent(kind: .fileEndScheduled, lifecycle: String(match.1), at: at, mediaEnd: end)
     }
 
+    /// The record of a level set for an audio channel. Core Audio logs it inside Music's own process:
+    ///
+    ///     MEMixerChannel.cpp:4988  ionc@0x7744ba5400 offline false, Sound Check on, flags 0x0, err 0, scalar 0.613
+    ///
+    /// `scalar` is what the samples are multiplied by, and is 1.000 with Sound Check off. A channel that
+    /// renders offline is not heard, and with an error the level was not set.
+    private static func level(message: String, at: Date) -> MusicDecoderEvent? {
+        guard let match = message.firstMatch(
+            of: #/ionc@(0x[0-9A-Fa-f]{1,16}) offline false, Sound Check o(?:n|ff)[^,]{0,40}, flags 0x[0-9A-Fa-f]+, err 0, scalar ([0-9]{1,3}\.[0-9]{1,6})$/#
+        ), let scale = MusicLevel.reading(Double(match.2)) else { return nil }
+        return MusicDecoderEvent(kind: .levelSet, lifecycle: "", at: at, channel: String(match.1), scale: scale)
+    }
+
     /// A four-character code with its padding removed: `aac ` is `aac`.
     private static func codecCode(_ text: Substring) -> String? {
         let code = text.trimmingCharacters(in: .whitespaces)
@@ -297,6 +332,7 @@ public enum MusicDecoderEventParser {
     private struct Record: Decodable {
         let timestamp: String
         let eventMessage: String
+        let threadID: UInt64?
     }
 
     /// `log show --style json`: one array of records, in the order Music logged them.
@@ -305,7 +341,7 @@ public enum MusicDecoderEventParser {
         var choices = StreamChoiceAssembler()
         return try JSONDecoder().decode([Record].self, from: data).compactMap { record in
             formatter.date(from: record.timestamp).flatMap {
-                event(message: record.eventMessage, at: $0, choices: &choices)
+                event(message: record.eventMessage, at: $0, choices: &choices)?.logged(on: record.threadID)
             }
         }.sorted { $0.at < $1.at }
     }
@@ -337,7 +373,8 @@ public enum MusicDecoderEventParser {
         public func event(line: Data) -> MusicDecoderEvent? {
             guard line.first == UInt8(ascii: "{"), let record = try? decoder.decode(Record.self, from: line),
                   let at = formatter.date(from: record.timestamp) else { return nil }
-            return MusicDecoderEventParser.event(message: record.eventMessage, at: at, choices: &pieces.choices)
+            return MusicDecoderEventParser.event(message: record.eventMessage, at: at, choices: &pieces.choices)?
+                .logged(on: record.threadID)
         }
     }
 }
@@ -919,7 +956,7 @@ public struct DecoderLifecycleTracker: Sendable {
             }
             insert(buffering, at: index)
         case .orderedRendering, .skipRequested, .backRequested, .fileReported, .filePipelineCreated,
-             .audioQueueBuilt, .fileEndScheduled, .streamChosen:
+             .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet:
             break
         case .reported:
             guard let rate = event.rate else { break }

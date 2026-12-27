@@ -33,12 +33,15 @@ extension RateCueApp {
         if display.dolbyAtmos {
             append(DolbyAtmosNote.menuTitle, action: #selector(showDolbyAtmosNote))
         }
-        // Both lines are warnings for a listener who has RateCue set the device, and show only then.
+        // These lines are warnings for a listener who has RateCue set the device, and show only then.
         if let title = OtherRateSwitchers.menuTitle(for: otherSwitchers, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showOtherSwitcherWarning))
         }
         if let title = MusicVolume.menuTitle(for: musicVolume, rateCueSwitches: rateCueSwitches) {
             append(title, action: #selector(showMusicVolumeWarning))
+        }
+        if let title = MusicLevel.menuTitle(for: musicLevel, rateCueSwitches: rateCueSwitches) {
+            append(title, action: #selector(showMusicLevelWarning))
         }
         if logHelperNotRunning {
             append(MusicLogHelper.notRunningMenuTitle, action: #selector(showLogHelper)).toolTip =

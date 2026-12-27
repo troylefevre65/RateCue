@@ -13,6 +13,7 @@ public enum MenuCommands {
         // Status
         "showOtherSwitcherWarning": "menu-status",
         "showMusicVolumeWarning": "menu-status",
+        "showMusicLevelWarning": "menu-status",
         "showDolbyAtmosNote": "menu-status",
         // Settings
         "selectDevice": "--device <uid|exact-name|none>",

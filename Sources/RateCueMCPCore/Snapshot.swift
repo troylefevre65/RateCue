@@ -167,6 +167,7 @@ public enum FormatOutput {
               (s.otherRateSwitchers ?? []).count <= 8,
               (s.otherRateSwitchers ?? []).allSatisfy(OtherRateSwitchers.knownNames.contains),
               s.musicVolume.map({ MusicVolume.reading($0) != nil }) ?? true,
+              s.soundCheckLevel.map({ MusicLevel.percentRange.contains($0) }) ?? true,
               s.keptStreamLabels.map({
                   (1...DecoderLifecycleTracker.capacity).contains($0.items)
                       && MenuDiagnosticsSnapshot.KeptStreamLabels.uses.contains($0.use)
@@ -223,6 +224,7 @@ public enum FormatOutput {
             "otherRateSwitchers": s.otherRateSwitchers ?? [],
             "alertsOnOutputDevice": s.alertsOnOutputDevice as Any? ?? null,
             "musicVolume": s.musicVolume as Any? ?? null,
+            "soundCheckLevel": s.soundCheckLevel as Any? ?? null,
             "switchesDevice": s.switchesDevice as Any? ?? null,
             "labelFromEarlierRun": s.labelFromEarlierRun as Any? ?? null,
             "keptStreamLabels": s.keptStreamLabels.map {
@@ -295,6 +297,10 @@ public enum FormatOutput {
             ],
             "alertsOnOutputDevice": ["type": ["boolean", "null"]],
             "musicVolume": ["type": ["integer", "null"], "minimum": 0, "maximum": MusicVolume.full],
+            "soundCheckLevel": [
+                "type": ["integer", "null"], "minimum": MusicLevel.percentRange.lowerBound,
+                "maximum": MusicLevel.percentRange.upperBound
+            ],
             "switchesDevice": ["type": ["boolean", "null"]],
             "labelFromEarlierRun": ["type": ["boolean", "null"]],
             "keptStreamLabels": keptStreamLabels,
