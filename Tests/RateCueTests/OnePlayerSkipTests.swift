@@ -51,9 +51,13 @@ struct OnePlayerSkipTests {
 
     private static func skip(_ clock: String) -> [MusicDecoderEvent] { command(.skipRequested, clock) }
 
-    private static func tracker(_ events: [MusicDecoderEvent]) -> DecoderLifecycleTracker {
+    /// Lists of records as one, in their order. They are handed over as parts and not added up: Swift 6.1, which
+    /// checks the project at GitHub, gives up on a long sum of lists.
+    private static func records(_ parts: [MusicDecoderEvent]...) -> [MusicDecoderEvent] { parts.flatMap { $0 } }
+
+    private static func tracker(_ parts: [MusicDecoderEvent]...) -> DecoderLifecycleTracker {
         var tracker = DecoderLifecycleTracker()
-        tracker.ingest(events)
+        tracker.ingest(parts.flatMap { $0 })
         return tracker
     }
 
@@ -65,15 +69,19 @@ struct OnePlayerSkipTests {
     // As logged on Dec 27, 2026 by Music 1.7.3 on macOS 27.3.1. Music made the next item in 96 kHz. While
     // it was paused it measured a slow moment of the connection, and chose the 48 kHz stream for that
     // item. The skip came four seconds after the music went on. Music started the item with the order alone.
-    private static let beforeTheSkip: [MusicDecoderEvent] =
-        [queued(resumed, "00:57:06.340", 44_100, 16)] + started(resumed, "00:57:15.659", 44_100, 16, plays: true)
-        + [reported(resumed, "00:57:15.691", 44_100, 16), queued(goneTo, "00:57:16.167", 96_000, 24),
-           queued(goneTo, "03:43:01.522", 48_000, 24), reported(resumed, "12:00:31.627", 44_100, 16)]
-    private static let theSkip: [MusicDecoderEvent] = skip("12:00:34.984")
-        + [ordered(goneTo, "12:00:35.440"), reported(goneTo, "12:00:35.479", 48_000, 24)]
-    private static let afterTheSkip: [MusicDecoderEvent] =
-        [queuedLossy(behind, "12:00:36.256"), queued(goneTo, "12:00:41.438", 96_000, 24)]
-        + started(goneTo, "12:00:41.816", 96_000, 24, plays: true) + [reported(goneTo, "12:00:48.685", 96_000, 24)]
+    private static let beforeTheSkip: [MusicDecoderEvent] = records(
+        [queued(resumed, "00:57:06.340", 44_100, 16)], started(resumed, "00:57:15.659", 44_100, 16, plays: true),
+        [reported(resumed, "00:57:15.691", 44_100, 16), queued(goneTo, "00:57:16.167", 96_000, 24),
+         queued(goneTo, "03:43:01.522", 48_000, 24), reported(resumed, "12:00:31.627", 44_100, 16)]
+    )
+    private static let theSkip: [MusicDecoderEvent] = records(
+        skip("12:00:34.984"),
+        [ordered(goneTo, "12:00:35.440"), reported(goneTo, "12:00:35.479", 48_000, 24)]
+    )
+    private static let afterTheSkip: [MusicDecoderEvent] = records(
+        [queuedLossy(behind, "12:00:36.256"), queued(goneTo, "12:00:41.438", 96_000, 24)],
+        started(goneTo, "12:00:41.816", 96_000, 24, plays: true), [reported(goneTo, "12:00:48.685", 96_000, 24)]
+    )
 
     @Test func theOrderToRenderAnItemIsReadAsLogged() throws {
         // The record that gives a `desiredRate` was not among Music's for this item.
@@ -127,13 +135,13 @@ struct OnePlayerSkipTests {
             Self.reported("<0x7b30000930|I/TWO.01>", "13:00:00.100", 44_100, 16, on: "P/AU.2"),
             Self.reported("<0x7b30000920|I/ONE.02>", "13:04:00.000", 44_100, 16),
             Self.queued(prepared, "13:04:01.000", 96_000, 24), Self.ordered(prepared, "13:04:01.500")
-        ] + Self.skip("13:04:01.600") + [Self.reported(prepared, "13:04:01.650", 96_000, 24, on: "P/AU.2")])
+        ], Self.skip("13:04:01.600"), [Self.reported(prepared, "13:04:01.650", 96_000, 24, on: "P/AU.2")])
         #expect(left.evidence(trackID: "next", estimatedStart: Self.t("13:04:01.600")) == nil)
         // Nor when Music's records name no player at all.
         let unnamed = Self.tracker([
             Self.queued("A", "11:00:00.000", 44_100, 16), Self.reported("A", "11:00:00.500", 44_100, 16, on: nil),
             Self.queued("B", "11:00:01.000", 96_000, 24)
-        ] + Self.skip("11:01:00.000") + [
+        ], Self.skip("11:01:00.000"), [
             Self.ordered("B", "11:01:00.400"), Self.reported("B", "11:01:00.450", 96_000, 24, on: nil)
         ])
         #expect(unnamed.evidence(trackID: "t", estimatedStart: Self.t("11:01:00.300")) == nil)
@@ -145,16 +153,16 @@ struct OnePlayerSkipTests {
         // unconfirmed and the device at 176.4 kHz. The time of the skip was not kept.
         let playing = "<0x7b30000400|I/KFA.01>", paused = "<0x7b30000500|I/LPB.01>"
         var tracker = Self.tracker(
-            [Self.queued(playing, "10:07:30.441", 192_000, 24)]
-                + Self.started(playing, "10:07:31.093", 192_000, 24, plays: true)
-                + [Self.reported(playing, "10:07:31.205", 192_000, 24), Self.queued(paused, "10:07:31.892", 44_100, 24),
-                   Self.reported(playing, "10:07:42.648", 192_000, 24)]
+            [Self.queued(playing, "10:07:30.441", 192_000, 24)],
+            Self.started(playing, "10:07:31.093", 192_000, 24, plays: true),
+            [Self.reported(playing, "10:07:31.205", 192_000, 24), Self.queued(paused, "10:07:31.892", 44_100, 24),
+             Self.reported(playing, "10:07:42.648", 192_000, 24)]
         )
         tracker.attribute(playing, to: "before")
-        tracker.ingest(
-            Self.skip("10:07:45.400") + Self.started(paused, "10:07:45.616", 44_100, 24, plays: false)
-                + Self.started(paused, "10:07:45.769", 44_100, 24, plays: false)
-        )
+        tracker.ingest(Self.records(
+            Self.skip("10:07:45.400"), Self.started(paused, "10:07:45.616", 44_100, 24, plays: false),
+            Self.started(paused, "10:07:45.769", 44_100, 24, plays: false)
+        ))
         // Nothing is heard yet.
         #expect(tracker.evidence(trackID: "next", estimatedStart: Self.t("10:07:46.000")) == nil)
         tracker.ingest(Self.reported(paused, "10:07:51.508", 44_100, 24))
@@ -176,10 +184,10 @@ struct OnePlayerSkipTests {
         let current = "<0x7b30000700|I/CUR.01>", next = "<0x7b30000800|I/HDB.02>"
         var tracker = Self.tracker(
             [Self.reported("<0x7b30000600|I/OLD.01>", "08:00:10.000", 44_100, 16),
-             Self.queued(next, "08:00:11.000", 44_100, 16)]
-                + Self.command(.backRequested, "08:00:49.500") + [Self.queued(current, "08:00:49.900", 44_100, 16)]
-                + Self.started(current, "08:00:50.300", 44_100, 16, plays: true)
-                + [Self.reported(current, "08:00:50.350", 44_100, 16)]
+             Self.queued(next, "08:00:11.000", 44_100, 16)],
+            Self.command(.backRequested, "08:00:49.500"), [Self.queued(current, "08:00:49.900", 44_100, 16)],
+            Self.started(current, "08:00:50.300", 44_100, 16, plays: true),
+            [Self.reported(current, "08:00:50.350", 44_100, 16)]
         )
         tracker.attribute(current, to: "current")
         tracker.ingest([Self.ordered(next, "08:24:26.018"), Self.reported(next, "08:24:42.675", 44_100, 16)])
@@ -193,12 +201,12 @@ struct OnePlayerSkipTests {
         // made before it. It goes to the first, and the second follows when that has ended.
         let near = "<0x7b30001100|I/NER.02>", far = "<0x7b30001200|I/FAR.02>"
         var tracker = Self.tracker(
-            Self.command(.backRequested, "09:00:00.000")
-                + [Self.queued(Self.resumed, "09:00:00.400", 44_100, 16), Self.ordered(Self.resumed, "09:00:00.700"),
-                   Self.reported(Self.resumed, "09:00:00.750", 44_100, 16),
-                   Self.queued(near, "09:00:01.500", 44_100, 24), Self.queued(far, "09:00:01.507", 96_000, 24)]
-                + Self.skip("09:00:20.000")
-                + [Self.ordered(near, "09:00:20.300"), Self.reported(near, "09:00:20.340", 44_100, 24)]
+            Self.command(.backRequested, "09:00:00.000"),
+            [Self.queued(Self.resumed, "09:00:00.400", 44_100, 16), Self.ordered(Self.resumed, "09:00:00.700"),
+             Self.reported(Self.resumed, "09:00:00.750", 44_100, 16),
+             Self.queued(near, "09:00:01.500", 44_100, 24), Self.queued(far, "09:00:01.507", 96_000, 24)],
+            Self.skip("09:00:20.000"),
+            [Self.ordered(near, "09:00:20.300"), Self.reported(near, "09:00:20.340", 44_100, 24)]
         )
         #expect(tracker.evidence(trackID: "near", estimatedStart: Self.t("09:00:20.200"))?.lifecycle == near)
         tracker.attribute(near, to: "near")
@@ -211,12 +219,13 @@ struct OnePlayerSkipTests {
     // next item a second after that one was heard, and a skip two seconds later went to it. It was heard
     // 78 ms after the command, with nothing in between.
     private static let short = "<0x7b30000a00|I/CCJ.01>", buffered = "<0x7b30000b00|I/GWC.02>"
-    private static let skipLateInATrack: [MusicDecoderEvent] =
-        [reported("<0x7b30000c00|I/GWC.01>", "23:47:27.633", 44_100, 24)] + command(.backRequested, "23:47:27.912")
-        + [queued(short, "23:47:28.286", 44_100, 16)] + started(short, "23:47:28.580", 44_100, 16, plays: true)
-        + [reported(short, "23:47:28.619", 44_100, 16), queued(buffered, "23:47:28.654", 44_100, 24)]
-        + started(buffered, "23:47:29.770", 44_100, 24, plays: true) + skip("23:47:31.746")
-        + [reported(buffered, "23:47:31.824", 44_100, 24)]
+    private static let skipLateInATrack: [MusicDecoderEvent] = records(
+        [reported("<0x7b30000c00|I/GWC.01>", "23:47:27.633", 44_100, 24)], command(.backRequested, "23:47:27.912"),
+        [queued(short, "23:47:28.286", 44_100, 16)], started(short, "23:47:28.580", 44_100, 16, plays: true),
+        [reported(short, "23:47:28.619", 44_100, 16), queued(buffered, "23:47:28.654", 44_100, 24)],
+        started(buffered, "23:47:29.770", 44_100, 24, plays: true), skip("23:47:31.746"),
+        [reported(buffered, "23:47:31.824", 44_100, 24)]
+    )
 
     @Test func aSkipInTheLastSecondsOfATrackGoesToTheItemMusicHadBegunToBuffer() throws {
         func given(_ events: [MusicDecoderEvent]) -> DecoderLifecycleTracker.Evidence? {
@@ -233,8 +242,8 @@ struct OnePlayerSkipTests {
         #expect(given(orderAlone)?.lifecycle == Self.buffered)
         // And when the skip after it comes in the last seconds of that track too.
         let third = "<0x7b30000d20|I/THR.01>"
-        var again = Self.tracker(Self.skipLateInATrack + [Self.queued(third, "23:47:31.900", 192_000, 24)])
-        again.ingest([Self.ordered(third, "23:47:33.000")] + Self.skip("23:47:35.000"))
+        var again = Self.tracker(Self.skipLateInATrack, [Self.queued(third, "23:47:31.900", 192_000, 24)])
+        again.ingest(Self.records([Self.ordered(third, "23:47:33.000")], Self.skip("23:47:35.000")))
         again.ingest(Self.reported(third, "23:47:35.070", 192_000, 24))
         #expect(again.evidence(trackID: "third", estimatedStart: Self.t("23:47:35.000"))?.lifecycle == third)
         // Not when the item before it had not been heard since the command that led to that one. Music may
@@ -243,15 +252,15 @@ struct OnePlayerSkipTests {
         #expect(given(notSettled) == nil)
         // And not once Music has started another item since the command.
         let another = "<0x7b30000d00|I/NEW.01>"
-        #expect(given(Self.skipLateInATrack + [Self.ordered(another, "23:47:32.100")])?.lifecycle == Self.buffered)
-        #expect(given(Self.skipLateInATrack + [
+        #expect(given(Self.records(Self.skipLateInATrack, [Self.ordered(another, "23:47:32.100")]))?.lifecycle == Self.buffered)
+        #expect(given(Self.records(Self.skipLateInATrack, [
             Self.queued(another, "23:47:32.000", 96_000, 24), Self.ordered(another, "23:47:32.100")
-        ]) == nil)
+        ])) == nil)
         // An item ordered and left before that, which never reported, does not stand in its way.
         let leftBefore = "<0x7b30000d10|I/LFT.01>"
-        #expect(given([
+        #expect(given(Self.records([
             Self.queued(leftBefore, "23:47:20.000", 96_000, 24), Self.ordered(leftBefore, "23:47:27.700")
-        ] + Self.skipLateInATrack)?.lifecycle == Self.buffered)
+        ], Self.skipLateInATrack))?.lifecycle == Self.buffered)
     }
 
     @Test func theItemPlayingAsTheSkipCameIsNotTheOneItGoesTo() {
@@ -259,10 +268,10 @@ struct OnePlayerSkipTests {
         let playing = "<0x7b30001300|I/PLA.01>", next = "<0x7b30001400|I/NXT.01>"
         var tracker = Self.tracker(
             [Self.reported("<0x7b30001500|I/OLD.01>", "10:00:00.000", 44_100, 16),
-             Self.queued(playing, "10:00:01.000", 96_000, 24)]
-                + Self.started(playing, "10:03:44.000", 96_000, 24, plays: true)
-                + [Self.reported(playing, "10:04:00.000", 96_000, 24), Self.queued(next, "10:04:01.000", 44_100, 16)]
-                + Self.skip("10:05:00.000") + [Self.reported(playing, "10:05:00.030", 96_000, 24)]
+             Self.queued(playing, "10:00:01.000", 96_000, 24)],
+            Self.started(playing, "10:03:44.000", 96_000, 24, plays: true),
+            [Self.reported(playing, "10:04:00.000", 96_000, 24), Self.queued(next, "10:04:01.000", 44_100, 16)],
+            Self.skip("10:05:00.000"), [Self.reported(playing, "10:05:00.030", 96_000, 24)]
         )
         func given() -> DecoderLifecycleTracker.Evidence? {
             tracker.evidence(trackID: "next", estimatedStart: Self.t("10:05:00.000"), resumedAt: Self.t("10:05:00.050"))
@@ -279,10 +288,10 @@ struct OnePlayerSkipTests {
         let old = "<0x7b30000d00|I/OLD.01>"
         let first = "<0x7b30000e00|I/ONE.01>", second = "<0x7b30000f00|I/TWO.01>"
         var tracker = Self.tracker(
-            [Self.reported(old, "10:00:00.000", 44_100, 16), Self.queued(first, "10:00:01.000", 96_000, 24)]
-                + Self.skip("10:01:00.000")
-                + [Self.ordered(first, "10:01:00.350"), Self.reported(old, "10:01:00.380", 44_100, 16)]
-                + Self.skip("10:01:00.400") + [Self.reported(first, "10:01:00.420", 96_000, 24)]
+            [Self.reported(old, "10:00:00.000", 44_100, 16), Self.queued(first, "10:00:01.000", 96_000, 24)],
+            Self.skip("10:01:00.000"),
+            [Self.ordered(first, "10:01:00.350"), Self.reported(old, "10:01:00.380", 44_100, 16)],
+            Self.skip("10:01:00.400"), [Self.reported(first, "10:01:00.420", 96_000, 24)]
         )
         let start = Self.t("10:01:00.500")
         #expect(tracker.evidence(trackID: "t", estimatedStart: start, now: Self.t("10:01:00.500")) == nil)
@@ -301,26 +310,26 @@ struct OnePlayerSkipTests {
         for letGoOf in ["10:01:00.420", "10:01:00.780"] {
             let tracker = Self.tracker(
                 [Self.reported("<0x7b30000d00|I/OLD.01>", "10:00:00.000", 44_100, 16),
-                 Self.queued(first, "10:00:01.000", 96_000, 24), Self.queued(second, "10:00:01.007", 48_000, 24)]
-                    + Self.skip("10:01:00.000") + [Self.ordered(first, "10:01:00.390")] + Self.skip("10:01:00.400")
-                    + [Self.reported(first, letGoOf, 96_000, 24), Self.ordered(second, "10:01:00.770")]
-                    + Self.skip("10:01:00.800") + [Self.reported(second, "10:01:00.810", 48_000, 24)]
+                 Self.queued(first, "10:00:01.000", 96_000, 24), Self.queued(second, "10:00:01.007", 48_000, 24)],
+                Self.skip("10:01:00.000"), [Self.ordered(first, "10:01:00.390")], Self.skip("10:01:00.400"),
+                [Self.reported(first, letGoOf, 96_000, 24), Self.ordered(second, "10:01:00.770")],
+                Self.skip("10:01:00.800"), [Self.reported(second, "10:01:00.810", 48_000, 24)]
             )
             #expect(tracker.evidence(trackID: "t", estimatedStart: Self.t("10:01:00.800")) == nil)
         }
         // Nor does one that comes after the order: the listener chose the second item in Music's window,
         // which logs no command, as Music was going to the first.
         let chosen = Self.tracker(
-            [Self.queued(first, "10:00:01.000", 96_000, 24)] + Self.skip("10:01:00.000")
-                + [Self.ordered(first, "10:01:00.350"), Self.queued(second, "10:01:00.360", 48_000, 24),
-                   Self.ordered(second, "10:01:00.370"), Self.reported(first, "10:01:00.385", 96_000, 24)]
-                + Self.skip("10:01:00.400") + [Self.reported(second, "10:01:00.420", 48_000, 24)]
+            [Self.queued(first, "10:00:01.000", 96_000, 24)], Self.skip("10:01:00.000"),
+            [Self.ordered(first, "10:01:00.350"), Self.queued(second, "10:01:00.360", 48_000, 24),
+             Self.ordered(second, "10:01:00.370"), Self.reported(first, "10:01:00.385", 96_000, 24)],
+            Self.skip("10:01:00.400"), [Self.reported(second, "10:01:00.420", 48_000, 24)]
         )
         #expect(chosen.evidence(trackID: "t", estimatedStart: Self.t("10:01:00.400")) == nil)
         // And the first item after Music was opened, which nothing had played before.
         let opened = Self.tracker(
-            [Self.queued(first, "10:00:01.000", 96_000, 24), Self.ordered(first, "10:00:01.500")]
-                + Self.skip("10:00:01.520") + [Self.reported(first, "10:00:01.540", 96_000, 24)]
+            [Self.queued(first, "10:00:01.000", 96_000, 24), Self.ordered(first, "10:00:01.500")],
+            Self.skip("10:00:01.520"), [Self.reported(first, "10:00:01.540", 96_000, 24)]
         )
         #expect(opened.evidence(trackID: "t", estimatedStart: Self.t("10:00:01.500")) == nil)
     }
@@ -330,9 +339,9 @@ struct OnePlayerSkipTests {
         let item = "<0x7b30000e00|I/ONE.01>"
         var tracker = Self.tracker(
             [Self.reported("<0x7b30000d00|I/OLD.01>", "10:00:00.000", 44_100, 16),
-             Self.queued(item, "10:00:01.000", 96_000, 24)]
-                + Self.skip("10:01:00.000") + [Self.ordered(item, "10:01:00.350")] + Self.skip("10:01:00.400")
-                + [Self.ordered(item, "10:01:00.700"), Self.reported(item, "10:01:00.750", 96_000, 24)]
+             Self.queued(item, "10:00:01.000", 96_000, 24)],
+            Self.skip("10:01:00.000"), [Self.ordered(item, "10:01:00.350")], Self.skip("10:01:00.400"),
+            [Self.ordered(item, "10:01:00.700"), Self.reported(item, "10:01:00.750", 96_000, 24)]
         )
         let start = Self.t("10:01:00.700")
         #expect(tracker.evidence(trackID: "t", estimatedStart: start)?.lifecycle == item)
@@ -344,7 +353,7 @@ struct OnePlayerSkipTests {
     @Test func nothingIsSaidOfABufferedItemOnceTheCommandsBeforeItHaveBeenDropped() {
         // More commands than the tracker keeps: that there was none before the item was buffered can no
         // longer be said.
-        let settled = Self.skipLateInATrack.dropLast(3)
+        let settled = Array(Self.skipLateInATrack.dropLast(3))
         func commands(_ count: Int) -> [MusicDecoderEvent] {
             (0..<count).map { index in
                 let at = Self.t("23:47:30.000").addingTimeInterval(Double(index) * 0.02)
@@ -352,7 +361,7 @@ struct OnePlayerSkipTests {
             }
         }
         func run(of count: Int) -> DecoderLifecycleTracker {
-            Self.tracker(settled + commands(count) + [Self.reported(Self.buffered, "23:47:31.824", 44_100, 24)])
+            Self.tracker(settled, commands(count), [Self.reported(Self.buffered, "23:47:31.824", 44_100, 24)])
         }
         let start = Self.t("23:47:31.800")
         #expect(run(of: 10).evidence(trackID: "next", estimatedStart: start)?.lifecycle == Self.buffered)
@@ -400,8 +409,8 @@ struct OnePlayerSkipTests {
         let best = Self.queued(item, "10:00:00.000", 192_000, 24)
         // Chosen at 192 kHz as it was queued, and started in the 48 kHz stream.
         let lesser = Self.started(item, "10:03:00.000", 48_000, 24, plays: true)
-        #expect(target([best] + lesser)?.rate == 192_000)
-        #expect(target([best] + lesser + [Self.reported(item, "10:03:00.100", 48_000, 24)])?.chosenRate == 48_000)
+        #expect(target(Self.records([best], lesser))?.rate == 192_000)
+        #expect(target(Self.records([best], lesser, [Self.reported(item, "10:03:00.100", 48_000, 24)]))?.chosenRate == 48_000)
         // The same rate at a lesser depth, and a stream that is not lossless.
         #expect(target([best, Self.queued(item, "10:01:00.000", 192_000, 16)])?.depth == 24)
         let lossy = target([best, Self.queuedLossy(item, "10:01:00.000")])
@@ -419,13 +428,13 @@ struct OnePlayerSkipTests {
             == Self.t("10:01:00.000"))
         // A lesser stream Music goes to once the item plays is a drop, and not the one it began in.
         let playing = [best, Self.reported(item, "10:03:00.000", 192_000, 24)]
-        #expect(target(playing + [Self.queued(item, "10:04:00.000", 48_000, 24)]) == nil)
+        #expect(target(Self.records(playing, [Self.queued(item, "10:04:00.000", 48_000, 24)])) == nil)
         // A step on the way leaves it standing. A drop while it waits for the step up ends it.
-        let waiting = [best] + lesser + [Self.reported(item, "10:03:00.100", 48_000, 24)]
-        #expect(target(waiting + [Self.queued(item, "10:03:05.000", 96_000, 24)])?.rate == 192_000)
-        #expect(target(waiting + [Self.queuedLossy(item, "10:03:05.000")]) == nil)
+        let waiting = Self.records([best], lesser, [Self.reported(item, "10:03:00.100", 48_000, 24)])
+        #expect(target(Self.records(waiting, [Self.queued(item, "10:03:05.000", 96_000, 24)]))?.rate == 192_000)
+        #expect(target(Self.records(waiting, [Self.queuedLossy(item, "10:03:05.000")])) == nil)
         // So does a stream better than any it had chosen before.
-        #expect(target(waiting + [Self.queued(item, "10:03:05.000", 384_000, 24)]) == nil)
+        #expect(target(Self.records(waiting, [Self.queued(item, "10:03:05.000", 384_000, 24)])) == nil)
         // Music can log the choice an item begins in a moment after its report.
         let reported = Self.reported(item, "10:03:00.000", 48_000, 24)
         #expect(target([best, reported, Self.queued(item, "10:03:00.150", 48_000, 24)])?.chosenRate == 48_000)
@@ -452,7 +461,7 @@ struct OnePlayerSkipTests {
     @Test func whatMusicQueuedIsNextHoweverLongTheMusicWasPaused() throws {
         // Eight hours after Music last chose a stream for the item: the device is prepared at the skip, for
         // the stream the track goes up to.
-        let tracker = Self.tracker(Self.beforeTheSkip + Array(Self.theSkip.prefix(2)))
+        let tracker = Self.tracker(Self.beforeTheSkip, Array(Self.theSkip.prefix(2)))
         let upcoming = try #require(tracker.upcoming(now: Self.t("12:00:34.990")))
         #expect(upcoming.lifecycle == Self.goneTo)
         #expect(upcoming.stage == .queued)
