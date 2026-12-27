@@ -107,8 +107,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     /// How the mark in the menu bar item is drawn now, so that its image is replaced only on a change.
     private var markStyle: MenuBarBrand.Style?
-    /// Whether that image carries the warning mark, to the left of RateCue's mark.
-    private var markWarning = false
+    /// What that image carries to the left of RateCue's mark: the warning mark, an arrow or nothing.
+    private var markNotice: MenuBarBrand.Notice?
     let menu = NSMenu()
     private var refresh: Task<Void, Never>?
     private var activationObserver: NSObjectProtocol?
@@ -879,24 +879,27 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Below full scale Music's digital volume makes the samples smaller: the format still matches.
             // That concerns a listener who has RateCue set the device, so it is a warning only then.
             || MusicVolume.warns(musicVolume, rateCueSwitches: rateCueSwitches)
-            // So does the level Music gives a track by Sound Check, which its volume does not show.
-            || MusicLevel.warns(musicLevel, rateCueSwitches: rateCueSwitches)
+        // So does the level Music gives a track by Sound Check, which its volume does not show. That is
+        // Music's doing, and with a station nothing stops it, so it has an arrow of its own.
+        let notice = MenuBarBrand.notice(
+            warning: warning, level: MusicLevel.notice(for: musicLevel, rateCueSwitches: rateCueSwitches)
+        )
         let title = if let panelPrompt {
             NSAttributedString(string: panelPrompt)
         } else {
             display.statusBarTitle(showRate: showRate, showDepth: showDepth)
         }
         if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
-        // The mark leads whatever the title says, and stands alone when the title is empty. A warning
-        // puts its own mark in the same image, to the left of RateCue's.
+        // The mark leads whatever the title says, and stands alone when the title is empty. A notice is
+        // put in the same image, to the left of RateCue's mark.
         // In the icon's colors while RateCue watches Music, in the set made for the bar's light or dark
         // look; in the bar's own color, and dimmed, while it does not.
         let darkBar = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let style = MenuBarBrand.style(monitoring: automation, darkBar: darkBar)
-        if markStyle != style || markWarning != warning || button.image == nil {
+        if markStyle != style || markNotice != notice || button.image == nil {
             markStyle = style
-            markWarning = warning
-            button.image = MenuBarBrand.mark(style, warning: warning)
+            markNotice = notice
+            button.image = MenuBarBrand.mark(style, notice: notice)
         }
         let position: NSControl.ImagePosition = title.length == 0 ? .imageOnly : .imageLeading
         if button.imagePosition != position { button.imagePosition = position }
@@ -919,9 +922,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + (MusicLevel.warning(for: musicLevel, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
         button.setAccessibilityLabel(
             panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
-                ?? display.spokenLabel(showRate: showRate, showDepth: showDepth, warning: warning, status: statusText)
+                ?? display.spokenLabel(showRate: showRate, showDepth: showDepth, notice: notice, status: statusText)
         )
-        publishMenuDiagnostics(display: display, title: MenuBarBrand.itemText(title.string, warning: warning))
+        publishMenuDiagnostics(display: display, title: MenuBarBrand.itemText(title.string, notice: notice))
         if firstTrackTrace != nil {
             let source: FirstTrackTrace.DepthSource? = switch display.certainty {
             case .verified where display.format.depth != nil: .qualifiedLocal

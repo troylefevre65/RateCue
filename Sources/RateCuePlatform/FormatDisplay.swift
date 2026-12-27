@@ -252,8 +252,8 @@ public struct FormatDisplay {
 
     /// The text beside the mark in the menu bar. While a track plays it is the format, with `—` for a
     /// field that is not known. With nothing playing, or with both fields hidden, it is `idleName`, or
-    /// nothing when that is nil. A warning is not part of it: the warning mark stands to the left of
-    /// RateCue's mark, in the image (`MenuBarBrand.mark`).
+    /// nothing when that is nil. A notice is not part of it: the warning mark or the arrow stands to the
+    /// left of RateCue's mark, in the image (`MenuBarBrand.mark`).
     @MainActor
     public func statusBarTitle(
         showRate: Bool, showDepth: Bool, idleName: String? = MenuBarBrand.idleName
@@ -277,14 +277,18 @@ public struct FormatDisplay {
 
     /// What VoiceOver reads for the menu bar item. With a format on show it is the format and how sure
     /// it is. Otherwise it is the app's name and why there is none: `status`, the app's status line, or
-    /// the certainty when a track is playing with both fields hidden.
-    public func spokenLabel(showRate: Bool, showDepth: Bool, warning: Bool, status: String) -> String {
-        let mark = warning ? "⚠ " : ""
+    /// the certainty when a track is playing with both fields hidden. The warning mark stands where it
+    /// does in the menu bar. An arrow is said in words, at the end.
+    public func spokenLabel(
+        showRate: Bool, showDepth: Bool, notice: MenuBarBrand.Notice?, status: String
+    ) -> String {
+        let mark = notice == .warning ? "\(MenuBarBrand.Notice.warning.symbol) " : ""
+        let after = notice?.spoken.map { " \($0)" } ?? ""
         if showsFormat(showRate: showRate, showDepth: showDepth) {
-            return "RateCue: \(mark)\(text(showRate: showRate, showDepth: showDepth)). \(certainty.rawValue)."
+            return "RateCue: \(mark)\(text(showRate: showRate, showDepth: showDepth)). \(certainty.rawValue)." + after
         }
         let detail = playing ? certainty.rawValue : status
-        return "RateCue. \(mark)\(detail)" + (detail.hasSuffix(".") ? "" : ".")
+        return "RateCue. \(mark)\(detail)" + (detail.hasSuffix(".") ? "" : ".") + after
     }
 }
 

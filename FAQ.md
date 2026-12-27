@@ -36,11 +36,11 @@ Green means Music's own records confirm the format. RateCue can't see the sample
 
 Music has its own volume slider, separate from the Mac's volume. Below 100%, it makes every sample smaller before the audio reaches your DAC. The sample rate and bit depth still match, but the DAC no longer gets the samples Music decoded. Set the slider in Music's window to full and set the listening level on your DAC or amplifier.
 
-RateCue shows this warning only while one of its switching options is on, and it never changes Music's volume.
+RateCue shows this warning, a red ⚠ in the menu bar, only while one of its switching options is on. It never changes Music's volume.
 
 ### Why does RateCue say that Music turns a track down?
 
-Music can even out the loudness of tracks. It calls this Sound Check, and it works like the volume slider: every sample is made smaller, or for a quiet track larger, before the audio reaches your DAC. The slider itself does not move. RateCue reads this from Music's log and shows the warning only while one of its switching options is on.
+Music can even out the loudness of tracks. It calls this Sound Check, and it works like the volume slider: every sample is made smaller, or for a quiet track larger, before the audio reaches your DAC. The slider itself does not move. RateCue reads this from Music's log and shows it only while one of its switching options is on: a violet arrow in the menu bar, down or up. A red ⚠ is for something you can put right, such as the slider.
 
 If Sound Check is on in Music's settings, under **Playback**, turn it off. Music evens out the tracks of a station even with Sound Check off, and RateCue knows of no setting that stops that. To hear such a track as it is, play it from its album or from a playlist.
 
