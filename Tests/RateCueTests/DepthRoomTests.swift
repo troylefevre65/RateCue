@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
+@testable import RateCueMCPCore
 @testable import RateCuePlatform
 import CoreAudio
 import Foundation
 import RateCuePolicy
 import Testing
 
-/// The bit depth a device is given for a track whose level Music changes: when it is given, when it is
-/// kept, and that no track is broken into for it.
+/// The bit depth a device is given for a track whose level Music changes: that it takes an option, which is
+/// off by default, when it is given, when it is kept, and that no track is broken into for it.
 struct DepthRoomTests {
     private static let rates = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000]
 
@@ -26,7 +27,8 @@ struct DepthRoomTests {
 
     private static func decide(
         _ rate: Int, _ depth: Int?, on device: OutputDevice, _ room: DepthRoom,
-        from source: MIDISetupEvidenceSource = .prebuffer, matchBitDepth: Bool = true, dropped: Bool = false
+        from source: MIDISetupEvidenceSource = .prebuffer, matchBitDepth: Bool = true, dropped: Bool = false,
+        now: TimeInterval = 100.2
     ) -> MIDISetupSwitchDecision {
         MIDISetupSwitcher.decide(
             candidate: MIDISetupSwitchCandidate(
@@ -34,7 +36,7 @@ struct DepthRoomTests {
                 playbackBoundary: 100, observedAt: 100.1, endpoint: device.endpoint, streamDropped: dropped
             ),
             enabled: true, matchBitDepth: matchBitDepth, playing: true, routeConfirmed: true, device: device,
-            now: 100.2, room: room
+            now: now, room: room
         )
     }
 
@@ -48,6 +50,8 @@ struct DepthRoomTests {
     /// decided on and written to, and what was decided is remembered.
     private struct Player {
         var device: OutputDevice
+        /// The option, on but where a test is about what happens without it.
+        var isOn = true
         var room = DepthRoom()
         /// Every format the device was set to, with whether a track was playing then.
         var written: [(format: String, insideATrack: Bool)] = []
@@ -59,7 +63,7 @@ struct DepthRoomTests {
         }
 
         private mutating func weigh(_ rate: Int, _ depth: Int?, needed: Bool, from source: MIDISetupEvidenceSource) {
-            room.isNeeded = needed
+            room.weigh(level: needed ? 0.531 : 1, volume: 100, isOn: isOn)
             let decision = decide(rate, depth, on: device, room, from: source)
             room.note(decision, on: device)
             guard let request = decision.request else { return }
@@ -68,6 +72,71 @@ struct DepthRoomTests {
         }
     }
 
+    // MARK: - The option
+
+    @Test func withTheOptionOffTheDeviceHasEachTracksOwnDepth() {
+        // It is for the listener to turn on.
+        #expect(!RateCueSettings().midiSetupDepthRoom)
+        // A station plays, and Music turns every track of it down.
+        var player = Player(device: Self.dac(), isOn: false)
+        for depth in [16, 24, 16, 16, 24, 16] {
+            player.play(44_100, depth, ahead: true, begun: true)
+            #expect(player.device.physicalFormat?.bitDepth == depth)
+            #expect(!player.room.isGiven(to: player.device))
+        }
+        #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit", "44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
+        #expect(!player.written.contains { $0.insideATrack })
+        // The same without Switch Ahead: a track that begins is given its own depth then.
+        player = Player(device: Self.dac(), isOn: false)
+        for depth in [24, 16] { player.play(44_100, depth, ahead: nil, begun: true) }
+        #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
+    }
+
+    @Test func turnedOffItGivesTheDeviceBackToTheTracks() {
+        var player = Player(device: Self.dac())
+        player.play(44_100, 16, ahead: true, begun: true)
+        #expect(player.device.physicalFormat?.bitDepth == 24)
+        #expect(player.room.isGiven(to: player.device))
+        player.isOn = false
+        // The track that plays began a minute ago. The device stays where it is until the next one.
+        player.room.weigh(level: 0.531, volume: 100, isOn: false)
+        #expect(!player.room.isGiven(to: player.device))
+        #expect(Self.decide(44_100, 16, on: player.device, player.room, from: .decoder, now: 160).reason == .tooLate)
+        player.play(44_100, 16, ahead: true, begun: true)
+        #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
+        #expect(!player.written.contains { $0.insideATrack })
+        // So it is for a device that an earlier run, or 0.11.0, left at 24 bits.
+        #expect(Self.decide(44_100, 16, on: Self.dac(44_100, 24), DepthRoom(), from: .decoder, now: 160).reason == .tooLate)
+        #expect(Self.decide(44_100, 16, on: Self.dac(44_100, 24), DepthRoom()).request?.summary == "44.1 kHz / 16-bit")
+    }
+
+    @Test func theOptionPersistsAndHasACommand() throws {
+        let domain = try TestDomain()
+        defer { domain.remove() }
+        let store = SettingsStore(domain: domain.name)
+        #expect(try !store.read().midiSetupDepthRoom)
+        try store.apply(try RateCueCLI.configurationEdits(["--midi-depth-room", "on"], devices: { [] }))
+        #expect(try store.read().midiSetupDepthRoom)
+        // It is its own option: Match Bit Depth is as it was, on or off.
+        #expect(try store.read().midiSetupMatchBitDepth)
+        try store.apply([.midiSetupMatchBitDepth(false)])
+        #expect(try store.read().midiSetupDepthRoom)
+        try store.apply(try RateCueCLI.configurationEdits(["--midi-depth-room", "off"], devices: { [] }))
+        #expect(try !store.read().midiSetupDepthRoom)
+        #expect(try !store.read().midiSetupMatchBitDepth)
+        #expect(throws: (any Error).self) {
+            try RateCueCLI.configurationEdits(["--midi-depth-room", "24"], devices: { [] })
+        }
+        // The menu names it as the explanations do, and its text says what it costs.
+        #expect(DepthRoom.optionTitle == "At Least 24 Bits When Music Changes the Level")
+        #expect(DepthRoom.explanation.hasPrefix(DepthRoom.optionTitle))
+        let toolTip = try #require(MenuToolTips.actions["toggleMIDIDepthRoom"])
+        #expect(toolTip.contains("The device is then not at the track's own bit depth."))
+        #expect(MenuToolTips.actions["toggleMIDIMatchBitDepth"] == "Sets the device's bit depth along with its sample rate.")
+    }
+
+    // MARK: - What it does when it is on
+
     @Test func musicChangesTheSamplesByItsLevelOrByItsVolume() {
         for (level, volume, needed) in [
             (0.355, 100, true), (0.579, nil, true), (1.286, 100, true), (1, 70, true), (nil, 99, true),
@@ -75,7 +144,12 @@ struct DepthRoomTests {
             // Within a rounding of 100%, and what is no level or volume at all.
             (0.9999, 100, false), (-0.5, 100, false), (.nan, nil, false), (1, 140, false)
         ] as [(Double?, Int?, Bool)] {
-            #expect(DepthRoom.isNeeded(level: level, volume: volume) == needed)
+            var room = DepthRoom()
+            room.weigh(level: level, volume: volume, isOn: true)
+            #expect(room.isNeeded == needed)
+            // With the option off it asks for nothing, whatever Music does.
+            room.weigh(level: level, volume: volume, isOn: false)
+            #expect(!room.isNeeded)
         }
     }
 
@@ -239,6 +313,84 @@ struct DepthRoomTests {
         room.note(Self.decide(96_000, 24, on: Self.dac(), room), on: Self.dac())
         room.isNeeded = false
         #expect(Self.decide(44_100, 16, on: Self.dac(96_000, 24), room).request?.summary == "44.1 kHz / 16-bit")
+    }
+
+    @Test func theRoomExplainsOnlyADeviceThatHasMoreBitsThanTheTrack() {
+        var room = Self.room()
+        let device = Self.dac(44_100, 24)
+        func track(_ rate: Int?, _ depth: Int?) -> Format { Format(rate: rate, depth: depth) }
+        #expect(!room.explains(device, for: track(44_100, 16)))
+        room.note(Self.decide(44_100, 16, on: device, room), on: device)
+        // A 20-bit track is given 24 bits with the option or without it.
+        for (depth, explained) in [(16, true), (20, false), (24, false), (32, false), (nil, false)] as [(Int?, Bool)] {
+            #expect(room.explains(device, for: track(44_100, depth)) == explained)
+        }
+        // Not where the rate differs as well: the bits are not what is wrong then.
+        #expect(!room.explains(device, for: track(48_000, 16)))
+        #expect(!room.explains(device, for: track(nil, 16)))
+        #expect(!room.explains(nil, for: track(44_100, 16)))
+        #expect(!room.explains(Self.dac(48_000, 24), for: track(48_000, 16)))
+        // Nor on a device that has no 16 bits to offer: it would be at 24 without the option too.
+        let wide = Self.dac(44_100, 24, offers: [24, 32])
+        #expect(room.isGiven(to: wide))
+        #expect(!room.explains(wide, for: track(44_100, 16)))
+        // It stays so for the tracks that follow, and ends with the option.
+        room.weigh(level: 1, volume: 100, isOn: true)
+        #expect(room.explains(device, for: track(44_100, 16)))
+        room.weigh(level: 0.531, volume: 100, isOn: false)
+        #expect(!room.explains(device, for: track(44_100, 16)))
+    }
+
+    /// The option is Match Bit Depth's: its line in the menu cannot be chosen without it.
+    @Test func withoutMatchBitDepthTheOptionCountsAsOff() {
+        var settings = RateCueSettings()
+        #expect(!settings.givesDepthRoom)
+        settings.midiSetupDepthRoom = true
+        #expect(settings.midiSetupMatchBitDepth && settings.givesDepthRoom)
+        settings.midiSetupMatchBitDepth = false
+        #expect(!settings.givesDepthRoom)
+    }
+
+    // MARK: - menu-status and the MCP helper
+
+    private func snapshot(
+        room: Bool?, device: Int? = 24, track: Int? = 16, trackRate: Int = 44_100
+    ) -> MenuDiagnosticsSnapshot {
+        MenuDiagnosticsSnapshot(
+            snapshotAt: Date(timeIntervalSince1970: 1_800_000_000), processIdentifier: 123,
+            menuTitle: "44.1 kHz / 16-bit ↓", certainty: "Decoder confirmed", correlationScore: 0,
+            correlatedDepth: nil, correlationConflict: false, usedHighRatePrior: false,
+            correlationProvenance: [], playbackState: "playing", automaticPanelStatus: nil,
+            deviceRateHz: 44_100, deviceBitDepth: device,
+            displayRateHz: trackRate, displayBitDepth: track, displayLossy: false, certaintyLevel: "decoderConfirmed",
+            depthRoom: room
+        )
+    }
+
+    @Test func menuStatusSaysThatTheBitsAreMeant() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = MenuDiagnosticsStore(directory: directory)
+        try store.write(snapshot(room: true))
+        #expect(try store.read().depthRoom == true)
+        #expect(try String(contentsOf: store.url, encoding: .utf8).contains("\"depthRoom\" : true"))
+        // Absent at every other time, and from a build without the option.
+        try store.write(snapshot(room: nil))
+        #expect(try store.read().depthRoom == nil)
+        #expect(try !String(contentsOf: store.url, encoding: .utf8).contains("depthRoom"))
+    }
+
+    @Test func theFormatToolSaysThatTheBitsAreMeantAndBelievesItOnlyWhereThereAreMore() throws {
+        #expect(try FormatOutput.make(snapshot(room: true))["depthRoom"] as? Bool == true)
+        #expect(try FormatOutput.make(snapshot(room: nil))["depthRoom"] as? Bool == false)
+        // The two differ then with nothing to explain it, which is not the tool's to judge.
+        #expect(try FormatOutput.make(snapshot(room: false))["depthRoom"] as? Bool == false)
+        for (device, track) in [(16, 16), (24, 24), (nil, 16), (24, nil)] as [(Int?, Int?)] {
+            #expect(throws: SnapshotError.self) { _ = try FormatOutput.make(snapshot(room: true, device: device, track: track)) }
+        }
+        // Nor where the device is at another rate as well.
+        #expect(throws: SnapshotError.self) { _ = try FormatOutput.make(snapshot(room: true, trackRate: 48_000)) }
+        #expect((FormatOutput.schema["required"] as? [String])?.contains("depthRoom") == true)
     }
 
     @Test func whereTheDepthIsNotSetNothingChanges() {

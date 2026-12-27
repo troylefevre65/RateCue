@@ -40,7 +40,7 @@ RateCue shows this warning, a red ⚠ in the menu bar, only while one of its swi
 
 ### Why does RateCue say that Music turns a track down?
 
-Music can even out the loudness of tracks. It calls this Sound Check, and it works like the volume slider: every sample is made smaller, or for a quiet track larger, before the audio reaches your DAC. The slider itself does not move. RateCue reads this from Music's log and shows it only while one of its switching options is on: a violet arrow in the menu bar, down or up. A red ⚠ is for something you can put right, such as the slider.
+Music can even out the loudness of tracks. It calls this Sound Check, and it works like the volume slider: every sample is made smaller, or for a quiet track larger, before the audio reaches your DAC. The slider itself does not move. RateCue reads this from Music's log and shows it only while one of its switching options is on: a violet arrow after the format in the menu bar, down or up. A red ⚠ is for something you can put right, such as the slider.
 
 If Sound Check is on in Music's settings, under **Playback**, turn it off. Music evens out the tracks of a station even with Sound Check off, and RateCue knows of no setting that stops that. To hear such a track as it is, play it from its album or from a playlist.
 
@@ -57,7 +57,9 @@ At most a little. It depends on the bit depth your DAC is set to, because a trac
 - **DAC set to 24 bits:** a 16-bit track has eight bits to spare, so none of its detail is lost.
 - **DAC set to 16 bits:** there is nothing to spare. At the lowest level seen, a bit and a half of the 16 is rounded away.
 
-So RateCue gives your DAC at least 24 bits for such a track, when **MIDI Setup Switcher** and **Match Bit Depth** are on. It does that between two tracks and not while one plays, because a DAC is silent for a moment when it changes format. After that the DAC stays there. That is why it can show 24 bits for a 16-bit track.
+RateCue sets your DAC to the track's own format all the same, 16 bits for a 16-bit track, because that is what it is there to confirm. The arrow in the menu bar tells you when Music turns a track down or up.
+
+If you would rather keep the detail, turn on **At Least 24 Bits When Music Changes the Level**, under **Match Bit Depth**. Such a track then gives your DAC at least 24 bits. RateCue does that between two tracks and not while one plays, because a DAC is silent for a moment when it changes format. After that the DAC stays there until the sample rate changes, so it can show 24 bits for a 16-bit track. RateCue 0.11.0 does this without asking.
 
 A quiet track that Music turns up is not clipped: Music stops short of full scale. All of this is arithmetic, not a measurement at a DAC.
 

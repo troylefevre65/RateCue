@@ -210,15 +210,18 @@ The item is an `NSStatusItem` whose button carries an image and a title ([`main.
   | Line, ring, dot and ticks | `#FEC130` | `#C08F00` |
 
   The light set is not from the icon. The icon's cyan all but vanishes on a light bar, so each color there is a darker one of the same hue. The mark's colors never follow the reading: green and amber belong to the title. The target is gold, not the orange of an estimate, and on a light bar it was moved further from that orange for the same reason.
+- **The mark can be switched off,** with **Display Options → Show RateCue Mark** or `config set --show-mark off`. The title then stands alone. An item with nothing in it could not be clicked, and the option is in its menu, so with an empty title the mark is drawn whatever the option says (`MenuBarBrand.showsMark`). The title is never empty as RateCue is built.
 - **The title** comes from `FormatDisplay.statusBarTitle`. While a track plays and at least one field is switched on, it is the format, with `—` for a field that is not known. Otherwise it is `MenuBarBrand.idleName`, which is `RateCue`.
-- **A notice** leads the item when there is more to say than the format (`MenuBarBrand.Notice`). It is drawn in the same image as RateCue's mark, to its left and 4 points from it, so that the mark and the format stay together. One is shown at a time:
+- **Two marks** say more than the format, each in its own place, and both are shown when both are due:
 
-  | Notice | What it stands for | Dark menu bar | Light menu bar |
-  | --- | --- | --- | --- |
-  | `⚠` | Something the listener can put right: a failed or refused device write and, while RateCue is set to switch, another rate switcher running and [Music's digital volume](#musics-digital-volume) below full scale. It goes before an arrow. | `#FF453A` | `#D70015` |
-  | `↓` or `↑` | Music turns the track down or up by itself, while RateCue is set to switch: [Music's Sound Check](#musics-sound-check). | `#C4A7FF` | `#6B3FC9` |
+  | Mark | Where | What it stands for | Dark menu bar | Light menu bar |
+  | --- | --- | --- | --- | --- |
+  | `⚠` | At the left, before RateCue's mark | Something the listener can put right: a failed or refused device write and, while RateCue is set to switch, another rate switcher running and [Music's digital volume](#musics-digital-volume) below full scale. | `#FF453A` | `#D70015` |
+  | `↓` or `↑` | At the right, after the format | Music turns the track down or up by itself, while RateCue is set to switch: [Music's Sound Check](#musics-sound-check). | `#C4A7FF` | `#6B3FC9` |
 
-  Until 0.10.2 there was the `⚠` alone, in the bar's text color. With a station playing it would have stood there for most of the tracks, and said nothing any more about what can be put right. The two differ in shape as well as in color, for a listener who does not tell those colors apart, and VoiceOver reads the arrow in words, as `Music turns this track down.` The violet is the one RateCue Remote shows the level in. Each is a glyph of the menu bar's font, the arrows in its semibold weight, centered on the mark's middle line, and part of the template when the mark has no color. The image is then wider by the glyph and the space: 15 points with the `⚠` and 12 with an arrow, with the font of macOS 27.3. From 0.4.0, which added RateCue's mark, until 0.6.0 the `⚠` was the first character of the title and so stood between the mark and the format. `menu-status` gives the item as text in `menuTitle`, with the notice first (`MenuBarBrand.itemText`).
+  Until 0.10.2 there was the `⚠` alone, in the bar's text color. With a station playing it would have stood there for most of the tracks, and said nothing any more about what can be put right. The two differ in shape as well as in color, for a listener who does not tell those colors apart, and VoiceOver reads the arrow in words, as `Music turns this track down.` The violet is the one RateCue Remote shows the level in. 0.11.0 has the arrow at the left too, in the place of the `⚠`, and shows one of them. The owner asked for it at the right, where RateCue Remote has it.
+
+  The `⚠` is drawn in the same image as RateCue's mark, 4 points from it, so that the mark and the format stay together, and it is part of the template when the mark has no color. The image is then 15 points wider with the font of macOS 27.3, and with RateCue's mark switched off it is the `⚠` alone. The arrow is the last character of the title (`MenuBarBrand.title`), in the semibold weight of the menu bar's font, because it is thin beside the digits otherwise. From 0.4.0, which added RateCue's mark, until 0.6.0 the `⚠` was the first character of the title and so stood between the mark and the format. `menu-status` gives the item as text in `menuTitle`: the `⚠` first, then the title with its arrow (`MenuBarBrand.itemText`).
 - **Dimming.** `appearsDisabled` is set while **Monitor Apple Music** is off. The item still opens its menu.
 
 | State | Menu bar |
@@ -228,14 +231,15 @@ The item is an `NSStatusItem` whose button carries an image and a title ([`main.
 | A track is playing, both fields hidden | Colored mark and `RateCue` |
 | A track is playing, format known | Colored mark and the format, green or amber |
 | A track is playing, nothing known | Colored mark and `— / —` |
-| A track is playing that Music turns down or up, while RateCue is set to switch | `↓` or `↑`, then the same |
+| A track is playing that Music turns down or up, while RateCue is set to switch | The same, then `↓` or `↑` |
 | Any of these, with a warning | `⚠`, then the same |
+| Any of these, with **Show RateCue Mark** off | The same without the mark |
 
 Two values in `MenuBarBrand` decide the look. To show the mark alone in the first three states, set `idleName` to `nil`: the title is then empty and the button shows its image only. To draw the mark in the menu bar's own color in every state, set `inColor` to `false`. Nothing else changes, and the tests pin both answers of each ([`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift)).
 
 `menuTitle` in `menu-status` is the title, without the mark. It reads `RateCue` where it read `— / —` before the mark was added. A reader that wants the format should take `displayRateHz` and the fields beside it, which do not depend on the title's wording. VoiceOver reads the format and its certainty, or the name and the reason there is no format, such as `RateCue. Music monitoring is off.`
 
-**What has been checked, and what has not.** The title, the spoken label, the shape of the mark, its colors and when it has them are tested. The mark was rendered from this code and looked at on light and dark backgrounds beside text in the menu bar's font. That rendering is a drawing of the item, not the item. Two earlier forms of the mark, with the icon's four tall bars in place of its waveform, were loaded in the app on Dec 5, 2026, on a dark menu bar: first in one color, then in the icon's colors. The mark with the waveform was loaded the same day at 12:39:44 PM, also on a dark menu bar, and is the one that was kept. A light menu bar has not been tried at all, so the choice between the two sets from `effectiveAppearance` is untested there. The red `⚠` and the violet arrows were drawn from this code on Dec 26, 2026 and looked at on a dark and a light background. They have not been seen in the running app.
+**What has been checked, and what has not.** The title, the arrow, the spoken label, the shape of the mark, its colors, when it has them and when it is shown are tested. The mark was rendered from this code and looked at on light and dark backgrounds beside text in the menu bar's font. That rendering is a drawing of the item, not the item. Two earlier forms of the mark, with the icon's four tall bars in place of its waveform, were loaded in the app on Dec 5, 2026, on a dark menu bar: first in one color, then in the icon's colors. The mark with the waveform was loaded the same day at 12:39:44 PM, also on a dark menu bar, and is the one that was kept. A light menu bar has not been tried at all, so the choice between the two sets from `effectiveAppearance` is untested there. On Dec 26, 2026 the item was drawn from this code in eight forms, with and without the `⚠`, the arrow and RateCue's mark, and looked at on a dark and a light background. 0.11.0 showed the violet arrow in the running app that evening, at the left. After the format it has not been seen there, nor has the item without RateCue's mark.
 
 ### Code map
 
@@ -249,14 +253,15 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/TrackEndHold.swift`](Sources/RateCuePlatform/TrackEndHold.swift) | Where Music is paused for a device switch made at a track's end, and what becomes of the part of the track that is left. |
 | [`Sources/RateCuePlatform/MusicVolume.swift`](Sources/RateCuePlatform/MusicVolume.swift) | Music's own volume, as its scripting dictionary gives it, and the warning when it is below full scale. |
 | [`Sources/RateCuePlatform/MusicLevel.swift`](Sources/RateCuePlatform/MusicLevel.swift) | The level Music gives a track by Sound Check: which item a level in its log belongs to, and the warning when it is not 100%. |
-| [`Sources/RateCuePlatform/DepthRoom.swift`](Sources/RateCuePlatform/DepthRoom.swift) | The bit depth a device is given for a track whose level Music changes, and for how long it keeps it. |
+| [`Sources/RateCuePlatform/DeviceMatch.swift`](Sources/RateCuePlatform/DeviceMatch.swift) | Whether the device has the format of the track on display, why it may differ with nothing wrong, and the words for it on the **Status** line. |
+| [`Sources/RateCuePlatform/DepthRoom.swift`](Sources/RateCuePlatform/DepthRoom.swift) | With its option on, the bit depth a device is given for a track whose level Music changes, and for how long it keeps it. |
 | [`Sources/RateCuePlatform/DecoderLabelStore.swift`](Sources/RateCuePlatform/DecoderLabelStore.swift) | The file of stream labels kept from one run to the next. |
 | [`Sources/RateCuePlatform/MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) | Bounded `log show` backfill and its retry timing, and the read of the log for the time RateCue was not running. |
 | [`Sources/RateCuePlatform/MusicLogAccess.swift`](Sources/RateCuePlatform/MusicLogAccess.swift) | Why the `log` tool refused, and where this account reads Music's records: the system log or the log helper's file. |
 | [`Sources/RateCuePlatform/MusicLogHelper.swift`](Sources/RateCuePlatform/MusicLogHelper.swift) | The log helper: the launch daemon's program, the scripts that install and remove it, the check that its file is root's, and the read of the records it kept. |
 | [`Sources/RateCuePlatform/MusicFormatPanel.swift`](Sources/RateCuePlatform/MusicFormatPanel.swift) | The Accessibility reader for Music's Lossless panel. |
 | [`Sources/RateCuePlatform/FormatDisplay.swift`](Sources/RateCuePlatform/FormatDisplay.swift) | What the menu bar shows: confirmed, estimate or unknown, and the name when there is no format to show. Also the note for a track Music plays as [Dolby Atmos](#a-track-music-plays-as-dolby-atmos). |
-| [`Sources/RateCuePlatform/MenuBarBrand.swift`](Sources/RateCuePlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code: the icon's waveform and target ring, its colors for a dark and a light bar, when it has them, and whether the name stands beside it. |
+| [`Sources/RateCuePlatform/MenuBarBrand.swift`](Sources/RateCuePlatform/MenuBarBrand.swift) | The mark in the menu bar, drawn in code: the icon's waveform and target ring, its colors for a dark and a light bar, when it has them, when it is shown, and whether the name stands beside it. The warning mark at its left, and the arrow after the format. |
 | [`Sources/RateCuePlatform/TrackKind.swift`](Sources/RateCuePlatform/TrackKind.swift) | What Music's description of a track's file says about its codec, for a track with no decoder report. |
 | [`Sources/RateCuePlatform/FilePlayerReport.swift`](Sources/RateCuePlatform/FilePlayerReport.swift) | What Music's file player logs about an item it plays: the codec and the rate, for a track Music's scripting interface gives no rate for. |
 | [`Sources/RateCuePlatform/AudioHardware.swift`](Sources/RateCuePlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the three write functions. |
@@ -1182,15 +1187,30 @@ natural track changes, and several times between 16-bit and 24-bit at an
 unchanged 44.1 kHz. Each was confirmed by RateCue's readback and continuity
 check, and the first of each kind by a separate read of the device afterwards.
 
-**Room for Music's changes of level.** Music multiplies every sample of a track
-that it turns down or up, by [Sound Check](#musics-sound-check), as it does with
-a station's tracks, or by [its volume slider](#musics-digital-volume). What
-comes of it is rounded to the depth the device is set to. On a device at 16 bits
-that comes off a 16-bit track itself. So with **Match Bit Depth** on such a
-track gives the device at least 24 bits: the next depth the device offers from
-there up, or its widest. Up to 0.10.2 it gave the device its own 16. The code is
+**Room for Music's changes of level.** Off by default, and it needs **Match Bit
+Depth**. In the menu it is **At Least 24 Bits When Music Changes the Level**:
+
+```sh
+"$ratecue" config set --midi-depth-room on
+```
+
+Music multiplies every sample of a track that it turns down or up, by [Sound
+Check](#musics-sound-check), as it does with a station's tracks, or by [its
+volume slider](#musics-digital-volume). What comes of it is rounded to the depth
+the device is set to. On a device at 16 bits that comes off a 16-bit track
+itself. With the option on, such a track gives the device at least 24 bits: the
+next depth the device offers from there up, or its widest. The code is
 [`DepthRoom.swift`](Sources/RateCuePlatform/DepthRoom.swift), and
 `MIDISetupSwitcher.decide` goes by it.
+
+It is off because RateCue is there to confirm that the device has the format of
+the track, and with the option on it has not. 0.11.0 has no such option and does
+this for everybody. With it off the device has each track's own depth, as up to
+0.10.2, and a device that was left at 24 bits takes the track's own with the
+next one. A track that is playing is not broken into for that either: its
+[deadline](#midi-setup-switcher) has passed.
+
+With the option on:
 
 - **No track is broken into for it.** A DAC is silent for most of a second while
   it changes format, and that is worse than the rounding. The device is given
@@ -1220,8 +1240,10 @@ The status line reads `Device is at 44.1 kHz / 24-bit, with room for Music's
 changes of level; track is 44.1 kHz / 16-bit`, and the session log has `(the
 track is 16-bit; the rest is room for Music's changes of level)` beside the
 device's format. `deviceBitDepth` in `menu-status` is then higher than
-`displayBitDepth`, which is no fault. For a reader that takes it for one,
-`soundCheckLevel` and `musicVolume` say what the track's level is.
+`displayBitDepth`, which is no fault, `depthRoom` is true for as long as that is
+so, and `deviceMatch` is `onPurpose`. With the option off `depthRoom` is absent,
+and a difference is a mismatch. The option counts as off while **Match Bit
+Depth** is off.
 
 What it comes to, by the formats of 938 tracks that played on the Mac mini from
 Nov 29 to Dec 26, 2026, 642 of them at 16 bits, in 19 sittings that are each
@@ -1229,8 +1251,8 @@ taken to begin with the device at 16 bits:
 
 | Had every track been levelled | Changes of the device's format | Of those, for the depth alone | 16-bit tracks with the device at 16 bits |
 | --- | --- | --- | --- |
-| Each track gives its own depth, as up to 0.10.2 | 437 | 204 | 642 |
-| With the room, and **Switch Ahead** on | 251 | 18 | 14 |
+| Each track gives its own depth, with the option off | 437 | 204 | 642 |
+| With the option and **Switch Ahead** on | 251 | 18 | 14 |
 
 This is arithmetic on the order of the formats. Music's own records of two hours
 of Dec 26, 2026, most of them a station, were run through the same code as well,
@@ -1242,8 +1264,16 @@ begun, and ahead for the 12 that had an audio queue of their own.
 The rules are tested with made-up tracks
 ([`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift)), and the
 level of an item that is prepared with Music's records of Dec 26. The part in
-the app, which passes the level on and words the lines, has no test. No DAC has
-been set by a build with this yet.
+the app, which passes the level on and words the lines, has no test.
+
+A DAC has been set by it for four tracks of a station, a Schiit Eitr 2 on Dec 26,
+2026, by 0.11.0 between 10:43 and 11:00 PM. The first was playing, at 65%, when
+RateCue was started, and the device was left at 16 bits for the rest of it.
+Ahead of the second, at 53%, it was given 24 bits. RateCue paused Music for 0.79
+seconds between the two, and the device was stopped for 0.11 of them. The next
+two, 24-bit at 67% and 16-bit at 65%, took no change, where each would have
+without the room. Nothing was changed inside a track. The option itself has not
+been turned on in the running app yet.
 
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
@@ -2233,9 +2263,11 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. `--auto-read-panel` sets the beta panel option, which the menu has too. `--help` says what each option does. |
 | `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). |
+| `config set --midi-depth-room on\|off` | With `--midi-match-bit-depth` on: give the device at least 24 bits for a track Music turns down or up, so that nothing of a 16-bit track is rounded away (default off). See **Room for Music's changes of level** under [MIDI Setup Switcher](#midi-setup-switcher). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `config set --midi-switch-pause on\|off` | Beta: pause Music a tenth of a second before the track ends for that write, wherever `--midi-switch-ahead` is set, and start it at the next track once the device has changed (default off). |
 | `config set --midi-switch-step-up on\|off` | Beta: when Music starts a track in a lesser stream than the best it listed, set the device for the best one at the start of the track (default off). |
+| `config set --show-mark on\|off` | Show RateCue's mark, the waveform and the ring, in the menu bar (default on). `--show-rate` and `--show-depth` do the same for the two halves of the format. |
 | `config set --automatic-update-check on\|off` | Let the menu app ask GitHub once a day whether a newer release is published (default off). |
 | `config set --presentation-mode on\|off` | Keep the display awake, and the screen saver away, while Music is playing (default off). It needs `--monitor-music on`. |
 | `config set --keep-alerts-off-output on\|off` | When macOS plays alerts and sound effects through the device chosen with `--device`, send them to the Mac's built-in output (default on). See [Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device). |
@@ -2270,9 +2302,29 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `test-switch --kit <folder> --device <uid-or-name> --allow-rate-write` | Play fixtures and change the selected device rate in an explicitly authorized hardware trial. It attempts, but cannot guarantee, a guarded return to baseline. |
 | `--compare-pcm <reference> <candidate> [--offset-frames <N>]` | Compare complete stereo sample windows offline without opening Music or an audio device. |
 
-The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `soundCheckLevel` is what [Music's Sound Check](#musics-sound-check) multiplies the current track's samples by, in percent, absent when nothing plays or the level is not known, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher, about Music's volume and about the track's level are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the lossless stream Music dropped the current track from while it plays the track in a lossy one (`droppedFrom`, absent at every other time), the preferred device's rate and bit depth, and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
+The `menu-status` payload is versioned and reproducible. `availableUpdateVersion` is the version of a newer release when a [check for updates](#checking-for-updates) found one, the menu's "RateCue 0.3.1 Is Available…" line, and is absent otherwise. `displayKeptAwake` is true while [Presentation Mode](#presentation-mode) holds the display awake, `alertsOnOutputDevice` says whether macOS plays alerts and sound effects through the preferred device ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)), `otherRateSwitchers` names the [other rate switchers](#other-rate-switchers) that are running, `musicVolume` is [Music's own volume](#musics-digital-volume) from 0 to 100, absent when Music is not being read, `soundCheckLevel` is what [Music's Sound Check](#musics-sound-check) multiplies the current track's samples by, in percent, absent when nothing plays or the level is not known, `switchesDevice` is true while RateCue is set to change the device's format itself, which is when the warnings about another rate switcher, about Music's volume and about the track's level are shown, `labelFromEarlierRun` is true when the confirmed format on display rests on a [stream label kept from an earlier run](#stream-labels-kept-between-runs), `keptStreamLabels` gives how many items rest on such a label (`items`) and what the labels are used for (`use`: `awaitingLog`, `reportAndNext` or `reportOnly`), absent when there is none, and `resourceUse` holds RateCue's own [processor and memory use](#processor-and-memory-use). Additive fields report the decoder feed state (`decoderFeed`), the buffered or queued next format (`upcoming`, with `setAside` when Music set a better stream aside for it), the device kept at such a stream's format while RateCue waits for Music to step up to it (`stepUpWait`, absent at every other time; see [MIDI Setup Switcher](#midi-setup-switcher)), the lossless stream Music dropped the current track from while it plays the track in a lossy one (`droppedFrom`, absent at every other time), the device kept at more bits than the track because Music changes the level of its tracks (`depthRoom`, true or absent; see [MIDI Setup Switcher](#midi-setup-switcher)), the preferred device's rate and bit depth, whether that is [the format of the track](#whether-the-device-has-the-tracks-format) (`deviceMatch` and `deviceMatchText`), and the MIDI Setup Switcher's last status. It includes the schema/model versions, millisecond timings from the current playback observation boundary for rate and published-depth detection, prior percentages, unrounded 24-bit posterior, and ordered contributions—including the rate prior—showing every influence, candidate, strength label, provisional likelihood ratio, and signed log-odds effect. Redundant same-family evidence is retained diagnostically with a zero effect. **Advanced Diagnostics → Copy Diagnostics** renders the same timing and contribution data rather than a summary-only subset.
 
 See the [test plan](PLAN.md#cli-configuration-and-tests) for configuration syntax, permission setup, trial preconditions, exit codes, and examples. CLI device and configuration output can contain device UIDs or local paths; redact it before sharing.
+
+### Whether the device has the track's format
+
+This is what RateCue is there to confirm. The menu says it on its **Status** line, and `menu-status` gives it in two fields, as a value and in the same words ([`DeviceMatch.swift`](Sources/RateCuePlatform/DeviceMatch.swift)):
+
+| `deviceMatch` | What it means | `deviceMatchText`, for example |
+| --- | --- | --- |
+| `matches` | The device has the track's sample rate and, with **Match Bit Depth** on, its bit depth. Where the device does not offer that depth, the one the switcher would choose counts. | `Device matches the track format` |
+| `onPurpose` | It has another format, and RateCue holds it there or leaves it there. | `Device was left at 96 kHz / 24-bit; Music dropped the track to 44.1 kHz / lossy` |
+| `differs` | It has another format, and nothing RateCue does accounts for it. | `Device is at 44.1 kHz / 24-bit; track is 44.1 kHz / 16-bit` |
+
+**The two formats do not tell you whether something is wrong.** `deviceRateHz` and `deviceBitDepth` can differ from `displayRateHz` and `displayBitDepth` on purpose: at the format of a stream Music set aside (`stepUpWait`), left as it was when Music dropped the track to a lossy stream (`droppedFrom`), or at more bits by an option (`depthRoom`). The three fields give the reason, and `deviceMatch` the answer.
+
+**Whether the samples are changed on the way is another question.** At another sample rate they are converted, on purpose or not. A device with more bits than the track takes them as they are. The README's script that [watches for anything that changes the audio](README.md#command-line) asks that one, and compares the formats for it.
+
+**At a change of track `differs` can stand for a moment,** and just before one, when RateCue sets the device ahead for the next track. Something that raises an alarm should wait a few seconds. RateCue sees no fault in it either while it is not set to switch (`switchesDevice`): the listener has the device's format in hand then.
+
+Both fields are absent where RateCue does not say: with nothing playing, for a format that is not confirmed, with no device chosen, and while Music is not known to play to the chosen device and to nothing else. For a local file that RateCue verified they are there too, although the **Status** line then says what **Auto Switch** is doing.
+
+They are tested, with the words ([`DeviceMatchTests.swift`](Tests/RateCueTests/DeviceMatchTests.swift)), and have not been seen in a snapshot the app wrote.
 
 ### Automating the menu app
 
@@ -2724,7 +2776,7 @@ Music has a volume control of its own: the slider in its window, which its scrip
 
 **Why full scale.** A digital volume control multiplies every sample by a number below one. This is what the menu line and its explanation tell the listener, and it is arithmetic, not a measurement made here:
 
-- The products are rounded to the device's bit depth, and what is smaller than the last bit is gone. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none. So **Match Bit Depth** gives the device at least 24 bits while the volume is below 100, by the rules under [MIDI Setup Switcher](#midi-setup-switcher).
+- The products are rounded to the device's bit depth, and what is smaller than the last bit is gone. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none, and **Match Bit Depth** sets the device to the track's depth. An option that is off by default gives the device at least 24 bits while the volume is below 100: **Room for Music's changes of level**, under [MIDI Setup Switcher](#midi-setup-switcher).
 - The DAC's own noise does not go down with the music, so the music sits closer to it.
 - Whatever the room, the samples are no longer the ones Music decoded.
 
@@ -2801,10 +2853,10 @@ A station mixes albums that were mastered at very different loudness, and a list
 | 1 | none | none |
 | 1.286, the highest | 2.2 dB up | none fewer |
 
-- **A device at 16 bits** has no room below a 16-bit track, so this comes off the track's own 16. It is what happened up to 0.10.2 with **Match Bit Depth** on, which set the device to the track's depth. On that Mac mini it is on. The 16-bit track at 0.473 played with the device at 16 bits, and of the status records since Nov 29 with a 16-bit track and the device at 44.1 kHz, 1,346 have the device at 16 bits and 34 at more.
+- **A device at 16 bits** has no room below a 16-bit track, so this comes off the track's own 16. It is what happens with **Match Bit Depth** on, which sets the device to the track's depth. On that Mac mini it is on. The 16-bit track at 0.473 played with the device at 16 bits, and of the status records since Nov 29 with a 16-bit track and the device at 44.1 kHz, 1,346 have the device at 16 bits and 34 at more.
 - **A device at 24 bits** has eight bits of room below a 16-bit track, and the rounding stays below anything the track has. From a 24-bit track the same fraction of a bit comes off 24.
 - **Nothing should be clipped.** A quiet track is turned up only until its true peak stands at −1 dB.
-- **So RateCue gives the device at least 24 bits for such a track,** where it sets the bit depth, since 0.11.0. [Room for Music's changes of level](#midi-setup-switcher) has when it does and when it leaves the device alone.
+- **RateCue does not choose the depth by the level,** unless the listener asks for it. It shows the arrow, and the device has the track's own format, which is what RateCue is there to confirm. With **At Least 24 Bits When Music Changes the Level** on, such a track gives the device at least 24 bits: **Room for Music's changes of level**, under [MIDI Setup Switcher](#midi-setup-switcher), has when it does and when it leaves the device alone.
 
 This is arithmetic. How Music rounds, and whether it adds dither, is not known, and nothing was captured.
 
@@ -2832,12 +2884,12 @@ MEMixerChannel.cpp:4988  ionc@0x7744ba5400 offline false, Sound Check on, flags 
 
 **What the listener sees**, while the level is not 100% and RateCue is set to switch:
 
-- An arrow at the left of the menu bar item, `↓` or `↑`, in violet. It is not the `⚠`, which is for what the listener can put right, such as Music's volume slider: with a station nothing is known that stops this. The listener asked for the difference on the day it was found. The format keeps its color. **With a station playing, most of its tracks have an arrow.** With both at once the `⚠` is shown, and the menu has both lines.
+- An arrow after the format in the menu bar, `↓` or `↑`, in violet, where RateCue Remote has it with the number. It is not the `⚠`, which is for what the listener can put right, such as Music's volume slider: with a station nothing is known that stops this. The listener asked for the difference on the day it was found. The format keeps its color. **With a station playing, most of its tracks have an arrow.** With both at once both are shown, and the menu has a line for each.
 - A line in the menu under **Status**: **↓ Music Turns This Track Down to 58%…**, or **↑ Music Turns This Track Up to 129%…**. Resting the pointer on it says in three sentences what Music does. Choosing it says the same at more length, with the number, the difference in decibels and when Music leaves a track alone. The menu bar item's own tooltip gives the level as well.
 
 Whether or not RateCue switches, the session log has a line when Music begins to change the level and one when it stops. From one track of a station to the next there is none.
 
-`menu-status` carries `soundCheckLevel`, in percent like `musicVolume`: 58 for the 0.579 in the log. The MCP tool `ratecue_get_format` returns it, `decoder-status` gives it for the latest item of either player, and **Copy Diagnostics** has the line **Level of the track, by Music's Sound Check**. The line in the menu is shown when `switchesDevice` is true and `soundCheckLevel` is there and not 100. `menuTitle` then begins with the arrow, or with the `⚠` when a warning is due as well.
+`menu-status` carries `soundCheckLevel`, in percent like `musicVolume`: 58 for the 0.579 in the log. The MCP tool `ratecue_get_format` returns it, `decoder-status` gives it for the latest item of either player, and **Copy Diagnostics** has the line **Level of the track, by Music's Sound Check**. The line in the menu is shown when `switchesDevice` is true and `soundCheckLevel` is there and not 100. `menuTitle` then ends with the arrow, and begins with the `⚠` when a warning is due as well.
 
 **What it does not cover.** An account that reads through the [log helper](#the-log-helper) needs the helper installed again: one installed before version 14 of the parser does not relay the record, and the level is then not known. A level of 100% does not show that the samples reach the device unchanged: Music's volume, its equalizer and Sound Enhancer stand apart from it.
 
@@ -2857,7 +2909,7 @@ Where the format is confirmed and `soundCheckLevel` is missing, Music writes the
 
 **What has been checked, and what has not.** The records are in the tests as Music logged them ([`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift)), with the change of rate, the change inside a track and the file player's item. Music's log from 6:34 PM to 7:43 PM on Dec 26, 2026, with 66 levels and the reports of 19 items, was put through the tracker. Every item had its level when it was reported, and every change came when a separate reading of the log has it. `decoder-status` from this build gave 97 for a track that was playing that evening. Not checked:
 
-- The running app: the arrow, the line in the menu, the text for the pointer and the explanation have not been seen on a screen.
+- The running app: 0.11.0 showed the arrow on Dec 26, 2026, at the left of the item. After the format it has not been seen on a screen, nor have the line in the menu, the text for the pointer and the explanation.
 - Sound Check on in Music's settings. That Music then does this to every track is the setting's meaning, and was not tried. Nor is it known whether a whole album is then given one level.
 - What Autoplay adds after an album or a playlist, and live radio. Autoplay mixes albums as a station does.
 - Another Mac, and any macOS but 27.3.1. Where Music does not log this record the level is not known, and nothing is shown.
@@ -3107,7 +3159,9 @@ By default the helper offers seven read-only tools:
   better stream Music set aside for it, or that it is a Dolby Atmos stream, the
   device's format, the stream the device is kept at while RateCue waits for
   Music to step up to it (`stepUpWait`), the lossless stream Music dropped the
-  track from while it plays a lossy one (`droppedFrom`), which other rate
+  track from while it plays a lossy one (`droppedFrom`), whether an option keeps
+  the device at more bits than the track (`depthRoom`), whether the device has
+  the track's format by RateCue's own answer (`deviceMatch`), which other rate
   switchers are running, Music's own volume, the level Music's Sound Check gives
   the track (`soundCheckLevel`), whether RateCue is set to change the device
   itself, whether a confirmation rests on a stream label kept from an earlier
@@ -3129,9 +3183,9 @@ By default the helper offers seven read-only tools:
 
 Launching the helper with `RATECUE_MCP_ALLOW_CONTROL=1` adds seven control
 tools: `ratecue_playback` (play, pause, next), `ratecue_set_preference`
-(Monitor Music, Auto Switch, MIDI Setup Switcher, Match Bit Depth, Pause Music
-While the Device Switches, Switch for the Stream Music Steps Up To, Keep Alerts
-Off the Output Device, Show Rate, Show Depth),
+(Monitor Music, Auto Switch, MIDI Setup Switcher, Match Bit Depth, At Least 24
+Bits When Music Changes the Level, Pause Music While the Device Switches, Switch for the Stream Music Steps Up To, Keep Alerts
+Off the Output Device, Show Rate, Show Depth, Show RateCue Mark),
 `ratecue_set_switch_ahead` (the Switch Ahead lead in milliseconds, or null for
 off), `ratecue_set_launch_at_login`,
 `ratecue_restart_first_track_capture`, `ratecue_stop_first_track_capture`,
@@ -3327,14 +3381,15 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | [`SessionOptionsTests.swift`](Tests/RateCueTests/SessionOptionsTests.swift) | Presentation Mode: when the display is kept awake, and that the assertion is really taken and given back. The LosslessSwitcher warning: recognition, wording, that it shows only while RateCue switches, and when Auto Switch counts as switching. Both fields in `menu-status`. |
 | [`AlertsOutputTests.swift`](Tests/RateCueTests/AlertsOutputTests.swift) | Keep Alerts Off the Output Device: each case in which alerts are moved or left alone, which built-in output is chosen, the option's default and its `config set` flag, a write refused for a device that is gone, the wording, and the field in `menu-status`. |
 | [`MusicVolumeTests.swift`](Tests/RateCueTests/MusicVolumeTests.swift) | Music's digital volume: which replies count as a reading, when the warning shows and what it says, the text for the pointer, the session log lines, when Music is asked, and the field in `menu-status` and in `ratecue_get_format`. |
-| [`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift) | The bit depth a device is given for a track whose level Music changes: when it is given, that no track is broken into for it, how long the device keeps it and what ends that, devices that offer other depths, that nothing changes where no level is changed or the depth is not set, and what the session log says. |
+| [`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift) | The bit depth a device is given for a track whose level Music changes: that it takes an option, which is off by default, and that the device has each track's own depth without it, when it is given, that no track is broken into for it, how long the device keeps it and what ends that, devices that offer other depths, that nothing changes where no level is changed or the depth is not set, what the session log says, and the field in `menu-status` and in `ratecue_get_format`. |
+| [`DeviceMatchTests.swift`](Tests/RateCueTests/DeviceMatchTests.swift) | Whether the device has the format of the track: a match, a difference and the three that are on purpose, each with its words, what counts with **Match Bit Depth** off and on a device that does not offer the track's depth, every case in which RateCue does not say, and the fields in `menu-status` and in `ratecue_get_format`. |
 | [`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift) | The level Music gives a track by Sound Check: the record as logged and what is not one, which item it belongs to at a skip, a seek, a change of rate and a track that follows on the same queue, a change inside a track, when the arrow and the line show and what they say, the session log lines, and the field in `menu-status` and in `ratecue_get_format`. |
 | [`ResourceUseTests.swift`](Tests/RateCueTests/ResourceUseTests.swift) | Processor and memory use: the units against `getrusage`, a real child process followed from start to end, the one-minute meter, the wording, and the field in `menu-status`. |
 | [`TrackKindTests.swift`](Tests/RateCueTests/TrackKindTests.swift) | A track with no decoder report: what each kind Music gives is taken to mean, the `lossy` estimate and its rank below all other evidence, and the fields in `probe-format` and `menu-status`. |
 | [`FilePlayerReportTests.swift`](Tests/RateCueTests/FilePlayerReportTests.swift) | A track Music gives no rate for: the file player's three records as Music logged them, the join that gives the rate, the tie to a track, what each codec code is taken to mean, the estimate and its rank below all other evidence, the rule that a lossy file leaves no Lossless panel to read, and the fields in `menu-status` and `ratecue_get_format`. The end of a track the file player plays: the record of the end it scheduled, as Music logged it on Dec 24, 2026, the item it belongs to, the report made ahead for the second of two such tracks, which end a write made ahead goes by and which queued item it takes, and where the boundary then falls. |
 | [`DolbyAtmosTests.swift`](Tests/RateCueTests/DolbyAtmosTests.swift) | A track Music plays as its Dolby Atmos mix: the item's three records as Music logged them, what leaves a stream `lossy` with no name, the name given by label and report together and by the report alone, the display with no bit depth, **Up Next**, the mark in the kept labels, and the fields in `menu-status` and in `ratecue_get_format`. |
 | [`TwoPlayerTests.swift`](Tests/RateCueTests/TwoPlayerTests.swift) | Music running two players: the player read from a report, a track that plays on given the item prepared for it, from the records as Music logged them, every case in which a prepared item is not taken, the first of two items that report together, a track started over, a run of skips and steps back, the track playing at launch, **Up Next** from a prepared item, the start of the track before, which record of a start calls for a new look at Music, and the timing of a change of track. |
-| [`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, the warning mark and the two arrows to the left of RateCue's mark, each in its own color and told from the others by shape and by color, which of them is shown, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |
+| [`MenuBarBrandTests.swift`](Tests/RateCueTests/MenuBarBrandTests.swift) | The menu bar item: the name when nothing is playing or both fields are hidden, `— / —` only while a track plays, the mark alone when the name is dropped, what VoiceOver reads, the warning mark to the left of RateCue's mark and the arrow after the format, each in its own color and told from the other by shape and by color, both at once, the item with the mark switched off and that it is never empty, the option, and the mark: the waveform's bars against the heights measured in the icon, then the mark drawn into a bitmap and checked point by point for its shape, its colors on a dark and a light bar, and that it has color only while monitoring is on. |
 | [`UpdateCheckTests.swift`](Tests/RateCueTests/UpdateCheckTests.swift) | The update check, without the network: version parsing and comparison, the request, the choice of the newest release from GitHub's list as it was on Dec 4, 2026, failures, the daily schedule and the wording. |
 | [`StreamWatchModelsTests.swift`](Tests/RateCueTests/StreamWatchModelsTests.swift), [`AppInformationTests.swift`](Tests/RateCueTests/AppInformationTests.swift) | Saved models and keys; version reporting. |
 | [`RemoteHelperTests.swift`](Tests/RateCueTests/RemoteHelperTests.swift) | RateCue Remote's helper, with a stand-in for its command and for `launchctl`: how it is shown running, stopped, started by hand, older and newer than RateCue reads; that nothing but `status` is asked of a helper RateCue cannot manage; start, stop and restart, and what is waited for; a pairing followed from the command's lines to its end, and one that is no longer followed; the pairing window, which comes forward before the helper is asked, shows a refusal, follows a pairing to its end, opens the next one after that and not before, and opens none once it is closed; its texts before and after; the QR code read back from its picture; and what the command line refuses. |

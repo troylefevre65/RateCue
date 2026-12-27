@@ -47,10 +47,11 @@ public enum MusicLevel {
 
     private static func isDown(_ level: Double) -> Bool { level < unchanged }
 
-    /// What leads the menu bar item for it: an arrow down or up. Nil whenever RateCue does not warn of it.
-    public static func notice(for level: Double?, rateCueSwitches: Bool) -> MenuBarBrand.Notice? {
+    /// What stands after the format in the menu bar for it: an arrow down or up. Nil whenever RateCue does
+    /// not warn of it.
+    public static func arrow(for level: Double?, rateCueSwitches: Bool) -> MenuBarBrand.LevelArrow? {
         guard warns(level, rateCueSwitches: rateCueSwitches), let level else { return nil }
-        return isDown(level) ? .turnedDown : .turnedUp
+        return isDown(level) ? .down : .up
     }
 
     /// `4.7 dB quieter`, or `2.2 dB louder`.
@@ -62,8 +63,8 @@ public enum MusicLevel {
     /// The line in the menu, which begins with the arrow the menu bar shows. Nil at 100%, when the level
     /// is not known, and while RateCue only shows the format.
     public static func menuTitle(for level: Double?, rateCueSwitches: Bool) -> String? {
-        guard let notice = notice(for: level, rateCueSwitches: rateCueSwitches), let level else { return nil }
-        return "\(notice.symbol) Music Turns This Track \(isDown(level) ? "Down" : "Up") to \(rounded(level))%…"
+        guard let arrow = arrow(for: level, rateCueSwitches: rateCueSwitches), let level else { return nil }
+        return "\(arrow.symbol) Music Turns This Track \(isDown(level) ? "Down" : "Up") to \(rounded(level))%…"
     }
 
     /// What the menu line shows when the pointer rests on it.
@@ -80,7 +81,7 @@ public enum MusicLevel {
 
             Why it matters: the changed samples are rounded to the device's bit depth\(down ? ", which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise" : ""). \(DepthRoom.explanation)
 
-            Music calls this Sound Check, and does it to every track while Sound Check is on in its settings, under Playback. To the tracks of a station it does the same while Sound Check is off, and RateCue knows of no setting that stops that. So the menu bar shows an arrow for it. A \(MenuBarBrand.Notice.warning.symbol) stands for something you can put right, such as Music's volume slider below 100%. Played from its album or from a playlist, with Sound Check off, the track is left alone. RateCue changes nothing in Music.
+            Music calls this Sound Check, and does it to every track while Sound Check is on in its settings, under Playback. To the tracks of a station it does the same while Sound Check is off, and RateCue knows of no setting that stops that. So the menu bar shows an arrow for it. A \(MenuBarBrand.warning) stands for something you can put right, such as Music's volume slider below 100%. Played from its album or from a playlist, with Sound Check off, the track is left alone. RateCue changes nothing in Music.
             """)
     }
 

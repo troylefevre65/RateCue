@@ -187,6 +187,17 @@ public enum FormatOutput {
         else { throw SnapshotError.invalid }
         // Music dropped the track to the stream on display, which is then lossy and not Dolby Atmos.
         guard s.droppedFrom == nil || (lossy && !dolbyAtmos) else { throw SnapshotError.invalid }
+        // The device has more bits than the track for what Music does to its level, and so it has more.
+        let room = s.depthRoom ?? false
+        guard !room || ((s.deviceBitDepth ?? 0) > (s.displayBitDepth ?? .max) && s.deviceRateHz == s.displayRateHz)
+        else { throw SnapshotError.invalid }
+        // Whether the device has the track's format is said of a confirmed one. A device that matches is at
+        // the track's rate and needs no reason, and one with a reason does not differ without one.
+        if let answer = s.deviceMatch {
+            guard let match = DeviceMatch.Answer(rawValue: answer), certainty.isConfirmed, s.deviceRateHz != nil,
+                  match != .matches || s.deviceRateHz == s.displayRateHz, !room || match == .onPurpose
+            else { throw SnapshotError.invalid }
+        }
         // Only a format Music's decoder confirmed can rest on a kept label, and only while one is held.
         guard s.labelFromEarlierRun != true || (certainty == .decoderConfirmed && s.keptStreamLabels != nil)
         else { throw SnapshotError.invalid }
@@ -219,6 +230,10 @@ public enum FormatOutput {
             "droppedFrom": s.droppedFrom.map {
                 ["rateHz": $0.rateHz, "bitDepth": $0.bitDepth] as [String: Any]
             } ?? null,
+            // While this is true, the device has more bits than the track on purpose.
+            "depthRoom": room,
+            // RateCue's own answer to whether the device has the track's format.
+            "deviceMatch": s.deviceMatch as Any? ?? null,
             "decoderFeed": s.decoderFeed as Any? ?? null,
             "displayKeptAwake": s.displayKeptAwake as Any? ?? null,
             "otherRateSwitchers": s.otherRateSwitchers ?? [],
@@ -289,7 +304,8 @@ public enum FormatOutput {
             "certainty": ["enum": FormatDisplay.Certainty.allCases.map(\.level)],
             "confirmed": boolean, "estimate": boolean, "upcoming": upcoming,
             "deviceRateHz": rate, "deviceBitDepth": depth, "stepUpWait": stepUpWait,
-            "droppedFrom": losslessStream,
+            "droppedFrom": losslessStream, "depthRoom": boolean,
+            "deviceMatch": ["enum": DeviceMatch.Answer.allCases.map(\.rawValue) + [null]],
             "decoderFeed": ["enum": feeds + [null] as [Any]],
             "displayKeptAwake": ["type": ["boolean", "null"]],
             "otherRateSwitchers": [

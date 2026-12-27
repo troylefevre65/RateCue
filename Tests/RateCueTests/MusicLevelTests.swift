@@ -433,17 +433,17 @@ struct MusicLevelTests {
 
     /// The owner's wish of Dec 26, 2026: a slider that is not at full, and a station, are told apart.
     @Test func whatMusicDoesHasAnArrowAndTheVolumeSliderTheWarningMark() throws {
-        #expect(MusicLevel.notice(for: 0.579, rateCueSwitches: true) == .turnedDown)
-        #expect(MusicLevel.notice(for: 1.288, rateCueSwitches: true) == .turnedUp)
+        #expect(MusicLevel.arrow(for: 0.579, rateCueSwitches: true) == .down)
+        #expect(MusicLevel.arrow(for: 1.288, rateCueSwitches: true) == .up)
         // Where there is no line in the menu, there is no arrow either.
         for (level, switches) in [(0.579, false), (1.288, false), (1, true), (0.9999, true), (nil, true)] as [(Double?, Bool)] {
-            #expect(MusicLevel.notice(for: level, rateCueSwitches: switches) == nil)
+            #expect(MusicLevel.arrow(for: level, rateCueSwitches: switches) == nil)
             #expect(MusicLevel.menuTitle(for: level, rateCueSwitches: switches) == nil)
         }
         let level = try #require(MusicLevel.menuTitle(for: 0.579, rateCueSwitches: true))
         let slider = try #require(MusicVolume.menuTitle(for: 58, rateCueSwitches: true))
-        #expect(level.hasPrefix(MenuBarBrand.Notice.turnedDown.symbol + " "))
-        #expect(slider.hasPrefix(MenuBarBrand.Notice.warning.symbol + " "))
+        #expect(level.hasPrefix(MenuBarBrand.LevelArrow.down.symbol + " "))
+        #expect(slider.hasPrefix(MenuBarBrand.warning + " "))
         // The explanation says which mark stands for what.
         let detail = try #require(MusicLevel.warning(for: 0.579, rateCueSwitches: true)).detail
         #expect(detail.contains("So the menu bar shows an arrow for it. A ⚠ stands for something you can put right, such as Music's volume slider below 100%."))
@@ -464,11 +464,11 @@ struct MusicLevelTests {
         let up = try #require(MusicLevel.warning(for: 1.288, rateCueSwitches: true))
         #expect(up.title == "Music turns this track up to 129%")
         #expect(up.detail.contains("by 1.288, which makes it 2.2 dB louder"))
-        #expect(up.detail.contains("the changed samples are rounded to the device's bit depth. With Match Bit Depth on, "))
-        // What RateCue does about the rounding is said in both, and beside the volume slider.
+        #expect(up.detail.contains("the changed samples are rounded to the device's bit depth. At Least 24 Bits When Music Changes the Level, "))
+        // What there is to do about the rounding is said in both, and beside the volume slider.
         let slider = try #require(MusicVolume.warning(for: 58, rateCueSwitches: true))
         for text in [down.detail, up.detail, slider.detail] {
-            #expect(text.contains(". With Match Bit Depth on, MIDI Setup Switcher gives the device at least 24 bits for such a track, so that the rounding stays below what a 16-bit recording holds.\n"))
+            #expect(text.contains(". At Least 24 Bits When Music Changes the Level, an option under MIDI Setup Switcher that is off by default, gives the device the bits for what comes of it, so that the rounding stays below what a 16-bit recording holds. The device is then not at the track's own bit depth.\n"))
         }
         #expect(!up.detail.contains("quietest detail"))
         for text in [down.detail, up.detail, MusicLevel.toolTip] { #expect(!text.lowercased().contains("bit-perfect")) }
@@ -502,7 +502,7 @@ struct MusicLevelTests {
     private func snapshot(level: Int?) -> MenuDiagnosticsSnapshot {
         MenuDiagnosticsSnapshot(
             snapshotAt: Date(timeIntervalSince1970: 1_800_000_000), processIdentifier: 123,
-            menuTitle: "↓ 44.1 kHz / 16-bit", certainty: "Decoder confirmed", correlationScore: 0,
+            menuTitle: "44.1 kHz / 16-bit ↓", certainty: "Decoder confirmed", correlationScore: 0,
             correlatedDepth: nil, correlationConflict: false, usedHighRatePrior: false,
             correlationProvenance: [], playbackState: "playing", automaticPanelStatus: nil,
             displayRateHz: 44_100, displayBitDepth: 16, displayLossy: false, certaintyLevel: "decoderConfirmed",
