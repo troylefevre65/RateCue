@@ -449,8 +449,12 @@ struct RemoteHelperTests {
 
     private static let opening = #"{"interface":1,"pairing":{"check":"1234 5678","code":"123456","link":"ratecue-remote://pair?h=192.0.2.7","seconds":120}}"#
     private static let paired = #"{"interface":1,"paired":{"id":"5a1b2c3d","name":"Living room remote"}}"#
+    /// Of a helper up to 0.3.16, which has the code alone.
     private static let pairing = RemoteHelper.Pairing(
         code: "123456", check: "1234 5678", seconds: 120, link: "ratecue-remote://pair?h=192.0.2.7"
+    )
+    private static let pairingByTwelve = RemoteHelper.Pairing(
+        code: "123456", digits: "123456399055", check: "1234 5678", seconds: 120, link: "ratecue-remote://pair?h=192.0.2.7"
     )
 
     @Test func theLinesOfAPairingAreRead() {
@@ -573,10 +577,23 @@ struct RemoteHelperTests {
         #expect(Set(mac.helperAsked) == [["status", "--json"]])
     }
 
+    @Test func theTwelveDigitsAreReadWhereTheHelperGivesThem() {
+        func opened(_ digits: String) -> RemoteHelper.PairingEvent? {
+            RemoteHelper.pairingEvent(fromLine: #"{"interface":1,"pairing":{"check":"1234 5678","code":"123456","digits":"#
+                + digits + #","link":"ratecue-remote://pair?h=192.0.2.7","seconds":120}}"#)
+        }
+        #expect(opened(#""123456399055""#) == .opened(Self.pairingByTwelve))
+        // Whatever is no such number is not shown. The code is, which every app takes.
+        for other in [#""654321399055""#, #""12345639905""#, #""1234563990551""#, #""123456 39905""#, #""12345639905٣""#, "123456399055", "null"] {
+            #expect(opened(other) == .opened(Self.pairing), "\(other)")
+        }
+    }
+
     // MARK: - What the pairing window shows
 
-    @Test func theCodeIsReadInTwoGroupsAndTheWaitInMinutes() async {
+    @Test func theDigitsAreReadInGroupsOfThreeAndTheWaitInMinutes() async {
         await MainActor.run {
+            #expect(RemotePairingCard.spaced("123456399055") == "123 456 399 055")
             #expect(RemotePairingCard.spaced("123456") == "123 456")
             #expect(RemotePairingCard.spaced("12345678") == "12345678")
             #expect(RemotePairingCard.waiting(seconds: 120) == "Waiting for a remote. The pairing stays open for 2 minutes.")
@@ -620,9 +637,33 @@ struct RemoteHelperTests {
         }
     }
 
+    /// An app that takes all twelve digits has nothing to compare. An older one, with six, still asks.
+    @MainActor @Test func theCardShowsAllTwelveDigitsWhereThereAreSoMany() throws {
+        let card = RemotePairingCard(Self.pairingByTwelve)
+        #expect(texts(in: card.view) == [
+            "In the app on a phone or a tablet, read this with the camera:",
+            "Or type these digits in the app, as on an Apple TV:",
+            "123 456 399 055",
+            "An app that takes only the first six then shows a check number. It must read: 1234 5678",
+            "Waiting for a remote. The pairing stays open for 2 minutes."
+        ])
+        // On one line, in the size that is read from a chair beside the Mac.
+        card.view.layoutSubtreeIfNeeded()
+        let digits = try #require(card.view.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "123 456 399 055" })
+        #expect(digits.font?.pointSize == 28)
+        #expect(digits.intrinsicContentSize.width <= RemotePairingCard.width - 32)
+        #expect(digits.intrinsicContentSize.height < 2 * 28)
+        card.show(.paired(id: "5a1b2c3d", name: "Living room remote"))
+        #expect(texts(in: card.view) == Self.afterAPairing)
+        let alone = RemotePairingCard(.init(code: "123456", digits: "123456399055", check: "1234 5678", seconds: 120, link: nil))
+        #expect(texts(in: alone.view).prefix(3) == [
+            "This Mac has no address on a home network, so there is no QR code to read.", "Type these digits in the app:", "123 456 399 055"
+        ])
+    }
+
     private static let afterAPairing = [
         "Paired with Living room remote.",
-        "If you typed the code, the remote now shows a check number. Confirm there that it is this one:",
+        "If the remote now asks for a check number, confirm there that it is this one:",
         "1234 5678"
     ]
 
