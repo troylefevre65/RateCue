@@ -34,6 +34,8 @@ extension RateCueApp {
 
     @objc func toggleMIDIDepthRoom() {
         updatePreference(.midiSetupDepthRoom(!settings.midiSetupDepthRoom))
+        // The next pass weighs the track that plays by the new setting, and sets the device.
+        audioRefresh.signal()
     }
 
     @objc func selectPredictiveLead(_ sender: NSMenuItem) {

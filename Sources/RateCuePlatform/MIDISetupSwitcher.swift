@@ -50,15 +50,24 @@ public struct MIDISetupSwitchCandidate: Sendable {
     /// True when Music dropped the track to this stream from a lossless one, and the stream is neither
     /// lossless nor Dolby Atmos: `DecoderLifecycleTracker.Evidence.droppedFrom`.
     public let streamDropped: Bool
+    /// True when the listener has just changed the option that says what the device is given, and this is
+    /// the track that plays: `ListenersChoice`. The change is their own request, so it does not matter
+    /// how long ago the track began.
+    public let askedFor: Bool
 
+    /// When it is too late to write. What RateCue learns of a track by itself counts for the track's first
+    /// moments. What the listener asks for has as long, from the look that weighs it.
     public var deadline: TimeInterval {
-        min(playbackBoundary + source.maximumSwitchAge, observedAt + 0.5) + writeDelay
+        let limit = askedFor
+            ? observedAt + source.maximumSwitchAge
+            : min(playbackBoundary + source.maximumSwitchAge, observedAt + 0.5)
+        return limit + writeDelay
     }
 
     public init(
         epoch: Epoch, trackID: String, rate: Int, depth: Int? = nil, source: MIDISetupEvidenceSource,
         playbackBoundary: TimeInterval, observedAt: TimeInterval, endpoint: String, trackRate: Int? = nil,
-        writeDelay: TimeInterval = 0, streamDropped: Bool = false
+        writeDelay: TimeInterval = 0, streamDropped: Bool = false, askedFor: Bool = false
     ) {
         self.epoch = epoch
         self.trackID = trackID
@@ -71,6 +80,7 @@ public struct MIDISetupSwitchCandidate: Sendable {
         self.trackRate = trackRate == rate ? nil : trackRate
         self.writeDelay = max(0, writeDelay)
         self.streamDropped = streamDropped
+        self.askedFor = askedFor
     }
 }
 
@@ -87,7 +97,8 @@ public enum MIDISetupSwitchReason: String, Sendable, Codable {
     /// Music dropped the track to a stream that is not lossless, and the device is left as it is.
     case streamDropped
     /// The device has the track's own format. Music changes the level of the track, and the device is
-    /// given the room for that with its next change, not while this track plays: `DepthRoom`.
+    /// given the room for that with its next change, not while this track plays: `DepthRoom`. When the
+    /// listener has just asked for the room, it is given at once.
     case roomLater
     case ready
 }
@@ -414,7 +425,8 @@ public enum MIDISetupSwitcher {
         let format = plan(for: candidate.depth.map(room.depth(for:)))
         if isSet(to: format) { return .init(reason: .alreadyAligned, request: nil) }
         // Not while it plays, when the device has the track's own format: that is a break for this alone.
-        if !candidate.source.precedesPlayback, isSet(to: plan(for: candidate.depth)) {
+        // The listener, who has just turned the option on, asks for it.
+        if !candidate.source.precedesPlayback, !candidate.askedFor, isSet(to: plan(for: candidate.depth)) {
             return .init(reason: .roomLater, request: nil)
         }
         // A device is silent for most of a second while it changes format. To follow Music down to a

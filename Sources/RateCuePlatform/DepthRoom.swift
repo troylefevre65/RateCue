@@ -19,7 +19,8 @@ import RateCuePolicy
 /// this never costs a break inside a track, and it spares some between two:
 ///
 /// - The device is given the room along with a change that is due anyway, or ahead of a track that has not
-///   begun. While a track plays it is not changed for this alone.
+///   begun. While a track plays it is not changed for this alone, but for the moment in which the listener
+///   turns the option on or off: that is a request, and is done at once (`ListenersChoice`).
 /// - Once it has the room it keeps it, for every track at the same rate, until another change is due. Music
 ///   sets the level of most tracks only as they begin, and a track whose level it leaves alone loses
 ///   nothing at a greater depth.

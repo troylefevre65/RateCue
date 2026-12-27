@@ -198,6 +198,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var midiSetupWritten: (trackID: String, summary: String)?
     /// Whether the device has room for what Music does to the level of its tracks.
     var depthRoom = DepthRoom()
+    /// The listener's last change of that option, until the device has been set by it.
+    var listenersChoice = ListenersChoice()
     private var musicProcess = MusicProcessFollower()
     var decoderProcessID: pid_t?
     var decoderTracker = DecoderLifecycleTracker()
@@ -745,25 +747,31 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 automaticPanelStatus = nil
                 if next.monitorMusic != automation { panelSnapshot = nil }
             }
-            if next.midiSetupSwitcher != settings.midiSetupSwitcher
+            let switchingChanged = next.midiSetupSwitcher != settings.midiSetupSwitcher
                 || next.midiSetupMatchBitDepth != settings.midiSetupMatchBitDepth
-                || next.midiSetupDepthRoom != settings.midiSetupDepthRoom
-                || next.midiSetupPredictiveLeadMilliseconds != settings.midiSetupPredictiveLeadMilliseconds {
+                || next.midiSetupPredictiveLeadMilliseconds != settings.midiSetupPredictiveLeadMilliseconds
+            if switchingChanged {
                 midiSetupSwitchTask?.cancel()
                 midiSetupSwitchTask = nil
                 midiSetupSwitchIsPredictive = false
+                predictiveSwitch = nil
+                settlePredictedSwitch("cancelled")
+            }
+            // A write that is under way, or that stands ahead of the next track, is not undone for this
+            // one: it changes how many bits the device is given, not whether RateCue sets it. The track
+            // is weighed by it once that write has settled.
+            if switchingChanged || next.midiSetupDepthRoom != settings.midiSetupDepthRoom {
                 midiSetupAttempt = nil
                 midiSetupStatus = nil
                 midiSetupWritten = nil
                 depthRoom = DepthRoom()
-                predictiveSwitch = nil
-                settlePredictedSwitch("cancelled")
                 predictiveAttemptLifecycle = nil
                 predictiveWakeAt = nil
                 stepUpWait = nil
                 // Let the current evidence be weighed again under the new options.
                 appliedDecoderEvidence = nil
             }
+            listenersChoice.take(from: settings, to: next)
             if next.developerMode != settings.developerMode {
                 developerStatusTask?.cancel()
                 developerStatusTask = nil

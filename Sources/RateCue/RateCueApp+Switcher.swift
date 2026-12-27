@@ -39,13 +39,18 @@ extension RateCueApp {
             appliedDecoderEvidence = nil
             return
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        // An option the listener has just changed is carried out in the middle of a track, but not in its
+        // last moments: the next one is prepared for then.
+        let askedFor = listenersChoice.counts(remaining: TrackChangeTiming.remaining(
+            position: sample.playback?.position, finish: sample.playback?.finish, sampleAge: now - sample.at
+        ))
         let candidate = MIDISetupSwitchCandidate(
             epoch: epoch, trackID: trackID, rate: rate, depth: depth, source: source,
-            playbackBoundary: boundary,
-            observedAt: ProcessInfo.processInfo.systemUptime,
+            playbackBoundary: boundary, observedAt: now,
             endpoint: preferred.endpoint, trackRate: trackRate,
             // With a wait, the device is set for the stream Music set aside, not for the one it plays.
-            streamDropped: wait == nil && streamDropped
+            streamDropped: wait == nil && streamDropped, askedFor: askedFor
         )
         depthRoom.weigh(level: currentMusicLevel, volume: musicVolume, isOn: settings.givesDepthRoom)
         let decision = MIDISetupSwitcher.decide(
@@ -59,6 +64,7 @@ extension RateCueApp {
             room: depthRoom
         )
         depthRoom.note(decision, on: preferred)
+        if askedFor { listenersChoice.settle(by: decision.reason) }
         func report(_ status: String) {
             guard midiSetupStatus != status else { return }
             midiSetupStatus = status
@@ -107,11 +113,17 @@ extension RateCueApp {
         guard let request = decision.request else { return }
         midiSetupAttempt = attempt
         let room = roomNote(rate: rate, depth: depth, device: preferred, deviceDepth: request.depth)
+        // Said in the session log, so that a device set in the middle of a track is explained.
+        let reason = if wait != nil {
+            "for the stream Music set aside; the track began at \(began)"
+        } else if askedFor {
+            "from \(source.rawValue) evidence, as the option was changed"
+        } else {
+            "from \(source.rawValue) evidence"
+        }
         startMIDISetupSwitch(
             request, candidate: candidate, device: preferred, pid: pid,
-            status: wait == nil
-                ? "Switching to \(request.summary)\(room) from \(source.rawValue) evidence…"
-                : "Switching to \(request.summary)\(room) for the stream Music set aside; the track began at \(began)…"
+            status: "Switching to \(request.summary)\(room) \(reason)…"
         ) { [weak self] outcome in
             guard let self, self.epoch == candidate.epoch,
                   self.previous?.playback?.trackID == candidate.trackID else { return }
