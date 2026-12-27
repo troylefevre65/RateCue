@@ -52,19 +52,44 @@ struct DepthRoomTests {
     private struct Player {
         var device: OutputDevice
         /// The option, on but where a test is about what happens without it.
-        var isOn = true
+        var isOn: Bool
         var room = DepthRoom()
         /// Every format the device was set to, with whether a track was playing then.
         var written: [(format: String, insideATrack: Bool)] = []
+        private var tracks = 0
+        /// The level of the track that played last.
+        private var before: Double?
 
-        /// `ahead` is what is known of the track before it begins, and `begun` what is known then.
-        mutating func play(_ rate: Int, _ depth: Int?, ahead: Bool?, begun: Bool) {
-            if let ahead { weigh(rate, depth, needed: ahead, from: .prebuffer) }
-            weigh(rate, depth, needed: begun, from: .decoder)
+        init(device: OutputDevice, isOn: Bool = true) {
+            self.device = device
+            self.isOn = isOn
         }
 
-        private mutating func weigh(_ rate: Int, _ depth: Int?, needed: Bool, from source: MIDISetupEvidenceSource) {
-            room.weigh(level: needed ? 0.531 : 1, volume: 100, isOn: isOn)
+        private static func level(_ changed: Bool) -> Double { changed ? 0.531 : 1 }
+
+        /// A track that follows the one before. `ahead` is whether Music's log has it as one that Music
+        /// changes before it begins, and `begun` whether it has it so then. Without Switch Ahead, which is
+        /// `ahead` nil, nothing is weighed before it begins.
+        mutating func play(_ rate: Int, _ depth: Int?, ahead: Bool?, begun: Bool) {
+            tracks += 1
+            if let ahead { weigh(rate, depth, level: Self.level(ahead), from: .prebuffer) }
+            start(rate, depth, begun)
+        }
+
+        /// A track that was skipped to: at the command Music has yet to set its level.
+        mutating func skip(to rate: Int, _ depth: Int?, begun: Bool) {
+            tracks += 1
+            weigh(rate, depth, level: nil, from: .prebuffer)
+            start(rate, depth, begun)
+        }
+
+        private mutating func start(_ rate: Int, _ depth: Int?, _ changed: Bool) {
+            weigh(rate, depth, level: Self.level(changed), from: .decoder)
+            before = Self.level(changed)
+        }
+
+        private mutating func weigh(_ rate: Int, _ depth: Int?, level: Double?, from source: MIDISetupEvidenceSource) {
+            room.weigh(item: "track \(tracks)", level: level, before: before, volume: 100, isOn: isOn)
             let decision = decide(rate, depth, on: device, room, from: source)
             room.note(decision, on: device)
             guard let request = decision.request else { return }
@@ -100,7 +125,7 @@ struct DepthRoomTests {
         #expect(player.room.isGiven(to: player.device))
         player.isOn = false
         // The device has the room no more, and the next track gives it its own depth at the latest.
-        player.room.weigh(level: 0.531, volume: 100, isOn: false)
+        player.room.weigh(item: "track 1", level: 0.531, volume: 100, isOn: false)
         #expect(!player.room.isGiven(to: player.device))
         player.play(44_100, 16, ahead: true, begun: true)
         #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
@@ -152,11 +177,18 @@ struct DepthRoomTests {
             (0.9999, 100, false), (-0.5, 100, false), (.nan, nil, false), (1, 140, false)
         ] as [(Double?, Int?, Bool)] {
             var room = DepthRoom()
-            room.weigh(level: level, volume: volume, isOn: true)
+            room.weigh(item: "A", level: level, volume: volume, isOn: true)
             #expect(room.isNeeded == needed)
             // With the option off it asks for nothing, whatever Music does.
-            room.weigh(level: level, volume: volume, isOn: false)
+            room.weigh(item: "A", level: level, volume: volume, isOn: false)
             #expect(!room.isNeeded)
+            #expect(!room.isLeftAlone)
+        }
+        // What is not known yet goes on as it was with the track before.
+        for (level, before, needed) in [(nil, 0.531, true), (.nan, 0.531, true), (nil, 1, false), (1, 0.531, false)] as [(Double?, Double?, Bool)] {
+            var room = DepthRoom()
+            room.weigh(item: "A", level: level, before: before, volume: 100, isOn: true)
+            #expect(room.isNeeded == needed)
         }
     }
 
@@ -211,12 +243,6 @@ struct DepthRoomTests {
         // Ahead of the second it is given the room, once.
         for depth in [16, 24, 16, 16, 24, 16] { player.play(44_100, depth, ahead: true, begun: true) }
         #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit"])
-        // A track that is put next is left at its level, and so is the start of the one after it.
-        player.play(44_100, 16, ahead: true, begun: false)
-        player.play(44_100, 16, ahead: false, begun: false)
-        player.play(44_100, 24, ahead: false, begun: false)
-        player.play(44_100, 16, ahead: false, begun: true)
-        #expect(player.written.count == 1)
         // Other rates are followed as ever, each with room.
         player.play(192_000, 24, ahead: true, begun: true)
         player.play(44_100, 16, ahead: true, begun: true)
@@ -233,24 +259,98 @@ struct DepthRoomTests {
         #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit"])
     }
 
-    @Test func aTrackThatIsLeftAloneTakesItsOwnDepthWithTheNextChange() {
+    /// The listener asked for this on Dec 27, 2026. Of the 38 tracks of a station in the two hours before,
+    /// six were at the level they were recorded at.
+    @Test func aTrackThatIsLeftAloneHasItsOwnDepth() {
         var player = Player(device: Self.dac(44_100, 24))
+        for changed in [true, false, true, true, false] { player.play(44_100, 16, ahead: changed, begun: changed) }
+        #expect(player.written.map(\.format) == ["44.1 kHz / 16-bit", "44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
+        #expect(!player.room.isGiven(to: player.device))
+        // An album after the station has each track's own depth, at the rate the station had too.
+        for depth in [16, 16, 24, 16] {
+            player.play(44_100, depth, ahead: false, begun: false)
+            #expect(player.device.physicalFormat?.bitDepth == depth)
+            #expect(!player.room.isGiven(to: player.device))
+        }
+        // Each time the device was set before the track began.
+        #expect(player.written.count == 5)
+        #expect(!player.written.contains { $0.insideATrack })
+        // Without Switch Ahead, and only then, it is set as the track begins.
+        player = Player(device: Self.dac())
+        for changed in [true, false] { player.play(44_100, changed ? 24 : 16, ahead: nil, begun: changed) }
+        #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
+        #expect(player.written.last?.insideATrack == true)
+    }
+
+    @Test func afterASkipItHasItsOwnDepthInItsFirstMoment() {
+        var player = Player(device: Self.dac())
         player.play(44_100, 16, ahead: true, begun: true)
-        // An album after the station: at the same rate the device stays, with nothing lost.
-        for _ in 0..<4 { player.play(44_100, 16, ahead: false, begun: false) }
-        #expect(player.written.isEmpty)
-        #expect(player.room.isGiven(to: player.device))
-        // With the next rate it is at the track's depth again, and follows it from there on.
-        player.play(48_000, 16, ahead: false, begun: false)
-        player.play(48_000, 24, ahead: false, begun: false)
-        player.play(48_000, 16, ahead: false, begun: false)
-        #expect(player.written.map(\.format) == ["48 kHz / 16-bit", "48 kHz / 24-bit", "48 kHz / 16-bit"])
-        #expect(!player.room.isGiven(to: player.device))
-        // Back at the format in which it once had the room, it is there for the track's own depth.
-        player.play(44_100, 24, ahead: false, begun: false)
-        #expect(!player.room.isGiven(to: player.device))
-        player.play(44_100, 16, ahead: false, begun: false)
-        #expect(player.written.map(\.format).suffix(2) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
+        // Music has yet to set the level of the track skipped to, and until it has the device stays.
+        player.skip(to: 44_100, 16, begun: true)
+        #expect(player.written.count == 1)
+        player.skip(to: 44_100, 16, begun: false)
+        #expect(player.written.map(\.format) == ["44.1 kHz / 24-bit", "44.1 kHz / 16-bit"])
+        #expect(player.written.last?.insideATrack == true)
+        // One skipped to from there, that Music does change, is not broken into for the room.
+        player.skip(to: 44_100, 16, begun: true)
+        #expect(player.written.count == 2)
+        // With another rate the device is changed in any case, and the room comes along with that.
+        player.skip(to: 48_000, 16, begun: true)
+        #expect(player.written.map(\.format).suffix(1) == ["48 kHz / 24-bit"])
+        #expect(player.written.count == 3)
+    }
+
+    @Test func whileItsLevelIsNotKnownTheDeviceKeepsTheRoom() {
+        var room = DepthRoom()
+        let device = Self.dac(44_100, 24)
+        room.weigh(item: "A", level: 0.531, volume: 100, isOn: true)
+        room.note(Self.decide(44_100, 16, on: device, room), on: device)
+        let unknown: [(Double?, Double?, Int?)] = [(nil, nil, 100), (nil, 1, 100), (.nan, 1, 100), (1, nil, nil), (1, nil, 140)]
+        for (level, before, volume) in unknown {
+            room.weigh(item: "B", level: level, before: before, volume: volume, isOn: true)
+            #expect(!room.isLeftAlone)
+            for source in [MIDISetupEvidenceSource.prebuffer, .decoder] {
+                #expect(Self.decide(44_100, 16, on: device, room, from: source).reason == .alreadyAligned)
+            }
+        }
+        room.weigh(item: "B", level: 1, before: 0.531, volume: 100, isOn: true)
+        for source in [MIDISetupEvidenceSource.prebuffer, .decoder] {
+            #expect(Self.decide(44_100, 16, on: device, room, from: source).request?.summary == "44.1 kHz / 16-bit")
+        }
+        // A track that is under way when it comes to be known is not broken into for it.
+        #expect(Self.decide(44_100, 16, on: device, room, from: .decoder, now: 103).reason == .tooLate)
+    }
+
+    /// Once another track is put next, Music leaves the level of the playing one alone. The stream of that
+    /// one can be reported anew later on, which weighs it again.
+    @Test func aTrackMusicChangedKeepsTheRoomToItsEnd() {
+        var room = DepthRoom()
+        let device = Self.dac(44_100, 24)
+        room.weigh(item: "A", level: 0.531, volume: 100, isOn: true)
+        room.note(Self.decide(44_100, 16, on: device, room), on: device)
+        room.weigh(item: "A", level: 1, volume: 100, isOn: true)
+        #expect(Self.decide(44_100, 16, on: device, room, from: .decoder).reason == .alreadyAligned)
+        // A reading of Music's panel names no item. It takes no room, and does not make A one left alone.
+        for level in [0.531, 1] {
+            room.weigh(item: nil, level: level, volume: 100, isOn: true)
+            #expect(!room.isLeftAlone)
+            #expect(Self.decide(44_100, 16, on: device, room, from: .panel).reason == .alreadyAligned)
+            room.weigh(item: "A", level: 1, volume: 100, isOn: true)
+            #expect(!room.isLeftAlone)
+        }
+        // The one that was put next has its own depth.
+        room.weigh(item: "B", level: 1, volume: 100, isOn: true)
+        #expect(Self.decide(44_100, 16, on: device, room).request?.depth == 16)
+        // The same with Music's volume slider, which the listener moves back to full.
+        room.weigh(item: "C", level: 1, volume: 70, isOn: true)
+        #expect(room.isNeeded)
+        room.weigh(item: "C", level: 1, volume: 100, isOn: true)
+        #expect(!room.isLeftAlone)
+        // A track that was only taken to go on like the one before is not one that Music was known to change.
+        room.weigh(item: "D", level: nil, before: 0.531, volume: 100, isOn: true)
+        #expect(room.isNeeded)
+        room.weigh(item: "D", level: 1, before: 0.531, volume: 100, isOn: true)
+        #expect(room.isLeftAlone)
     }
 
     @Test func withNoLevelChangedTheDeviceFollowsEachTracksDepth() {
@@ -341,10 +441,10 @@ struct DepthRoomTests {
         let wide = Self.dac(44_100, 24, offers: [24, 32])
         #expect(room.isGiven(to: wide))
         #expect(!room.explains(wide, for: track(44_100, 16)))
-        // It stays so for the tracks that follow, and ends with the option.
-        room.weigh(level: 1, volume: 100, isOn: true)
+        // It stays so while the level of the next track is not known, and ends with the option.
+        room.weigh(item: "B", level: nil, volume: 100, isOn: true)
         #expect(room.explains(device, for: track(44_100, 16)))
-        room.weigh(level: 0.531, volume: 100, isOn: false)
+        room.weigh(item: "B", level: 0.531, volume: 100, isOn: false)
         #expect(!room.explains(device, for: track(44_100, 16)))
     }
 

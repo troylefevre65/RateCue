@@ -44,7 +44,7 @@ struct ListenersChoiceTests {
     /// What Music does to the level of the track that plays. A station's tracks are all turned down.
     private static func room(option: Bool, level: Double = 0.531) -> DepthRoom {
         var room = DepthRoom()
-        room.weigh(level: level, volume: 100, isOn: option)
+        room.weigh(item: "track", level: level, volume: 100, isOn: option)
         return room
     }
 
