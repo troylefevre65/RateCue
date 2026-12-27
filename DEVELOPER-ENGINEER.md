@@ -1232,11 +1232,18 @@ taken to begin with the device at 16 bits:
 | Each track gives its own depth, as up to 0.10.2 | 437 | 204 | 642 |
 | With the room, and **Switch Ahead** on | 251 | 18 | 14 |
 
-This is arithmetic on the order of the formats. The rules are tested with
-made-up tracks ([`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift)),
-and the level of an item that is prepared with Music's records of Dec 26. The
-part in the app, which passes the level on and words the lines, has no test. No
-DAC has been set by a build with this yet.
+This is arithmetic on the order of the formats. Music's own records of two hours
+of Dec 26, 2026, most of them a station, were run through the same code as well,
+with the levels they have, for a device that was only computed. Of 34 items the
+device changed for 5 in place of 14, never inside a track, and each of the 25
+items at 16 bits had it at 24. The level was known for all 34 once they had
+begun, and ahead for the 12 that had an audio queue of their own.
+
+The rules are tested with made-up tracks
+([`DepthRoomTests.swift`](Tests/RateCueTests/DepthRoomTests.swift)), and the
+level of an item that is prepared with Music's records of Dec 26. The part in
+the app, which passes the level on and words the lines, has no test. No DAC has
+been set by a build with this yet.
 
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
