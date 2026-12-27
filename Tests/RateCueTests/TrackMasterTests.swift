@@ -243,7 +243,11 @@ struct TrackMasterTests {
     @Test func withItsPeaksFarAboveItsAverageAMasterIsDynamic() throws {
         #expect(try Self.master(-14, 0).kind == .dynamic)
         #expect(try Self.master(-17.25, -0.375).kind == .dynamic)
-        #expect(try Self.master(-14, -0.03125).kind == .other)
+        // It goes by what is shown: 13.97 dB is written 14.0, and 13.94 dB is written 13.9.
+        #expect(try Self.master(-14, -0.03125).kind == .dynamic)
+        #expect(try Self.master(-14, -0.03125).menuTitle == "Dynamic Master: −14.0 LUFS, Peaks 14.0 dB Above Its Average…")
+        #expect(try Self.master(-14, -0.0625).kind == .other)
+        #expect(try Self.master(-14, -0.0625).menuTitle == "Mastered at −14.0 LUFS, Peaks 13.9 dB Above Its Average…")
         // Loud is loud, however far its peaks go over full scale.
         #expect(try Self.master(-9, 6).kind == .loud)
         #expect(try Self.master(-6, 0.84375).peaksAbove == 6.84375)
@@ -253,6 +257,10 @@ struct TrackMasterTests {
     @Test func aMasterPressedFlatWhereItIsLoudIsNotCalledDynamic() throws {
         #expect(try Self.master(-14, 0, -7.75).kind == .other)
         #expect(try Self.master(-14, 0, -8).kind == .dynamic)
+        #expect(try Self.master(-14, 0.21875, -7.75).kind == .dynamic)
+        #expect(try Self.master(-14, 0.1875, -7.75).kind == .other)
+        // A passage as loud as the peaks are high leaves nothing at all, and is not a distance nobody knows.
+        #expect(try Self.master(-16.25, -1.125, -1.125).kind == .other)
         #expect(try Self.master(-14, 0.5, -7.5).kind == .dynamic)
         // It is no other way to be dynamic: the average has to be as far below.
         #expect(try Self.master(-13.75, 0, -13).kind == .other)

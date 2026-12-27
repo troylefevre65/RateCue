@@ -3192,6 +3192,8 @@ What they are is taken from their names, which are those of the two standards. T
 
 Choosing the line says the same at more length, with the loudest three seconds and what a loud master costs. The tooltip of the menu bar item names a master of the first two kinds. The menu bar itself does not change, and nor does any format, color or device. The line is there whether or not RateCue switches, because it is about the recording and not about this Mac: nothing in it can be put right here.
 
+The two distances count as they are shown, with one decimal. Music's peaks lie 1/32 dB apart, so a master can stand 13.97 dB above its average. That is written 14.0, and it counts as 14.
+
 **Why these three numbers.** No standard draws them. They are a choice, made with RateCue Remote, which has the same:
 
 - **−9 LUFS** is 7 dB louder than the −16 LUFS to which Music brings the tracks of a station, so Music turns such a track down to 45% or less there.

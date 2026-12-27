@@ -58,10 +58,17 @@ public struct TrackMaster: Equatable, Sendable {
 
     public var kind: Kind {
         if loudness >= Self.loud { return .loud }
-        guard let peaksAbove, peaksAbove >= Self.dynamic else { return .other }
-        if let peaksAbovePassage, peaksAbovePassage < Self.dynamicPassage { return .other }
+        guard let peaksAbove, Self.reaches(peaksAbove, Self.dynamic) else { return .other }
+        if let peaksAbovePassage, !Self.reaches(peaksAbovePassage, Self.dynamicPassage) { return .other }
         return .dynamic
     }
+
+    /// Music's peaks lie 1/32 dB apart, so one can stand 13.97 dB above the average. That is shown as 14.0, and
+    /// what is shown is what counts. RateCue Remote goes by the same.
+    private static func reaches(_ distance: Double, _ limit: Double) -> Bool { tenths(distance) >= tenths(limit) }
+
+    /// In tenths, with a half rounded away from zero.
+    private static func tenths(_ value: Double) -> Int { Int((value * 10).rounded()) }
 
     /// How far the highest peak stands above the loudness, in dB. The louder a master is made, the smaller
     /// it is.
@@ -77,9 +84,9 @@ public struct TrackMaster: Equatable, Sendable {
 
     /// One decimal, with a half rounded away from zero, and a minus where it is one.
     static func decimal(_ value: Double) -> String {
-        let tenths = (value * 10).rounded() / 10
-        let text = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), abs(tenths))
-        return tenths < 0 ? "\u{2212}\(text)" : text
+        let rounded = Double(tenths(value)) / 10
+        let text = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), abs(rounded))
+        return rounded < 0 ? "\u{2212}\(text)" : text
     }
 
     private var loudnessText: String { "\(Self.decimal(loudness)) LUFS" }
