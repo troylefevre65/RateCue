@@ -1549,6 +1549,14 @@ public struct DecoderLifecycleTracker: Sendable {
         lifecycles.first { $0.tag == lifecycle }?.firstReport
     }
 
+    /// True for an item Music made after `date` and has begun to play since: its answer to what the
+    /// listener asked for after that moment. An item of before can still report for a moment after it.
+    public func began(_ lifecycle: String, madeAfter date: Date) -> Bool {
+        lifecycles.first { $0.tag == lifecycle }.map { item in
+            item.firstReport != nil && item.madeAt.map { $0 > date } ?? false
+        } ?? false
+    }
+
     /// When Music's streaming player last reported an item rendering. Nil when it has reported none.
     public var latestReportAt: Date? {
         lifecycles.compactMap { $0.lastReport?.at }.max()

@@ -1468,7 +1468,9 @@ and any switching time beyond the lead falls in the next track. The write
 happens before Music shows the next track, so it is confirmed afterwards by
 that track's decoder report; a different report leads to a normal corrective
 write. If the track change does not happen, because the listener seeks back
-for example, RateCue restores the previous format. In the recorded data the
+for example, RateCue restores the previous format, a second after the write at
+the earliest. A write on a skip or a step back is given longer, for the reason
+under **When a skip is taken to have come to nothing** below. In the recorded data the
 boundary fell within 0.25 s of the prediction for 251 of 259 uninterrupted
 natural transitions. In a first informal run against a DAC with a 150 ms lead,
 the switch landed inside the next track instead of before it. The runs of
@@ -1564,8 +1566,8 @@ write at a predicted boundary, with two differences described below: it does
 not pause Music, and it does not ask Music anything. The format Music logged at queueing was
 the format of the item's first report for all 46 items that had both on that
 day. If Music plays something else, that track's decoder report corrects the
-device as before; if the track does not change, the previous format is
-restored. A skip made before Music has queued anything after the current
+device as before; if the track has not changed after four seconds, the previous
+format is restored. A skip made before Music has queued anything after the current
 item, going back, and choosing another track are not covered: the decoder
 report decides.
 
@@ -1635,6 +1637,45 @@ that RateCue had wrongly taken for the next on one skip, and that needed no
 change of device then, was therefore passed over when it really was next. A
 write on a command no longer sets or reads the mark. A second write while
 one is in flight or standing is refused as before.
+
+**When a skip is taken to have come to nothing.** In versions up to 0.11.2 the
+rule for a track's predicted end held for a write on a command too: a second
+after the write, with Music still naming the track before and more than 1.5 s
+of it left, the previous format was restored. At a track's end that finds a
+listener who moved the track back. After a skip the track before nearly always
+has more than that left, and Music can go on naming it until the next one is
+heard. The first reports of the seven runs above, 967 to 1,168 ms after the
+decision, lay on both sides of that second.
+
+On Dec 27, 2026 the listener heard it (Mac mini, Eitr 2, release 0.11.2, a skip
+from 44.1 to 96 kHz). In seconds from the logged skip, by Music's, Core Audio's
+and RateCue's logs: RateCue decided at 0.002; the device was stopped from 0.05
+to 0.75; Music, asked at 0.87, named the track before with 140.8 s to its end;
+RateCue restored 44.1 kHz, and the device was stopped from 1.06 to 1.75; the
+item reported at 2.15; and the device was stopped for it once more from 2.63 to
+3.32, half a second into the track. In the records of `menu-status` for the
+month to that day, 16 of 208 writes on a command had ended as
+`trackChangeDidNotHappen`, all of them changes of sample rate, and Music had
+gone on to the next track in each of the 16.
+
+So for a write on a command `PreparedChange.isNotComing` waits for a look at
+Music that began more than four seconds after the moment the next track was
+expected at. An older look that is the last one, because Music has answered
+none since, counts for nothing. In that month 147 writes on a command were
+followed by a first report of the item. Of these, 46 came more than a second
+after the decision, and all but one within 1.52 s; that one came after 3.72 s.
+Two things still settle the write before that. Music names another track. Or
+the track before has begun anew, as when the skip is taken back before the next
+track is heard: Music has made an item since the write, and reports it while it
+names the track the write was made in
+(`DecoderLifecycleTracker.began(_:madeAfter:)`). That report then decides what
+the device needs, as another track's does.
+
+The price is a skip that Music logs and does not act on, which was seen once in
+a run of quick skips. The track before then plays on for some four seconds in
+the other format, not for one, before the device is set back. All of this is
+checked by `PreparedChangeTests.swift`. None of it has been seen in the running
+app yet.
 
 **Switching on a step back.** Part of the same option. Music's Previous
 command restarts the item playing or, in its first seconds, goes to the item
