@@ -224,7 +224,8 @@ public struct MusicLevelTracker: Sendable {
             else { return false }
             let report = Report(lifecycle: event.lifecycle, at: event.at, player: event.player, channel: nil)
             Self.insert(report, into: &reports, limit: Self.capacity, at: \.at)
-        case .queued, .queuedLossy, .skipRequested, .backRequested, .audioQueueBuilt, .fileEndScheduled, .streamChosen:
+        case .queued, .queuedLossy, .skipRequested, .backRequested, .audioQueueBuilt, .fileEndScheduled, .streamChosen,
+             .pausedForError:
             return false
         }
         settle()

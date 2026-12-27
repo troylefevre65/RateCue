@@ -42,6 +42,7 @@ extension RateCueApp {
         filePlayerTracker = FilePlayerTracker()
         filePlayerLogged = nil
         levelTracker = MusicLevelTracker()
+        musicErrorPause = MusicErrorPause()
         appliedDecoderEvidence = nil
         predictiveSwitch = nil
         settlePredictedSwitch("cancelled")
@@ -79,7 +80,15 @@ extension RateCueApp {
         var follow = false
         var skip: (at: Date, origin: TransportCommandWatch.Origin)?
         var level = false
+        var stands = false
         for event in events {
+            // Music paused by itself. That says nothing about a format either: it is said in the session
+            // log and in `menu-status`, and RateCue does nothing about it.
+            if musicErrorPause.take(event) {
+                appendLog("Music paused by itself: its log gives an error as the reason")
+                stands = true
+                continue
+            }
             if levelTracker.ingest(event) { level = true }
             // The level of a channel says nothing about a format, and starts nothing.
             if event.kind == .levelSet { continue }
@@ -119,7 +128,7 @@ extension RateCueApp {
             // How Music chose the item's stream. The tracker keeps it; it starts nothing.
             case .streamChosen: break
             // Taken above.
-            case .levelSet: break
+            case .levelSet, .pausedForError: break
             // Video items order rendering every few seconds; the tracker sets those records aside.
             case .prebuffered, .prebufferedLossy, .orderedRendering, .reported:
                 // The item Music holds ready behind the one playing starts nothing by reporting.
@@ -130,6 +139,11 @@ extension RateCueApp {
         if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
         // A level can change in the middle of a track, with nothing else to bring the display up to date.
         if level, currentMusicLevel != musicLevel { updateButton() }
+        // Written at once, for whoever waits for it, and Music looked at.
+        if stands {
+            look = true
+            updateButton()
+        }
         // A report is the audible boundary and a prebuffer arms the next one: look at Music now. A look
         // under way is not thrown away for it. It has what Music showed when it was asked, which may
         // already be the track these records are about, and the look asked for here follows it at

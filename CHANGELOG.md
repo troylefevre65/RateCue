@@ -23,7 +23,12 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
   - **A track that Music turns down or up** has its 24 bits as before, and to its end. RateCue by itself still breaks into no track to give them. While the level is not known, the device stays as it is.
 - **Switch for the Stream Music Steps Up To (Beta)** knows another way in which Music starts a track below its best stream. Music also chooses a stream anew for a track that waits its turn. While it was paused on Dec 27, it took the next track down from 96 to 48 kHz after one slow moment of the connection, and back up 6 seconds into the track. With the option on, the device is given the better stream's format when such a track starts, and **Up Next** names it after `Music set aside`.
 
-All of this is checked by tests, with Music's own records of three such skips among them. **None of it has been seen in the running app yet.**
+### Added
+
+- **`menu-status` says when Music has paused by itself,** in `pausedForErrorAt`. When Music cannot get a station's next track from Apple, it plays the one it has to its end, goes on to the next, and stands there at 0:00 without a word. That happened three times in a month on the Mac where this was looked at. Music's scripting interface says `paused`, as for a pause of yours, and its log tells the two apart. RateCue says so there and in the session log, and does nothing about it. It is for RateCue Remote, whose helper can then go on to the next track and never undo a pause of yours.
+  - **An account that reads through the log helper** needs the helper installed once more for this field. An older one does not relay the record, and all else works as before.
+
+All of this is checked by tests, with Music's own records of three such skips and of one such pause among them. **None of it has been seen in the running app yet.**
 
 ## [0.11.2] - 2026-12-27
 

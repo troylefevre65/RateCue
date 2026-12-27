@@ -412,7 +412,7 @@ public struct StepBackWatch: Sendable {
             // known to be going to the item before. Video items order rendering every few seconds, and
             // the tracker sets those records aside.
             if taken, !goesToItemBefore { requestedAt = nil }
-        case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet:
+        case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet, .pausedForError:
             // The file player's records, the audio queue behind either player, Music's record of how
             // it chose a stream, which it logs a millisecond before the selection itself, and the level
             // of a channel. A step back is followed through the streaming player's own records, as it
