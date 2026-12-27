@@ -38,6 +38,12 @@ Music has its own volume slider, separate from the Mac's volume. Below 100%, it 
 
 RateCue shows this warning only while one of its switching options is on, and it never changes Music's volume.
 
+### Why does RateCue say that Music turns a track down?
+
+Music can even out the loudness of tracks. It calls this Sound Check, and it works like the volume slider: every sample is made smaller, or for a quiet track larger, before the audio reaches your DAC. The slider itself does not move. RateCue reads this from Music's log and shows the warning only while one of its switching options is on.
+
+If Sound Check is on in Music's settings, under **Playback**, turn it off. Music evens out the tracks of a station even with Sound Check off, and RateCue knows of no setting that stops that. To hear such a track as it is, play it from its album or from a playlist.
+
 ### Why does a track I expected to be lossless have no bit depth?
 
 Music may be playing its Dolby Atmos mix. That is a separate, lossy stream, and Music plays it in place of the lossless one when its Dolby Atmos setting allows. RateCue names it as Dolby Atmos. To hear the lossless stereo stream, turn Dolby Atmos off in Music's settings under **Playback**. RateCue does not change Music's settings.

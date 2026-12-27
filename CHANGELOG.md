@@ -2,6 +2,18 @@
 
 Notable changes to RateCue. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). RateCue is a development preview: a minor version may change behavior.
 
+## [Unreleased]
+
+### Added
+
+- **RateCue says when Music itself turns a track down or up.** Music evens out the loudness of tracks, which it calls Sound Check: it multiplies every sample of a track by a number that goes by the track's loudness. Its volume control does not show it, and RateCue's warning about that volume stayed silent. While RateCue is set to switch the device, the warning mark `⚠` now stands at the left of the menu bar item, and the menu says **⚠ Music Turns This Track Down to 58%…**, or **Up to 129%…**. Choosing the line says what Music does, by how many decibels, and when it leaves a track alone.
+  - **Whoever plays a station will see it for most tracks.** Music does this to a station's tracks with Sound Check off in its settings too, and no setting is known that stops it. Played from its album or from a playlist, with Sound Check off, a track is left alone.
+  - **For scripts,** `menu-status` and the MCP adapter's `ratecue_get_format` have `soundCheckLevel`, in percent, whether or not RateCue switches, and `decoder-status` has it for the latest item. Copy Diagnostics has a line, and the session log says when Music begins to change the level and when it stops. The README's script that watches for anything that changes the audio names it as well.
+  - **An account that reads through the log helper** needs the helper installed again. An older one does not relay the record this rests on. RateCue then gives no warning, as before.
+  - Nothing else changes: not the format on display or its color, and not what RateCue writes to the device.
+
+  Found on Dec 26, 2026, on a Mac mini with macOS 27.3.1. A track was put next while a station played, and the station's track got 4.7 dB louder in the same second: Music had switched its Sound Check off for both. For each of 28 tracks of that day the number was the one that brings the track to −16 LUFS, and a quieter track was turned up only until its peak stood at −1 dB. Checked by tests with Music's records, and with 69 minutes of its log put through the new reading: each of the 19 tracks had its level when it began. **Not yet seen in the running app,** and not tried with Sound Check on.
+
 ## [0.10.2] - 2026-12-26
 
 Repairs for pairing a handset with RateCue Remote, and nothing else. **Pair a Handset…** shows its window at the first click, where it took two. Once a handset has paired, the check number stands alone in large digits, so that no other number is taken for it. The next handset can be paired without closing the window first. The update from 0.10.1 keeps the signature, and the log helper stays as it is. The build number goes from 35 to 36.

@@ -224,10 +224,13 @@ Detail: [Music panel estimates](DEVELOPER-ENGINEER.md#music-panel-estimates). Te
 - **Music's volume slider is a digital control,** `sound volume` in its scripting dictionary, 0 to 100, apart from the Mac's volume and the device's.
 - **That it turns the samples down rests on two things, and no capture.** The Eitr 2 reports no volume control of its own to Core Audio, and the playback level was heard to change when the slider in the Remote app was moved.
 - **The equalizer is in the scripting dictionary** (`EQ enabled`) and is not read. Sound Check and Sound Enhancer are not in it.
+- **Music turns a station's tracks down or up by itself, with Sound Check off in its settings** (Dec 26, macOS 27.3.1, on the Mac mini). Each track had a level of its own, from 0.355 to 1.286. In playlists and albums that day every level was 1. The volume read 100 throughout.
+- **The level goes by the track's own loudness.** For each of 28 tracks of that day it was the one that brings the track to −16 LUFS, by the loudness Music's log gave beside it. A quieter track was turned up only until its true peak stood at −1 dB.
+- **The level can change inside a track.** Music sets Sound Check with the item it prepares next, and the item playing takes it at once. With a track put next in a station, the station's track was turned up in the same second: by 4.7 dB once and by 2.7 dB once. The station's first track after that began at full level and was turned down about a second in, by 5.5 and 5.0 dB.
 
-What RateCue does: it reads the volume every two seconds and, while it is set to switch the device, warns when it is below 100.
+What RateCue does: it reads the volume every two seconds and the level from Music's log and, while it is set to switch the device, warns when either is not 100%.
 
-Detail: [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume). Tests: `MusicVolumeTests.swift`.
+Detail: [Music's digital volume](DEVELOPER-ENGINEER.md#musics-digital-volume) and [Music's Sound Check](DEVELOPER-ENGINEER.md#musics-sound-check). Tests: `MusicVolumeTests.swift`, `MusicLevelTests.swift`.
 
 ## 12. Music and a device that changes format
 
@@ -285,10 +288,10 @@ The last five are not in the guide. Each says what it rests on.
 - **Outputs.** Only the Eitr 2 and a MacBook Air's own speakers. Not AirPlay, Bluetooth, AirPods or headphones, where Music may report another rendition or codec for a Dolby Atmos track.
 - **Virtual devices and processing in the path.** A room-correction or equalizer program that installs a virtual output, such as Dirac Live Processor, with Music playing to it and the program playing to the DAC. From the source, RateCue shows the track's format, and the switcher writes nothing and says nothing: with the DAC chosen Music's route is not the DAC, and a virtual device is not one RateCue writes to. With the virtual device chosen, the status line compares the track with that device, not with the DAC behind it. Never tried. Aggregate and multi-output devices likewise.
 - **Transitions.** Which of Music's settings makes it run two players, and how crossfading changes what it logs.
-- **Kinds of track.** Radio and stations. A music video played as a track. A downloaded track, a Dolby Atmos one among them. A matched file. An MP3, or an Apple Lossless, AIFF or WAV file. Only `paac` has been seen in a file player's report.
+- **Kinds of track.** Radio, and stations but for the level Music gives their tracks. A music video played as a track. A downloaded track, a Dolby Atmos one among them. A matched file. An MP3, or an Apple Lossless, AIFF or WAV file. Only `paac` has been seen in a file player's report.
 - **Queues.** A queue changed while an item is prepared. The last track of a queue, after which Music prepares nothing. A track chosen in Music's window while RateCue holds no item for it. Shuffle and repeat.
 - **Remote commands.** The keyboard's media keys and Control Center. Only the iTunes Remote app was tried.
-- **Music's processing.** What Sound Check, Sound Enhancer and the equalizer do to the samples, and a capture of what the volume does.
+- **Music's processing.** What Sound Enhancer and the equalizer do to the samples, and a capture of what the volume and Sound Check do. What Music logs with Sound Check on in its settings.
 - **Languages.** Music's kinds and the panel's text were read in English only.
 - **Versions.** macOS other than 27.2 to 27.3. The Music version was read on one Mac.
 - **macOS 27.3.** What follows **Not Now**, the question on a later day, **Override System Protections**, and a first grant with no earlier entry for RateCue.

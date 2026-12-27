@@ -307,10 +307,15 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// Music's own volume, 0 to 100, as RateCue last read it. Below 100 Music turns the audio down
     /// before it reaches the device. Absent when Music is not being read or has not answered.
     public let musicVolume: Int?
+    /// What Music multiplies every sample of the current track by to even out its loudness, which it
+    /// calls Sound Check, in percent: 100 leaves the samples alone, 58 makes the track 4.7 dB quieter,
+    /// and a level over 100 makes it louder. Absent when nothing plays, or Music's log did not say.
+    /// `musicVolume` does not show it.
+    public let soundCheckLevel: Int?
     /// True while RateCue is set to change the device's format itself: MIDI Setup Switcher is on, or
-    /// Auto Switch in a build that offers it. The warnings about another rate switcher and about Music's
-    /// volume are shown only then, so with `otherRateSwitchers` and `musicVolume` this says whether
-    /// either is on display.
+    /// Auto Switch in a build that offers it. The warnings about another rate switcher, about Music's
+    /// volume and about the track's level are shown only then, so with `otherRateSwitchers`,
+    /// `musicVolume` and `soundCheckLevel` this says which of them are on display.
     public let switchesDevice: Bool?
     /// True when the format on display is confirmed by Music's decoder and the stream's label for it
     /// was kept from an earlier run of RateCue. False for every other display.
@@ -352,7 +357,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         certaintyLevel: String? = nil, predictedSwitch: PredictedSwitch? = nil,
         displayKeptAwake: Bool? = nil, otherRateSwitchers: [String]? = nil, resourceUse: ResourceReport? = nil,
         trackKind: String? = nil, availableUpdateVersion: String? = nil, alertsOnOutputDevice: Bool? = nil,
-        filePlayerCodec: String? = nil, musicVolume: Int? = nil, switchesDevice: Bool? = nil,
+        filePlayerCodec: String? = nil, musicVolume: Int? = nil, soundCheckLevel: Int? = nil,
+        switchesDevice: Bool? = nil,
         labelFromEarlierRun: Bool? = nil, keptStreamLabels: KeptStreamLabels? = nil, logHelper: String? = nil,
         displayDolbyAtmos: Bool? = nil, upcomingDolbyAtmos: String? = nil, stepUpWait: StepUp? = nil,
         droppedFrom: DroppedFrom? = nil
@@ -400,6 +406,7 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.availableUpdateVersion = availableUpdateVersion
         self.alertsOnOutputDevice = alertsOnOutputDevice
         self.musicVolume = musicVolume
+        self.soundCheckLevel = soundCheckLevel
         self.switchesDevice = switchesDevice
         self.labelFromEarlierRun = labelFromEarlierRun
         self.keptStreamLabels = keptStreamLabels

@@ -206,6 +206,10 @@ public enum RateCueCLI {
             /// True when the item's label and its report both say Dolby Atmos, or the report does and
             /// the label was not seen. Such a report has no bit depth.
             let dolbyAtmos: Bool
+            /// What Music multiplies the item's samples by to even out its loudness, in percent: 100
+            /// leaves them alone. Absent when that record was not in the window, or is not among those
+            /// an older log helper keeps.
+            let soundCheckLevel: Int?
             let at: Date
             let since: Date?
             /// Absent when Music set nothing aside for the item, and once it has chosen again.
@@ -240,6 +244,8 @@ public enum RateCueCLI {
             /// The position at which the file player scheduled the item's end. Absent when that
             /// record was not in the window, or is not among the records the log helper relays.
             let scheduledEndSeconds: Double?
+            /// As for a decoder report.
+            let soundCheckLevel: Int?
             let at: Date
         }
 
@@ -542,6 +548,8 @@ public enum RateCueCLI {
                 tracker.ingest(events)
                 var filePlayer = FilePlayerTracker()
                 filePlayer.ingest(events)
+                var levels = MusicLevelTracker()
+                levels.ingest(events)
                 let latest = tracker.lifecycles.filter { $0.lastReport != nil }
                     .max { $0.lastReport!.at < $1.lastReport!.at }
                 try printJSON(
@@ -550,7 +558,8 @@ public enum RateCueCLI {
                         latestReport: latest.flatMap { lifecycle in
                             lifecycle.lastReport.map {
                                 .init(lifecycle: lifecycle.tag, rateHz: $0.rate, bitDepth: $0.depth,
-                                      dolbyAtmos: lifecycle.reportsDolbyAtmos, at: $0.at,
+                                      dolbyAtmos: lifecycle.reportsDolbyAtmos,
+                                      soundCheckLevel: MusicLevel.percent(levels.level(of: lifecycle.tag)), at: $0.at,
                                       since: lifecycle.formatSince,
                                       setAside: tracker.setAside(for: lifecycle.tag).map(DecoderStatus.SetAside.init))
                             }
@@ -567,7 +576,7 @@ public enum RateCueCLI {
                         latestFilePlayerReport: filePlayer.latest.map {
                             .init(lifecycle: $0.lifecycle, codec: $0.codec, rateHz: $0.rate,
                                   lossy: AudioCodecCode.isLossy($0.codec), scheduledEndSeconds: $0.mediaEnd,
-                                  at: $0.at)
+                                  soundCheckLevel: MusicLevel.percent(levels.level(of: $0.lifecycle)), at: $0.at)
                         }
                     ),
                     dateEncodingStrategy: .iso8601

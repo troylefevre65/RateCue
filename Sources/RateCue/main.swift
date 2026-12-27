@@ -90,6 +90,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var musicVolumePID: pid_t?
     private var musicVolumeReadAt = -Double.infinity
     private var musicVolumeAskedAt = -Double.infinity
+    /// The level Music plays the current track at, by Sound Check: see `MusicLevel`. Nil when nothing
+    /// plays or Music's log did not say. The session log goes by the last one known.
+    private(set) var musicLevel: Double?
+    private var musicLevelLogged: Double?
     /// What Keep Alerts Off the Output Device found on the last pass.
     var alertsDecision = AlertsOutput.Decision.leave(.alertsDeviceUnknown)
     /// The name of the device macOS plays alerts and sound effects through.
@@ -148,6 +152,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The items Music plays with its file player: the cue for a track Music gives no rate for, and
     /// where such a track ends.
     var filePlayerTracker = FilePlayerTracker()
+    /// The level Music gives each item it plays.
+    var levelTracker = MusicLevelTracker()
     /// What the session log last said about a file player report, so each is logged once.
     var filePlayerLogged: String?
     var filePlayerReadTask: Task<Void, Never>?
@@ -858,6 +864,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func updateButton() {
+        noteMusicLevel()
         guard let button = item.button else { return }
         let display = formatDisplay()
         if depthDetectionMilliseconds == nil, display.format.depth != nil {
@@ -872,6 +879,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Below full scale Music's digital volume makes the samples smaller: the format still matches.
             // That concerns a listener who has RateCue set the device, so it is a warning only then.
             || MusicVolume.warns(musicVolume, rateCueSwitches: rateCueSwitches)
+            // So does the level Music gives a track by Sound Check, which its volume does not show.
+            || MusicLevel.warns(musicLevel, rateCueSwitches: rateCueSwitches)
         let title = if let panelPrompt {
             NSAttributedString(string: panelPrompt)
         } else {
@@ -907,6 +916,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + (statusText == display.certainty.rawValue ? "" : " • \(statusText)") + correlation
             + (OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
             + (MusicVolume.warning(for: musicVolume, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
+            + (MusicLevel.warning(for: musicLevel, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
         button.setAccessibilityLabel(
             panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
                 ?? display.spokenLabel(showRate: showRate, showDepth: showDepth, warning: warning, status: statusText)
@@ -1081,6 +1091,21 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showMusicVolumeWarning() {
         guard let warning = MusicVolume.warning(for: musicVolume, rateCueSwitches: rateCueSwitches) else { return }
+        alert(warning.title, detail: warning.detail)
+    }
+
+    /// Takes the level Music plays the current track at, from what its log said so far. The session log
+    /// says when Music begins or stops changing it. A level that is not known has no line, so a pause
+    /// and a change of track have none.
+    private func noteMusicLevel() {
+        musicLevel = currentMusicLevel
+        guard let musicLevel else { return }
+        if let line = MusicLevel.logLine(from: musicLevelLogged, to: musicLevel) { appendLog(line) }
+        musicLevelLogged = musicLevel
+    }
+
+    @objc func showMusicLevelWarning() {
+        guard let warning = MusicLevel.warning(for: musicLevel, rateCueSwitches: rateCueSwitches) else { return }
         alert(warning.title, detail: warning.detail)
     }
 

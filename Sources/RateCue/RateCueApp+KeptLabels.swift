@@ -64,6 +64,7 @@ extension RateCueApp {
                 self.decoderLabelGap = nil
                 self.decoderTracker.ingest(events)
                 self.filePlayerTracker.ingest(events)
+                self.levelTracker.ingest(events)
                 self.decoderTracker.confirmEarlierLabelsAreCurrent(since: gap.followedSince)
                 self.decoderLabelsFollowedSince = min(gap.followedSince, since)
                 // The file is written again with the longer stretch.

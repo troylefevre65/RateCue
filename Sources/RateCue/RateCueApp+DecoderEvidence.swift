@@ -6,8 +6,8 @@ import RateCuePolicy
 
 // What Music says about the track's format outside its scripting interface: the decoder records
 // followed as they are written, the read of Music's log for records that stream did not deliver,
-// the track's kind for a file that has no decoder record, and the file player's report for a track
-// Music gives no rate for.
+// the track's kind for a file that has no decoder record, the file player's report for a track Music
+// gives no rate for, and the level Music plays the track at.
 extension RateCueApp {
     /// Follows Music's decoder records as they are written while monitoring is on.
     func updateDecoderFeed() {
@@ -41,6 +41,7 @@ extension RateCueApp {
         resetKeptLabels()
         filePlayerTracker = FilePlayerTracker()
         filePlayerLogged = nil
+        levelTracker = MusicLevelTracker()
         appliedDecoderEvidence = nil
         predictiveSwitch = nil
         settlePredictedSwitch("cancelled")
@@ -77,7 +78,11 @@ extension RateCueApp {
         // A further record of a start already noted. It asks for a look only when none is under way.
         var follow = false
         var skip: (at: Date, origin: TransportCommandWatch.Origin)?
+        var level = false
         for event in events {
+            if levelTracker.ingest(event) { level = true }
+            // The level of a channel says nothing about a format, and starts nothing.
+            if event.kind == .levelSet { continue }
             // An item has started. A write that is holding Music at a track's end is told, so that it
             // does not move Music when its pause came after that end.
             if event.kind == .reported || event.kind == .fileReported {
@@ -113,6 +118,8 @@ extension RateCueApp {
             case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled: break
             // How Music chose the item's stream. The tracker keeps it; it starts nothing.
             case .streamChosen: break
+            // Taken above.
+            case .levelSet: break
             // Video items order rendering every few seconds; the tracker sets those records aside.
             case .prebuffered, .prebufferedLossy, .orderedRendering, .reported:
                 // The item Music holds ready behind the one playing starts nothing by reporting.
@@ -121,6 +128,8 @@ extension RateCueApp {
             }
         }
         if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
+        // A level can change in the middle of a track, with nothing else to bring the display up to date.
+        if level, currentMusicLevel != musicLevel { updateButton() }
         // A report is the audible boundary and a prebuffer arms the next one: look at Music now. A look
         // under way is not thrown away for it. It has what Music showed when it was asked, which may
         // already be the track these records are about, and the look asked for here follows it at
@@ -346,13 +355,15 @@ extension RateCueApp {
         // far enough to find both, so that the next track can be given the item prepared for it. It
         // is sent once, whatever comes of it.
         let reach = decoderHistoryRead ? 30 : DecoderLabelStore.maximumGap
+        let formatsEnd = estimatedStart.addingTimeInterval(30)
+        // Music can change the level of a track at any time in it. What it did before RateCue was
+        // opened is in no live record, so for the level alone that first read goes on to now.
+        let end = decoderHistoryRead ? formatsEnd : max(formatsEnd, Date())
         decoderHistoryRead = true
         logEvidenceTask = Task { [weak self] in
             let outcome = await Task.detached {
                 Result {
-                    try MusicLogEvidenceReader.collectEvents(
-                        from: estimatedStart.addingTimeInterval(-reach), to: estimatedStart.addingTimeInterval(30)
-                    )
+                    try MusicLogEvidenceReader.collectEvents(from: estimatedStart.addingTimeInterval(-reach), to: end)
                 }
             }.value
             guard let self else { return }
@@ -363,11 +374,13 @@ extension RateCueApp {
                 return
             }
             switch outcome {
-            case let .success(events):
+            case let .success(read):
                 self.logEvidenceFailures = 0
                 // Records stay useful to the tracker even when playback has moved on since the read began.
+                let events = read.filter { $0.at <= formatsEnd }
                 self.decoderTracker.ingest(events)
                 self.filePlayerTracker.ingest(events)
+                self.levelTracker.ingest(read)
                 guard self.epoch == selectedEpoch, self.previous?.playback?.trackID == trackID,
                       self.previous?.playback?.state == .playing else {
                     self.trace(.probeCompleted, epoch: selectedEpoch, attempt: attempt, probeOutcome: .discarded)
@@ -519,8 +532,19 @@ extension RateCueApp {
             guard !Task.isCancelled, self.automation, self.previousMusicPID == pid,
                   case let .success(events) = outcome else { return }
             self.filePlayerTracker.ingest(events)
+            self.levelTracker.ingest(events)
             self.audioRefresh.signal()
         }
+    }
+
+    /// The level Music plays the current track at: that of the item its decoder reported for the track,
+    /// or its file player. Nil while nothing plays, when Music's log did not say, and when Music's track
+    /// rate does not agree with the report, which may then be another track's.
+    var currentMusicLevel: Double? {
+        guard let (_, reportedRate, evidence) = currentDecoderEvidence() else {
+            return currentFilePlayerEvidence().flatMap { levelTracker.level(of: $0.evidence.lifecycle) }
+        }
+        return evidence.agrees(withTrackRate: reportedRate) ? levelTracker.level(of: evidence.lifecycle) : nil
     }
 }
 
