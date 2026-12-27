@@ -247,7 +247,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | --- | --- |
 | [`Sources/RateCuePolicy/Policy.swift`](Sources/RateCuePolicy/Policy.swift) | `Confidence` (source ranking), `BitDepthCorrelationEngine` (the amber estimate) and `AlignmentMachine` (the qualified Auto Switch path). |
 | [`Sources/RateCuePlatform/MusicObserver.swift`](Sources/RateCuePlatform/MusicObserver.swift) | Apple Events to Music: state, track identity, position, reported rate and file location; transport commands; header inspection of an authorized local file. |
-| [`Sources/RateCuePlatform/MusicProcess.swift`](Sources/RateCuePlatform/MusicProcess.swift), [`RunningProgram.swift`](Sources/RateCuePlatform/RunningProgram.swift) | Keeps following the Music process across lookups that come back empty for a moment, by what the kernel says the process runs. The identity of one run of Music: its process identifier and when it started. |
+| [`Sources/RateCuePlatform/MusicProcess.swift`](Sources/RateCuePlatform/MusicProcess.swift), [`RunningProgram.swift`](Sources/RateCuePlatform/RunningProgram.swift) | Keeps following the Music process across lookups that come back empty for a moment, by what the kernel says the process runs. Where RateCue has Music's process already, it asks the kernel alone. The identity of one run of Music: its process identifier and when it started. |
 | [`Sources/RateCuePlatform/DecoderLifecycle.swift`](Sources/RateCuePlatform/DecoderLifecycle.swift) | The parser for the three log records, the lifecycle tracker, the labels it keeps between runs, and the `log stream` feed. |
 | [`Sources/RateCuePlatform/StreamStepUp.swift`](Sources/RateCuePlatform/StreamStepUp.swift) | The record Music logs when it chooses a stream for an item: the stream chosen, the better stream it set aside to start the item sooner, and the wait for Music to step up to that one. |
 | [`Sources/RateCuePlatform/TrackEndHold.swift`](Sources/RateCuePlatform/TrackEndHold.swift) | Where Music is paused for a device switch made at a track's end, and what becomes of the part of the track that is left. |
@@ -2591,7 +2591,7 @@ Two local mechanisms connect the running menu app to everything else.
 
 - Its schema version is 2.
 - It is at most five seconds old and not dated in the future.
-- The process ID inside it belongs to a running application whose bundle identifier is `org.ratecue.RateCue`.
+- The process ID inside it belongs to a running application whose bundle identifier is `org.ratecue.RateCue`. Where macOS's list of running applications has nobody at that number, the process runs RateCue's executable by the kernel's word.
 
 The MCP helper's reader adds file checks: a regular file owned by the current user, opened without following a symbolic link, and no larger than 64 KiB.
 

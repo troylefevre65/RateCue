@@ -305,6 +305,13 @@ struct MusicPanelTests {
         #expect(presses == 2)
     }
 
+    @Test func anAutomaticReadIsOfMusicAlone() {
+        // This test's own process runs something else. Nothing of it is looked at, and the playback is not asked about.
+        #expect(throws: MusicFormatPanel.AutomaticError.unavailable) {
+            try MusicFormatPanel.readAutomatically(pid: getpid(), validatePlayback: { Issue.record("asked about the playback") })
+        }
+    }
+
     @Test func automaticReadDoesNotDismissIfCancelledDuringPlaybackValidation() {
         let reading = MusicFormatPanel.Reading(rate: 44_100, bitDepth: 16)
         var open = false

@@ -57,7 +57,7 @@ extension RateCueApp {
               currentFormat.rate == nil, currentFormat.depth == nil,
               let pid = previousMusicPID, let playback = previous?.playback, playback.state == .playing,
               let trackID = playback.trackID else { return }
-        guard NSRunningApplication(processIdentifier: pid) != nil else {
+        guard MusicProcessFollower.isMusic(pid) else {
             automaticPanelStatus = "Music is unavailable."
             return
         }
