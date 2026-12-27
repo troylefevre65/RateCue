@@ -19,7 +19,7 @@ public final class RemotePairingWindow: NSObject, NSWindowDelegate {
     public private(set) var isPairing = false
 
     /// `open` has the helper open a pairing. It waits for the helper, so it is called off the main
-    /// thread. `paired` is called for each handset that pairs, and `ended` once, when the window has closed.
+    /// thread. `paired` is called for each remote that pairs, and `ended` once, when the window has closed.
     public convenience init(
         open: @escaping @Sendable () throws -> RemoteHelper.PairingSession,
         paired: @escaping () -> Void, ended: @escaping () -> Void
@@ -42,10 +42,10 @@ public final class RemotePairingWindow: NSObject, NSWindowDelegate {
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         super.init()
-        panel.title = "Pair a Handset"
+        panel.title = "Pair a Remote"
         panel.isReleasedWhenClosed = false
         // A panel leaves the screen while its app is in the background, and that is where a menu bar app
-        // mostly is. This one stays: its code is for a person with a handset in the hand.
+        // mostly is. This one stays: its code is for a person with a remote in the hand.
         panel.hidesOnDeactivate = false
         panel.delegate = self
     }

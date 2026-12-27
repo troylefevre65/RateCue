@@ -2,7 +2,7 @@
 import AppKit
 import CoreImage
 
-/// What RateCue shows while the helper has a pairing open: the QR code a handset reads with its
+/// What RateCue shows while the helper has a pairing open: the QR code a phone or a tablet reads with its
 /// camera, the code that can be typed instead, the check number, and how the pairing stands.
 @MainActor
 public final class RemotePairingCard {
@@ -19,21 +19,21 @@ public final class RemotePairingCard {
     public init(_ pairing: RemoteHelper.Pairing) {
         var rows: [NSView] = []
         if let link = pairing.link, let code = Self.qrCode(for: link, side: Self.codeSide) {
-            rows.append(Self.text("With the handset's camera, read this code:"))
+            rows.append(Self.text("In the app on a phone or a tablet, read this with the camera:"))
             let picture = NSImageView(image: code)
             picture.imageScaling = .scaleNone
             picture.setAccessibilityLabel("The QR code for this pairing")
             picture.widthAnchor.constraint(equalToConstant: Self.codeSide).isActive = true
             picture.heightAnchor.constraint(equalToConstant: Self.codeSide).isActive = true
             rows.append(picture)
-            rows.append(Self.text("Or type this code on the handset:"))
+            rows.append(Self.text("Or type this code in the app, as on an Apple TV:"))
         } else {
             rows.append(Self.text("This Mac has no address on a home network, so there is no QR code to read."))
-            rows.append(Self.text("Type this code on the handset:"))
+            rows.append(Self.text("Type this code in the app:"))
         }
         rows.append(Self.digits(Self.spaced(pairing.code)))
         rows.append(Self.text(
-            "A handset that pairs by the typed code shows a check number. It must read: \(pairing.check)"
+            "A remote that pairs by the typed code shows a check number. It must read: \(pairing.check)"
         ))
         status = Self.text(Self.waiting(seconds: pairing.seconds))
         status.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
@@ -57,7 +57,7 @@ public final class RemotePairingCard {
 
     /// Says how the pairing ended, and takes the code away, which nobody can use any more.
     ///
-    /// When a handset paired, the check number stays, as the one number there is. A handset that paired
+    /// When a remote paired, the check number stays, as the one number there is. A remote that paired
     /// by the typed code asks for it now, and keeps the pairing only when the person there says that the
     /// two are the same. Beside the code, which has six digits too, it was the smaller one.
     public func show(_ event: RemoteHelper.PairingEvent) {
@@ -66,7 +66,7 @@ public final class RemotePairingCard {
         for row in stack.arrangedSubviews where row !== status { row.removeFromSuperview() }
         guard case .paired = event else { return }
         stack.addArrangedSubview(Self.text(
-            "If you typed the code, the handset now shows a check number. Confirm there that it is this one:"
+            "If you typed the code, the remote now shows a check number. Confirm there that it is this one:"
         ))
         stack.addArrangedSubview(Self.digits(check))
     }
@@ -75,15 +75,15 @@ public final class RemotePairingCard {
 
     public static func waiting(seconds: Int) -> String {
         let minutes = max(1, Int((Double(seconds) / 60).rounded()))
-        return "Waiting for a handset. The pairing stays open for \(minutes == 1 ? "a minute" : "\(minutes) minutes")."
+        return "Waiting for a remote. The pairing stays open for \(minutes == 1 ? "a minute" : "\(minutes) minutes")."
     }
 
     /// The line for an event that ends a pairing. Nil for the one that opens it.
     public static func statusText(for event: RemoteHelper.PairingEvent) -> String? {
         switch event {
         case .opened: nil
-        case let .paired(_, name): "Paired with \(name.isEmpty ? "a handset" : name)."
-        case .closed: "The pairing closed with no handset paired."
+        case let .paired(_, name): "Paired with \(name.isEmpty ? "a remote" : name)."
+        case .closed: "The pairing closed with no remote paired."
         case let .failed(problem): problem
         }
     }

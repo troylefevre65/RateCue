@@ -20,6 +20,8 @@ public struct RemoteHelper: Sendable {
         case restart
     }
 
+    /// A remote that is paired with the helper: a phone, a tablet or an Apple TV with RateCue Remote's app.
+    /// The helper's command calls it a handset, and so do the names here. A person never reads that word.
     public struct Handset: Codable, Equatable, Sendable {
         public let id: String
         public let name: String
@@ -434,7 +436,7 @@ extension RemoteHelper.Snapshot {
 
     /// The status rows of the RateCue Remote menu.
     public var statusLines: [String] {
-        ["Helper: \(statusText)", "Handsets: \(handsetsText)"]
+        ["Helper: \(statusText)", "Remotes: \(handsetsText)"]
     }
 
     /// What stands in the menu when the helper cannot be managed from this RateCue. Nil when it can.
@@ -456,6 +458,6 @@ extension RemoteHelper.Snapshot {
 extension RemoteHelper.Handset {
     /// A handset's row in the menu.
     public var menuTitle: String {
-        "\(name.isEmpty ? "A handset" : name): \(connected ? "connected" : "not connected")"
+        "\(name.isEmpty ? "A remote" : name): \(connected ? "connected" : "not connected")"
     }
 }

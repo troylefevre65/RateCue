@@ -15,6 +15,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 ### Changed
 
 - **Switch for the Stream Music Steps Up To (Beta)** knows another way in which Music starts a track below its best stream. Music also chooses a stream anew for a track that waits its turn. While it was paused on Dec 27, it took the next track down from 96 to 48 kHz after one slow moment of the connection, and back up 6 seconds into the track. With the option on, the device is given the better stream's format when such a track starts, and **Up Next** names it after `Music set aside`.
+- **What pairs with RateCue Remote's helper is called a remote now, and not a handset.** It can be an Apple TV or a tablet as well as a phone. In the **RateCue Remote** menu the rows are **Pair a Remote…**, **Remove a Remote** and **Remotes:**, and the pairing window, the questions, the tool tips and the session log have the same word. The window says where the code is typed: "Or type this code in the app, as on an Apple TV". Nothing else changes: the `remote handsets` and `remote forget <handset-id>` commands and the names in their JSON are as they were, and what is paired stays paired.
 
 All of this is checked by tests, with Music's own records of three such skips among them. **None of it has been seen in the running app yet.**
 

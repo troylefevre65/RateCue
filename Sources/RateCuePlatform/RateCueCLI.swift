@@ -776,7 +776,7 @@ public enum RateCueCLI {
         switch outcome.value {
         case .paired: return
         case let .failed(message): throw CommandError(message, exitCode: 1)
-        default: throw CommandError("The pairing closed with no handset paired.", exitCode: 1)
+        default: throw CommandError("The pairing closed with no remote paired.", exitCode: 1)
         }
     }
 

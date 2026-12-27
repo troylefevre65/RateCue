@@ -109,7 +109,7 @@ private final class FakeMac: @unchecked Sendable {
         }
         guard interface != nil else {
             // A helper built before it answered in JSON: sentences, whatever was asked.
-            return .init(status: 0, stdout: "The helper is running.\nHandsets paired: 1\n", stderr: "")
+            return .init(status: 0, stdout: "The helper is running.\nRemotes paired: 1\n", stderr: "")
         }
         var listening = started
         if started, asksLeft > 0 {
@@ -129,7 +129,7 @@ private final class FakeMac: @unchecked Sendable {
             return line(["handsets": handsets])
         case "forget":
             guard handsets.contains(where: { $0["id"] as? String == arguments[2] }) else {
-                return line(["error": "No handset has that identifier."])
+                return line(["error": "No remote has that identifier."])
             }
             handsets.removeAll { $0["id"] as? String == arguments[2] }
             return line(["removed": arguments[2]])
@@ -182,7 +182,7 @@ struct RemoteHelperTests {
             .init(id: "5a1b2c3d", name: "Living room remote", pairedAt: "2026-01-02T03:04:05.000Z", connected: true),
             .init(id: "9f8e7d6c", name: "Kitchen remote", pairedAt: "2026-01-03T03:04:05.000Z", connected: false)
         ])
-        #expect(snapshot.statusLines == ["Helper: running (0.2.0), port 47826", "Handsets: 2 paired, 1 connected"])
+        #expect(snapshot.statusLines == ["Helper: running (0.2.0), port 47826", "Remotes: 2 paired, 1 connected"])
         #expect(snapshot.handsets?.map(\.menuTitle) == [
             "Living room remote: connected", "Kitchen remote: not connected"
         ])
@@ -201,7 +201,7 @@ struct RemoteHelperTests {
         #expect(snapshot.port == nil)
         #expect(snapshot.handsets == nil)
         #expect(snapshot.handsetCount == 2)
-        #expect(snapshot.statusLines == ["Helper: stopped", "Handsets: 2 paired"])
+        #expect(snapshot.statusLines == ["Helper: stopped", "Remotes: 2 paired"])
         #expect(snapshot.manageable)
         #expect(!snapshot.canPair)
         #expect(mac.helperAsked == [["status", "--json"]])
@@ -214,7 +214,7 @@ struct RemoteHelperTests {
         #expect(!snapshot.loaded)
         #expect(snapshot.running)
         #expect(snapshot.pid == 4242)
-        #expect(snapshot.statusLines == ["Helper: running (0.2.0), port 47826", "Handsets: none paired"])
+        #expect(snapshot.statusLines == ["Helper: running (0.2.0), port 47826", "Remotes: none paired"])
     }
 
     @Test func aHelperBuiltBeforeItAnsweredInJSONIsShownAndAskedNothingMore() throws {
@@ -230,7 +230,7 @@ struct RemoteHelperTests {
         #expect(snapshot.interfaceFound == nil)
         #expect(snapshot.version == nil)
         #expect(snapshot.handsets == nil)
-        #expect(snapshot.statusLines == ["Helper: running", "Handsets: —"])
+        #expect(snapshot.statusLines == ["Helper: running", "Remotes: —"])
         #expect(!snapshot.manageable)
         #expect(!snapshot.canPair)
         #expect(snapshot.managementNote == "This helper is older than RateCue can manage. Update the helper.")
@@ -271,7 +271,7 @@ struct RemoteHelperTests {
         #expect(snapshot.handsets == nil)
         #expect(snapshot.handsetCount == 2)
         #expect(snapshot.problem == "The helper did not answer.")
-        #expect(snapshot.statusLines == ["Helper: running (0.2.0), port 47826", "Handsets: 2 paired"])
+        #expect(snapshot.statusLines == ["Helper: running (0.2.0), port 47826", "Remotes: 2 paired"])
     }
 
     // MARK: - Handsets
@@ -286,7 +286,7 @@ struct RemoteHelperTests {
         #expect(mac.helperAsked == [["status", "--json"], ["forget", "9f8e7d6c", "--json"]])
         #expect(try helper.handsets().map(\.id) == ["5a1b2c3d"])
         // What the helper refuses is said in its words.
-        #expect(throws: RemoteHelper.Error(message: "No handset has that identifier.")) {
+        #expect(throws: RemoteHelper.Error(message: "No remote has that identifier.")) {
             try helper.forget(id: "9f8e7d6c")
         }
     }
@@ -298,7 +298,7 @@ struct RemoteHelperTests {
         mac.handsets = [["name": "No identifier"], ["id": "5a1b2c3d"]]
         let handsets = try mac.helper.handsets()
         #expect(handsets == [.init(id: "5a1b2c3d", name: "", pairedAt: nil, connected: false)])
-        #expect(handsets[0].menuTitle == "A handset: not connected")
+        #expect(handsets[0].menuTitle == "A remote: not connected")
     }
 
     @Test func aMacWithoutTheHelperRefusesWhatNeedsIt() throws {
@@ -579,14 +579,14 @@ struct RemoteHelperTests {
         await MainActor.run {
             #expect(RemotePairingCard.spaced("123456") == "123 456")
             #expect(RemotePairingCard.spaced("12345678") == "12345678")
-            #expect(RemotePairingCard.waiting(seconds: 120) == "Waiting for a handset. The pairing stays open for 2 minutes.")
-            #expect(RemotePairingCard.waiting(seconds: 60) == "Waiting for a handset. The pairing stays open for a minute.")
-            #expect(RemotePairingCard.waiting(seconds: 20) == "Waiting for a handset. The pairing stays open for a minute.")
+            #expect(RemotePairingCard.waiting(seconds: 120) == "Waiting for a remote. The pairing stays open for 2 minutes.")
+            #expect(RemotePairingCard.waiting(seconds: 60) == "Waiting for a remote. The pairing stays open for a minute.")
+            #expect(RemotePairingCard.waiting(seconds: 20) == "Waiting for a remote. The pairing stays open for a minute.")
             #expect(RemotePairingCard.statusText(for: .opened(Self.pairing)) == nil)
             #expect(RemotePairingCard.statusText(for: .paired(id: "5a1b2c3d", name: "Living room remote"))
                 == "Paired with Living room remote.")
-            #expect(RemotePairingCard.statusText(for: .paired(id: "5a1b2c3d", name: "")) == "Paired with a handset.")
-            #expect(RemotePairingCard.statusText(for: .closed) == "The pairing closed with no handset paired.")
+            #expect(RemotePairingCard.statusText(for: .paired(id: "5a1b2c3d", name: "")) == "Paired with a remote.")
+            #expect(RemotePairingCard.statusText(for: .closed) == "The pairing closed with no remote paired.")
             #expect(RemotePairingCard.statusText(for: .failed("The helper did not answer.")) == "The helper did not answer.")
         }
     }
@@ -605,24 +605,24 @@ struct RemoteHelperTests {
         await MainActor.run {
             let card = RemotePairingCard(Self.pairing)
             #expect(texts(in: card.view) == [
-                "With the handset's camera, read this code:",
-                "Or type this code on the handset:",
+                "In the app on a phone or a tablet, read this with the camera:",
+                "Or type this code in the app, as on an Apple TV:",
                 "123 456",
-                "A handset that pairs by the typed code shows a check number. It must read: 1234 5678",
-                "Waiting for a handset. The pairing stays open for 2 minutes."
+                "A remote that pairs by the typed code shows a check number. It must read: 1234 5678",
+                "Waiting for a remote. The pairing stays open for 2 minutes."
             ])
             #expect(pictures(in: card.view).count == 1)
             #expect(pictures(in: card.view).first?.image?.size == NSSize(width: 320, height: 320))
             // The line that opens a pairing changes nothing that is shown.
             card.show(.opened(Self.pairing))
-            #expect(card.statusText == "Waiting for a handset. The pairing stays open for 2 minutes.")
+            #expect(card.statusText == "Waiting for a remote. The pairing stays open for 2 minutes.")
             #expect(pictures(in: card.view).count == 1)
         }
     }
 
     private static let afterAPairing = [
         "Paired with Living room remote.",
-        "If you typed the code, the handset now shows a check number. Confirm there that it is this one:",
+        "If you typed the code, the remote now shows a check number. Confirm there that it is this one:",
         "1234 5678"
     ]
 
@@ -636,7 +636,7 @@ struct RemoteHelperTests {
         #expect(number.font?.pointSize == 28)
 
         for (event, words) in [
-            (RemoteHelper.PairingEvent.closed, "The pairing closed with no handset paired."),
+            (RemoteHelper.PairingEvent.closed, "The pairing closed with no remote paired."),
             (.failed("The helper stopped."), "The helper stopped.")
         ] {
             let card = RemotePairingCard(Self.pairing)
@@ -652,7 +652,7 @@ struct RemoteHelperTests {
             #expect(pictures(in: card.view).isEmpty)
             #expect(texts(in: card.view).prefix(3) == [
                 "This Mac has no address on a home network, so there is no QR code to read.",
-                "Type this code on the handset:",
+                "Type this code in the app:",
                 "123 456"
             ])
         }
@@ -908,7 +908,7 @@ struct RemoteHelperTests {
         #expect(mac.handsets.count == 2)
         // What the helper refuses comes back in its words.
         #expect { try RateCueCLI.remoteCommand(["forget", "nobody"], helper: mac.helper) } throws: {
-            $0.localizedDescription == "No handset has that identifier."
+            $0.localizedDescription == "No remote has that identifier."
         }
     }
 }
