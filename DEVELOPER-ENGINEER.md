@@ -45,7 +45,7 @@ RateCue is one Swift package ([`Package.swift`](Package.swift)) with no third-pa
 | Target | Kind | Depends on | Holds |
 | --- | --- | --- | --- |
 | `RateCuePolicy` | Library | Foundation only | The decisions, with no macOS interfaces: which evidence wins, the bit-depth model, when a device write is allowed, and how a transition is verified. All of it runs in unit tests without Music or hardware. |
-| `RateCuePlatform` | Library | `RateCuePolicy` | The macOS side: Apple Events to Music, the log parser and feed, Core Audio, the Accessibility panel reader, settings, the CLI, and the snapshot and request channels. |
+| `RateCuePlatform` | Library | `RateCuePolicy` | The macOS side: Apple Events to Music, the log parser and feed, Core Audio, the Accessibility panel reader, the MIDI Setup Switcher, settings, the CLI, and the snapshot and request channels. |
 | `RateCue` | Executable `RateCue` | Both libraries | The menu bar app (AppKit) and the process entry point. |
 | `RateCueMCPCore` | Library | `RateCuePlatform` | The MCP server and its tools. |
 | `RateCueMCP` | Executable | `RateCueMCPCore`, `RateCuePlatform` | A thin entry point that starts the server on standard input and output. |
@@ -126,7 +126,7 @@ Through 0.8.1 a record that marks a start spoiled the look too, on the reasoning
 
 Which records end a wait was settled in 0.8.1. Through 0.8.0 every decoder record the tracker took was such a signal, and Music logs the start of one item in several: the start of buffering, the order to render and the report, within a few hundredths of a second, and then the same for the item it prepares behind it. A track started by hand threw away two or three answers in a row.
 
-`ItemStartWatch` in [`MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) tells the first record of an item starting from those that follow within a second. `receiveDecoderEvents` then signals as follows.
+`ItemStartWatch` in [`MusicLogEvidence.swift`](Sources/RateCuePlatform/MusicLogEvidence.swift) tells the first record of an item starting from those that follow within a second. `takeDecoderEvents` then says what is asked for, and the app's `receiveDecoderEvents` signals it, as follows.
 
 | Record | What it does |
 | --- | --- |
@@ -271,8 +271,13 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/TrackKind.swift`](Sources/RateCuePlatform/TrackKind.swift) | What Music's description of a track's file says about its codec, for a track with no decoder report. |
 | [`Sources/RateCuePlatform/FilePlayerReport.swift`](Sources/RateCuePlatform/FilePlayerReport.swift) | What Music's file player logs about an item it plays: the codec and the rate, for a track Music's scripting interface gives no rate for. |
 | [`Sources/RateCuePlatform/AudioHardware.swift`](Sources/RateCuePlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the three write functions. |
+| [`Sources/RateCuePlatform/CoreAudioCalls.swift`](Sources/RateCuePlatform/CoreAudioCalls.swift) | The four calls to Core Audio that `AudioHardware` makes, and its clock. The program has one value of it, which hands each call on. A test gives a made-up device in its place: see [A made-up device](#a-made-up-device). |
 | [`Sources/RateCuePlatform/AudioChangeMonitor.swift`](Sources/RateCuePlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
 | [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The beta switcher: decision, deadline, write, readback, continuity check and predictive timing. |
+| [`Sources/RateCuePlatform/SwitcherHost.swift`](Sources/RateCuePlatform/SwitcherHost.swift) | What the MIDI Setup Switcher needs of the program it runs in: the clocks, the options, what the last look found, what Music's log said, and somebody to have a write made. The menu app is one such host, and the tests have another. |
+| [`SwitcherHost+Switching.swift`](Sources/RateCuePlatform/SwitcherHost+Switching.swift) | When the MIDI Setup Switcher writes the device's format, and the writes **Switch Ahead of Track Change** makes before a boundary, on a skip and on a step back. |
+| [`SwitcherHost+Looks.swift`](Sources/RateCuePlatform/SwitcherHost+Looks.swift) | What a look at Music and the device means for the switcher: what the look is taken as, when a new epoch begins, in which order the evidence is weighed, when to look again, and what a changed option asks for. |
+| [`SwitcherHost+Evidence.swift`](Sources/RateCuePlatform/SwitcherHost+Evidence.swift) | What Music's log says of the track that plays, as far as the switcher goes by it: which records are the track's, when its report reaches the switcher, and where the track ends. |
 | [`Sources/RateCuePlatform/PredictiveSwitch.swift`](Sources/RateCuePlatform/PredictiveSwitch.swift) | What becomes of a format written ahead of a track change: confirmed, superseded, cancelled, or given back, and to which device. |
 | [`Sources/RateCuePlatform/PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift), [`RateConfirmation.swift`](Sources/RateCuePlatform/RateConfirmation.swift) | One combined observation of playback, route and devices; readback polling after a write. |
 | [`Sources/RateCuePlatform/SwitchTrial.swift`](Sources/RateCuePlatform/SwitchTrial.swift), [`QualificationFixtures.swift`](Sources/RateCuePlatform/QualificationFixtures.swift), [`PCMComparison.swift`](Sources/RateCuePlatform/PCMComparison.swift) | Hardware trials, synthetic fixtures, and offline sample comparison. |
@@ -290,8 +295,8 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/RemoteHelper.swift`](Sources/RateCuePlatform/RemoteHelper.swift), [`RemotePairingWindow.swift`](Sources/RateCuePlatform/RemotePairingWindow.swift), [`RemotePairingCard.swift`](Sources/RateCuePlatform/RemotePairingCard.swift) | [RateCue Remote's helper](#ratecue-remotes-helper): its status, remotes and pairing through the helper's own command, its LaunchAgent, the pairing window and what it shows. |
 | [`Sources/RateCuePlatform/StreamWatchStatusText.swift`](Sources/RateCuePlatform/StreamWatchStatusText.swift) | The wording for StreamWatch status, shared by the Developer Mode menu, its alerts, the session log and the CLI, and where its report and its page of the week's masters are. |
 | [`Sources/RateCue/main.swift`](Sources/RateCue/main.swift) | `RateCueApp`: its state, start-up, the refresh loop, and the wiring between evidence, display and switching. After the class, the dispatch of CLI commands and the start of the app. |
-| [`RateCueApp+Switcher.swift`](Sources/RateCue/RateCueApp+Switcher.swift) | When the MIDI Setup Switcher writes the device's format, and the writes **Switch Ahead of Track Change** makes before a boundary, on a skip and on a step back. |
-| [`RateCueApp+DecoderEvidence.swift`](Sources/RateCue/RateCueApp+DecoderEvidence.swift), [`RateCueApp+MusicPanel.swift`](Sources/RateCue/RateCueApp+MusicPanel.swift) | Music's decoder records as they are written, the read of its log and the track's kind; the reads of Music's Lossless panel. |
+| [`RateCueApp+Switcher.swift`](Sources/RateCue/RateCueApp+Switcher.swift) | The app as the switcher's host: the clocks, and one guarded write at a time off the main actor, against Music and the device. |
+| [`RateCueApp+DecoderEvidence.swift`](Sources/RateCue/RateCueApp+DecoderEvidence.swift), [`RateCueApp+MusicPanel.swift`](Sources/RateCue/RateCueApp+MusicPanel.swift) | The feed of Music's decoder records, the read of its log and the track's kind; the reads of Music's Lossless panel. |
 | [`RateCueApp+KeptLabels.swift`](Sources/RateCue/RateCueApp+KeptLabels.swift) | Reading the kept stream labels back, reading Music's log for the time RateCue was not following it, and writing the labels as they change. |
 | [`RateCueApp+Menu.swift`](Sources/RateCue/RateCueApp+Menu.swift), [`RateCueApp+Options.swift`](Sources/RateCue/RateCueApp+Options.swift) | The menu, built each time it opens; the items that change an option. Each row is added by one of three `append` helpers, and each gives it a tooltip. |
 | [`RateCueApp+Diagnostics.swift`](Sources/RateCue/RateCueApp+Diagnostics.swift) | The first-track trace, the `menu-status.json` snapshot, **Copy Diagnostics**, the log and the qualification snapshot. |
@@ -307,6 +312,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 - **State stays in `main.swift`.** Swift allows a stored property only in the class's own declaration, so every one is declared there. The other files are extensions and hold methods and computed properties.
 - **A member is `private` unless another file uses it.** Swift has no access level for "this class, in any file", so a member that two files share is visible to the whole app target. Keep a new member `private` until a second file needs it.
 - **A new file is named `RateCueApp+<Concern>.swift`.** [`InterfaceParityTests`](Tests/RateCueTests/InterfaceParityTests.swift) finds the menu's actions in `main.swift` and in the files so named. A menu item added in a file named otherwise is not checked for a command or for a tooltip.
+- **What decides about the device is not here.** The MIDI Setup Switcher was part of this class up to 0.11.5, where no test could reach it but through the functions it called. It is in `RateCuePlatform` since, as extensions of the protocol `SwitcherHost`, and this class is its host. What it needs of the app it asks for by that protocol. The move changed none of what it does: apart from the names of the clocks and of the calls the host answers, the text is the same.
 - **A menu item needs a command.** Its handler gets a line in `MenuCommands.actions`, with the command as `--help` writes it. The test fails when a handler has no line there, and when a line names a command that `--help` does not have.
 - **A menu item needs a tooltip.** A row that starts something gets its text from `MenuToolTips.actions`, by the name of its handler, and the same test fails when a handler has no line there. A row that only shows something names a `MenuToolTips.Line`, or passes the text itself when it is worked out with the row's own. The rows are made in the `append` helpers and nowhere else, which the test also holds.
 - **A line of the menu that shows a state needs a field.** The test reads the actions and not what the rows show. A state that a row or the session log gives in words, and no command gives as a value, is one an assistant cannot read: the MCP tools pass on no free text. The wait for a stream Music set aside was such a state in 0.9.0. Look for the field by hand when a row is added, and give the MCP tool the same.
@@ -3806,6 +3812,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 
 | File | Covers |
 | --- | --- |
+| [`VirtualDACTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACTests.swift), [`VirtualDACFaultTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACFaultTests.swift) | The switcher as a whole against [a made-up device](#a-made-up-device): the first cases of issue #132, and what is done and said when the device does not do as it is told, is gone, or is not RateCue's to set. |
 | [`RateCueTests.swift`](Tests/RateCueTests/RateCueTests.swift) | The broad suite: evidence ranking, the bit-depth model, alignment, the display, Apple Event construction, transport, fixtures, the switcher, the `check` command and switch trials. |
 | [`DecoderLifecycleTests.swift`](Tests/RateCueTests/DecoderLifecycleTests.swift) | The parser and the lifecycle tracker. |
 | [`StreamDropTests.swift`](Tests/RateCueTests/StreamDropTests.swift) | A track Music drops to a lossy stream and takes back up, from Music's records of Dec 26, 2026, with no track metadata: what counts as a drop, that the device is left as it is, and `droppedFrom` in the snapshot and in `ratecue_get_format`. |
@@ -3846,6 +3853,12 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | [`LinkedStartTests.swift`](Tests/RateCueTests/LinkedStartTests.swift) | When a program that was started through a link starts itself again. `Scripts/check.sh` does it with both programs of the built app. |
 | [`AppIdentityTests.swift`](Tests/RateCueTests/AppIdentityTests.swift) | The bundle identifier: that `Packaging/Info.plist` carries the one the code checks, that a menu app is still taken for running when macOS's list leaves it out for a moment, that preferences saved under the earlier identifier are copied once, and the log line that says how many were copied. |
 | [`Tests/test_local_agent.py`](Tests/test_local_agent.py) | The local agent script. |
+
+#### A made-up device
+
+The tests in [`VirtualDAC`](Tests/RateCueTests/VirtualDAC) run RateCue's own switcher, from Music's records and the looks at it to the write and its readback, with no Core Audio, no Music and no device ([issue #132](https://github.com/troylefevre65/RateCue/issues/132)). `VirtualHardware` answers the calls of `CoreAudioCalls` for devices whose profiles are made up. `VirtualMusic` plays a queue, logs what Music logs and answers what Music is asked, at the moments given in the comments of the code. `VirtualHost` has the app's loop around the switcher. `VirtualClock` stands for time: nothing waits for real, and the same inputs give the same run.
+
+What a device is to have is worked out from its profile in `VirtualBench`, and not by RateCue's code. A profile is no product, and a case that passes says nothing of one. Nor is the made-up Music the real one: it does what was seen of Music on one Mac.
 
 ### Versions
 

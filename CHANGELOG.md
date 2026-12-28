@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **For developers: the MIDI Setup Switcher can be tested as a whole.** The code that decides about the device was part of the menu app, where no test reaches. It is in the library `RateCuePlatform` now, and the app is its host (`SwitcherHost`). It was moved and not changed: RateCue does what it did in 0.11.5. A test can run it against a made-up device and a made-up Music, on a clock of its own, with no DAC and no Music on the Mac ([issue #132](https://github.com/troylefevre65/RateCue/issues/132)). The [developer and engineer guide](DEVELOPER-ENGINEER.md#a-made-up-device) says how.
+
 ## [0.11.5] - 2026-12-28
 
 RateCue no longer writes a format after you have turned MIDI Setup Switcher off, or chosen another output device, at the last moment. It no longer says that a device with fewer bits matches the track. It tells you to turn the amplifier down before you set Music's volume to full scale. And it says why there is no format when the reason is RateCue's own. The update from 0.11.4 keeps the signature, and the log helper stays as it is. The build number goes from 41 to 42.
@@ -25,6 +29,8 @@ RateCue no longer writes a format after you have turned MIDI Setup Switcher off,
 - **A track change that does not come gives nothing back to the wrong device.** RateCue sets the device ahead of the next track, and back when that track does not come. If another output device was chosen in between, it gave that one the format the first had had. And a format that you had set by hand meanwhile, in Audio MIDI Setup, was written over. Now only the device that RateCue set is set back, and only while it still has what RateCue wrote.
 
 The last three were found in a review of the code on Dec 28, 2026, and no listener has reported one of them. All of this but the wording of the pages is checked by tests. One of them holds an answer of each of the 14 tools to the schema that the tool gives out. **None of it had been seen in the running app when it was released.**
+
+Seen since the release. On Dec 28, 2026, the 0.11.5 download replaced 0.11.4 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.11.4. On the Mac mini the update took one second, inside a track, no setting changed, and the device was not set again for it.
 
 ## [0.11.4] - 2026-12-27
 
