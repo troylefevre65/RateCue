@@ -8,15 +8,19 @@ RateCue calls out the loudness war, and says what Music's changes of level cost 
 
 ### Added
 
-- **The menu says how the track was mastered,** in a line under **Track Format**. A track can be made louder than it comes out by itself, by pressing its peaks down and bringing up the rest. What that takes is not in the file, and no sample rate and no bit depth gives it back. Music has the loudness and the highest peak of each track in its log. By these the line is one of three:
+- **The menu says how the track was mastered,** in a line under **Track Format**. A track can be made louder than it comes out by itself, as a rule by pressing its peaks down and bringing up the rest. What that takes is not in the file, and no sample rate and no bit depth gives it back. Music has the loudness and the highest peak of each track in its log. By these the line is one of three:
   - **Loudness War: −6.0 LUFS, Peaks Only 6.8 dB Above Its Average…** for a track at −9 LUFS or louder. A station's track that loud is turned down to 45% or less by Music.
   - **Dynamic Master: −17.3 LUFS, Peaks 16.9 dB Above Its Average…** for one whose peaks stand 14 dB or more above its average, and 8 dB or more above its loudest three seconds.
   - **Mastered at −12.8 LUFS, Peaks 11.8 dB Above Its Average…** for any other.
   - **Choose the line** for what it means and what a loud master costs. The tooltip of the menu bar item names the first two. The menu bar itself is as it was, and so are the format, its color and the device.
   - **Of 86 tracks** that one listener heard on the afternoon of Dec 27, 2026, nine were the first and 23 the second.
-- **The line for a track that Music turns down says what that costs:** **↓ Music Turns This Track Down to 32%: 14.3 of 16 Bits Get Through…**. Every 6 dB down is one bit of the device's. With the device at 24 bits a 16-bit track has room for all of its own, and then nothing is said of bits.
+- **The line for a track that Music turns down says what that costs:** **↓ Music Turns This Track Down to 32%: 14.3 of 16 Bits Get Through…**. By arithmetic, every 6 dB down is one bit of the device's. With the device at 24 bits a 16-bit track has room for all of its own, and then nothing is said of bits.
 - **The week's masters, by name:** **Advanced Diagnostics → Developer Mode → Open the Week's Masters** opens a page that StreamWatch makes after 0.4.0. It has the loudest masters of the last seven days and the most dynamic ones, with what Music turned each of them to. `developer masters --open` does the same. The page names what was played, so it stays on the Mac that plays, and the MCP tools say nothing of it.
 - **For scripts:** `menu-status` and `ratecue_get_format` have `masterLoudness`, `masterLoudestPassage`, `masterTruePeak` and `bitsKept`. The last is there whenever RateCue knows it, 16 for a 16-bit track that loses nothing. `decoder-status` has `master` for the latest item of either player, and its `parserVersion` is 16. RateCue Remote's helper can take them from there.
+
+### Changed
+
+- **The reason for an option is no longer told as if it had been measured.** The tooltip of **At Least 24 Bits When Music Changes the Level** said that with it nothing of a 16-bit track is rounded away, and Help, the README and the FAQ said much the same. That is arithmetic, and nobody has seen it at a DAC. They now say what the option does, why it may help, and that Music's changes of level *may* need more precision than the recording's bit depth. The FAQ has [what was seen of it and what was not](FAQ.md#has-anyone-seen-the-24-bit-option-work). The texts on Music's own volume and on loud masters keep the two apart as well. What RateCue does is as it was.
 
 ### Fixed
 

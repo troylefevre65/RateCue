@@ -3,15 +3,16 @@ import Foundation
 
 /// How many of a track's bits get through to the device, as Music's level leaves them (`MusicLevel`).
 ///
-/// Music multiplies every sample, and the products are rounded to the depth the device is set to. So every
-/// 6 dB that a track is turned down cost it one of the device's bits. A device with more bits than the track
-/// has room for that: at 24 bits, a 16-bit track can be turned down by 48 dB before it loses any of its own.
-/// A track that Music leaves alone or turns up loses none that the device has.
+/// This is arithmetic, and the explanation says so. Nothing was captured, and how Music rounds is not known.
+/// Music multiplies every sample, and the products have to fit the depth the device is set to. So every 6 dB
+/// that a track is turned down cost it one of the device's bits. A device with more bits than the track has
+/// room for that: at 24 bits, a 16-bit track can be turned down by 48 dB before it is short of any of its
+/// own. A track that Music leaves alone or turns up loses none that the device has.
 ///
-/// This is arithmetic. Nothing was captured, and how Music rounds is not known. RateCue Remote works it out
-/// by the same rule from the level in whole percent. The levels that turn a track down lie a quarter of a
-/// decibel apart, and the nearest of those is taken, so down to 25% both have the same number. Below that two
-/// of them can share one percent, and the remotes can be a tenth of a bit off. The lowest level seen is 32%.
+/// RateCue Remote works it out by the same rule from the level in whole percent. The levels that turn a track
+/// down lie a quarter of a decibel apart, and the nearest of those is taken, so down to 25% both have the same
+/// number. Below that two of them can share one percent, and the remotes can be a tenth of a bit off. The
+/// lowest level seen is 32%.
 public struct LevelBits: Equatable, Sendable {
     /// How much a track has to be turned down to cost it one bit, in dB: half the size.
     static let decibelsPerBit = 20 * log10(2.0)
@@ -48,7 +49,8 @@ public struct LevelBits: Equatable, Sendable {
 
     /// What the explanation of Music's level says of it.
     var sentence: String {
-        isLess ? "Of this track's \(track) bits, \(String(text.prefix { $0 != " " })) get through to the device."
-            : "The device has \(device) bits now, which is room for all \(track) of this track's."
+        isLess
+            ? "By arithmetic \(String(text.prefix { $0 != " " })) of this track's \(track) bits get through to the device."
+            : "The device has \(device) bits now, which by arithmetic is room for all \(track) of this track's."
     }
 }

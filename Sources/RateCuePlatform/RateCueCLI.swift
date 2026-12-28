@@ -29,8 +29,8 @@ public enum RateCueCLI {
         --midi-match-bit-depth <on|off>        Let that switcher also set the device's output bit depth (default on).
                                                Turned on, it acts at once, for the track that plays.
         --midi-depth-room <on|off>             With --midi-match-bit-depth on: give the device at least 24 bits
-                                               for a track Music turns down or up, so that nothing of a
-                                               16-bit track is rounded away. The device is then not at the
+                                               when available for a track Music turns down or up, to reduce
+                                               the risk of losing precision. The device is then not at the
                                                track's own bit depth (default off). It acts at once, for the
                                                track that plays.
         --midi-switch-ahead <off|0...1000>     Beta: write the next track's buffered format this many

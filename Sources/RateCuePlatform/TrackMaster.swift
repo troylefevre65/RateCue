@@ -4,13 +4,15 @@ import Foundation
 /// How a track was mastered: how loud it was made, and what that left of its peaks.
 ///
 /// No sample can be larger than full scale. To make a master louder than it comes out by itself, its peaks
-/// are pressed down and the rest is brought up to them. What was pressed out is not in the file, so no
-/// sample rate, no bit depth and no turning down gives it back. Records were made louder and louder that way
-/// for years, and that race has a name: the loudness war.
+/// are pressed down as a rule, and the rest is brought up to them. What is pressed out is not in the file,
+/// so no sample rate, no bit depth and no turning down gives it back. Records were made louder and louder
+/// that way for years, and that race has a name: the loudness war.
 ///
 /// The numbers are Music's own. Core Audio logs what Music holds of a track just before the level that Music
 /// gives it (`MusicLevel`), and `MusicLevelTracker` ties both to an item. RateCue measures nothing, and this
-/// reaches nothing but the display: no format, no color and no device is changed by it.
+/// reaches nothing but the display: no format, no color and no device is changed by it. Nor do the numbers
+/// say how they came about: a steady sound has small peaks by nature. The words keep to that. They say what
+/// Music has of this track, and what a loud master costs as a rule.
 public struct TrackMaster: Equatable, Sendable {
     /// From this loudness on RateCue speaks of the loudness war. It is 7 dB louder than what Music brings the
     /// tracks of a station to. RateCue Remote has the same line, as a level of 45%.
@@ -112,8 +114,8 @@ public struct TrackMaster: Equatable, Sendable {
 
     /// What the menu line shows when the pointer rests on it.
     public static let toolTip = "How loud this track was mastered, as an average over the whole of it, and how far "
-        + "its highest peak stands above that. The louder a master is made, the more its peaks are pressed down, "
-        + "and no sample rate and no bit depth gives back what that takes. The numbers are Music's own."
+        + "its highest peak stands above that. As a rule, the louder a master is made, the more its peaks are "
+        + "pressed down, and no sample rate and no bit depth gives back what that takes. The numbers are Music's own."
 
     /// What the menu line explains.
     public var explanation: (title: String, detail: String) {
@@ -139,18 +141,18 @@ public struct TrackMaster: Equatable, Sendable {
                 } ?? "") + "."
         } ?? ""
         let costs = kind == .loud
-            ? "What that costs: no sample can be larger than full scale. To make a track this loud, its "
-                + "peaks are pressed down and the rest is brought up to them. What was pressed out is not in the "
-                + "file. No sample rate and no bit depth gives it back, and nor does turning the track down."
-            : "What that says: no sample can be larger than full scale, so the louder a track is mastered, "
-                + "the more its peaks are pressed down. What is pressed out of them is not in the file, and no "
-                + "sample rate and no bit depth gives it back."
+            ? "What that costs, as a rule: no sample can be larger than full scale, so a track is made this loud by "
+                + "pressing its peaks down and bringing the rest up to them. What is pressed out is not in the file. "
+                + "No sample rate and no bit depth gives it back, and nor does turning the track down."
+            : "What that says, as a rule: no sample can be larger than full scale, so the louder a track is "
+                + "mastered, the more its peaks are pressed down. What is pressed out of them is not in the file, "
+                + "and no sample rate and no bit depth gives it back."
         return (title, """
             The loudness of this track is \(loudnessText), as an average over the whole of it.\(louder)\(peaks)\(passage)
 
             \(costs)
 
-            RateCue speaks of the loudness war from \u{2212}9 LUFS on. It calls a master dynamic when its peaks stand 14 dB or more above the average and 8 dB or more above the loudest three seconds. The numbers are Music's own, from its log. They say how much room the peaks were left, and nothing about how good the master is otherwise. The format on display is the track's, whatever they say.
+            RateCue speaks of the loudness war from \u{2212}9 LUFS on. It calls a master dynamic when its peaks stand 14 dB or more above the average and 8 dB or more above the loudest three seconds. The numbers are Music's own, from its log, and RateCue measures nothing. They say how much room the peaks have, not how that came about, since a steady sound has small peaks by nature, and nothing about how good the master is otherwise. The format on display is the track's, whatever they say.
             """)
     }
 

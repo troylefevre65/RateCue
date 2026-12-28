@@ -153,18 +153,32 @@ struct DepthRoomTests {
         #expect(throws: (any Error).self) {
             try RateCueCLI.configurationEdits(["--midi-depth-room", "24"], devices: { [] })
         }
-        // The menu names it as the explanations do, and its text says what it costs.
+        // The menu names it as the explanations do.
         #expect(DepthRoom.optionTitle == "At Least 24 Bits When Music Changes the Level")
         #expect(DepthRoom.explanation.hasPrefix(DepthRoom.optionTitle))
-        let toolTip = try #require(MenuToolTips.actions["toggleMIDIDepthRoom"])
-        #expect(toolTip.contains("The device is then not at the track's own bit depth."))
-        // The other two options that say what the device is given have it in their texts too that a click
-        // acts at once: the listener hears it.
-        #expect(toolTip.contains("A click acts at once, with a moment of silence."))
+        // The other two options that say what the device is given have it in their texts that a click acts at
+        // once: the listener hears it.
         for action in ["toggleMIDISetupSwitcher", "toggleMIDIMatchBitDepth"] {
             let text = try #require(MenuToolTips.actions[action])
             #expect(text.hasSuffix("Turned on while a track plays, it acts at once, with a moment of silence."))
         }
+    }
+
+    /// Nobody has measured what the option does for the sound. So its texts say what it does and why it may
+    /// help, and claim nothing as seen. The first four sentences are the listener's own, of Dec 27, 2026.
+    @Test func itsTextsGiveAReasonAndClaimNoResult() throws {
+        let toolTip = try #require(MenuToolTips.actions["toggleMIDIDepthRoom"])
+        #expect(toolTip == "When Music adjusts playback level, the resulting samples may require more precision than the "
+            + "original recording's bit depth. With this option enabled, RateCue selects at least 24-bit output when "
+            + "available to reduce the risk of losing precision during output conversion. Tracks without level adjustment "
+            + "retain their native bit depth. Changing the device format may briefly interrupt playback. It needs Match "
+            + "Bit Depth.")
+        #expect(DepthRoom.explanation == "At Least 24 Bits When Music Changes the Level, an option under MIDI Setup "
+            + "Switcher that is off by default, selects at least 24-bit output for such a track when available, to "
+            + "reduce the risk of losing precision. The device is then not at the track's own bit depth.")
+        let help = RateCueCLI.usage.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        #expect(help.contains("give the device at least 24 bits when available for a track Music turns down or up, to reduce the risk of losing precision."))
+        for text in [toolTip, DepthRoom.explanation, help] { #expect(!text.contains("rounded away")) }
     }
 
     // MARK: - What it does when it is on

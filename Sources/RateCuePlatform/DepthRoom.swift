@@ -10,13 +10,15 @@ import RateCuePolicy
 /// would rather have the bits.
 ///
 /// Music multiplies every sample of a track that it turns down or up, by Sound Check (`MusicLevel`) or by
-/// its volume slider (`MusicVolume`), and what comes of it is rounded to the depth the device is set to. On
-/// a device at 16 bits that comes off a 16-bit track itself: a bit and a half of it at the lowest level
-/// seen. At 24 bits there are eight bits of room below such a track, and nothing it has is rounded away.
-/// So with this and Match Bit Depth on, a track like that gives the device no fewer than 24 bits.
+/// its volume slider (`MusicVolume`). What comes of it may need more precision than the recording's bit
+/// depth has. So with this and Match Bit Depth on, a track like that gives the device no fewer than 24 bits,
+/// to reduce the risk of losing some. That is a reason and not a finding. By arithmetic a 16-bit track on a
+/// device at 16 bits is short of 1.7 bits at the lowest level seen, and at 24 bits it has eight to spare.
+/// Nobody has captured what reaches a device, how Music rounds is not known, and what is said of the option
+/// anywhere keeps to that (`LevelBits`).
 ///
-/// A device is silent for a moment while it changes format, which is worse than the rounding. So a track is
-/// not broken into to give the room:
+/// A device is silent for a moment while it changes format. That was measured, and the loss was not. So a
+/// track is not broken into to give the room:
 ///
 /// - The device is given the room along with a change that is due anyway, or ahead of a track that has not
 ///   begun. While a track plays it is not changed for this alone, but for the moment in which the listener
@@ -68,9 +70,9 @@ public struct DepthRoom: Equatable, Sendable {
     public init(given: Given? = nil) { self.given = given }
 
     /// What the explanations of Music's level and of its volume say of it.
-    static let explanation = "\(optionTitle), an option under MIDI Setup Switcher that is off by default, gives the "
-        + "device the bits for what comes of it, so that the rounding stays below what a 16-bit recording holds. "
-        + "The device is then not at the track's own bit depth."
+    static let explanation = "\(optionTitle), an option under MIDI Setup Switcher that is off by default, selects at "
+        + "least \(bitDepth)-bit output for such a track when available, to reduce the risk of losing precision. The "
+        + "device is then not at the track's own bit depth."
 
     /// Takes what Music does to the track that the device is wanted for: the level it plays it at, and where
     /// its volume slider stands. `item` is Music's tag for the track. While the level is not known, it is

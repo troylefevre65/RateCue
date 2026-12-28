@@ -1267,14 +1267,29 @@ Depth**. In the menu it is **At Least 24 Bits When Music Changes the Level**:
 "$ratecue" config set --midi-depth-room on
 ```
 
-Music multiplies every sample of a track that it turns down or up, by [Sound
-Check](#musics-sound-check), as it does with a station's tracks, or by [its
-volume slider](#musics-digital-volume). What comes of it is rounded to the depth
-the device is set to. On a device at 16 bits that comes off a 16-bit track
-itself. With the option on, such a track gives the device at least 24 bits: the
-next depth the device offers from there up, or its widest. The code is
+With the option on, a track that Music turns down or up gives the device at least
+24 bits: the next depth the device offers from there up, or its widest. Music
+does that by [Sound Check](#musics-sound-check), as with a station's tracks, or
+by [its volume slider](#musics-digital-volume). The code is
 [`DepthRoom.swift`](Sources/RateCuePlatform/DepthRoom.swift), and
 `MIDISetupSwitcher.decide` goes by it.
+
+- **The reason for it.** Music multiplies every sample of such a track, and the
+  new samples may need more precision than the recording's bit depth has. On a
+  device at that depth some of it can be lost, and the option is there to reduce
+  that risk. By arithmetic a 16-bit track at the lowest level seen is 1.7 bits
+  short on a device at 16 bits, and at 24 bits it has eight to spare.
+- **What was seen.** On Dec 27, 2026, from 4:43 to 6:14 PM, 21 tracks at 16 bits
+  played on the Mac mini with RateCue 0.11.3 and the option on. RateCue read the
+  Schiit Eitr 2 back at 24 bits for 16 of the 17 whose level Music changed, and
+  at 16 bits for the four it left alone. The 17th was skipped to from a track
+  that Music had left alone, so the device was not changed for it. After one
+  other skip, to a track that Music leaves alone, the device went from 24 bits to
+  16 when that track was 0.4 seconds in. All of that is what the device was set
+  to.
+- **What nobody has seen.** The samples that reach a device were not captured, how
+  Music rounds is not known, and the two settings were not compared by ear. The
+  app's own texts say what the option does and what it is for, and claim no gain.
 
 It is off because RateCue is there to confirm that the device has the format of
 the track, and with the option on it has not. 0.11.0 has no such option and does
@@ -1291,10 +1306,10 @@ With the option on:
 
 - **RateCue by itself breaks into no track to give the room.** A DAC is silent for
   a moment while it changes format, and for most of a second when its rate
-  changes. That is worse than the rounding. The device is given the room along
-  with a change that is due anyway, or ahead of a track, as [switching
-  ahead](#midi-setup-switcher) does. When a report finds the device at the
-  track's own format, `decide` answers `roomLater` and nothing is written.
+  changes. That much is certain, and a loss that can be heard is not. The device
+  is given the room along with a change that is due anyway, or ahead of a track,
+  as [switching ahead](#midi-setup-switcher) does. When a report finds the device
+  at the track's own format, `decide` answers `roomLater` and nothing is written.
 - **A track whose level Music leaves alone has its own depth,** as it has with the
   option off. The bits would do nothing for it, and the device would not be at
   the format that is confirmed. The listener asked for this on Dec 27, 2026: up
@@ -2516,7 +2531,7 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. `--auto-read-panel` sets the beta panel option, which the menu has too. `--help` says what each option does. |
 | `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. Turned on, it acts at once, for the track that plays. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). Turned on, it acts at once, for the track that plays. |
-| `config set --midi-depth-room on\|off` | With `--midi-match-bit-depth` on: give the device at least 24 bits for a track Music turns down or up, so that nothing of a 16-bit track is rounded away (default off). A change acts at once, for the track that plays. See **Room for Music's changes of level** under [MIDI Setup Switcher](#midi-setup-switcher). |
+| `config set --midi-depth-room on\|off` | With `--midi-match-bit-depth` on: give the device at least 24 bits when available for a track Music turns down or up, to reduce the risk of losing precision (default off). A change acts at once, for the track that plays. See **Room for Music's changes of level** under [MIDI Setup Switcher](#midi-setup-switcher). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `config set --midi-switch-pause on\|off` | Beta: pause Music a tenth of a second before the track ends for that write, wherever `--midi-switch-ahead` is set, and start it at the next track once the device has changed (default off). |
 | `config set --midi-switch-step-up on\|off` | Beta: when Music starts a track in a lesser stream than the best it listed, set the device for the best one at the start of the track (default off). |
@@ -3030,7 +3045,7 @@ Music has a volume control of its own: the slider in its window, which its scrip
 
 **Why full scale.** A digital volume control multiplies every sample by a number below one. This is what the menu line and its explanation tell the listener, and it is arithmetic, not a measurement made here:
 
-- The products are rounded to the device's bit depth, and what is smaller than the last bit is gone. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none, and **Match Bit Depth** sets the device to the track's depth. An option that is off by default gives the device at least 24 bits while the volume is below 100: **Room for Music's changes of level**, under [MIDI Setup Switcher](#midi-setup-switcher).
+- The products have to fit the device's bit depth, and what is smaller than its last bit can be lost. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none, and **Match Bit Depth** sets the device to the track's depth. An option that is off by default gives the device at least 24 bits while the volume is below 100: **Room for Music's changes of level**, under [MIDI Setup Switcher](#midi-setup-switcher).
 - The DAC's own noise does not go down with the music, so the music sits closer to it.
 - Whatever the room, the samples are no longer the ones Music decoded.
 
@@ -3097,7 +3112,7 @@ A station mixes albums that were mastered at very different loudness, and a list
 
 **By what rule.** Beside each level, Music's log gives the loudness and the peak that Music holds for the track. For each of 28 tracks of that day the level was the one that brings the track to −16 LUFS, to the three decimals the log has. A track that is quieter than that is turned up, and only until its true peak stands at −1 dB, so one with a loud moment in it stays at 1. The levels ran from 0.355, which is 9 dB quieter, to 1.286, which is 2.2 dB louder. On Dec 27 it was so for 28 more, and the loudest track of that day, at −6 LUFS, was turned down to 0.316, which is 10 dB. RateCue takes the level Music sets and works none out. What it says of the loudness and the peak is in [the next section](#how-a-track-was-mastered).
 
-**What it does to the samples** is what a digital volume control does: see **Why full scale** in the section before. The products are rounded to the depth the device is set to, and the music comes closer to that rounding by as much as it is turned down:
+**What it does to the samples** is what a digital volume control does: see **Why full scale** in the section before. By arithmetic the products have to fit the depth the device is set to, and the music comes closer to its last bit by as much as it is turned down:
 
 | Level | Change | In bits |
 | --- | --- | --- |
@@ -3183,7 +3198,7 @@ Where the format is confirmed and `soundCheckLevel` is missing, Music writes the
 
 A record can be made louder than it comes out by itself, and for years each was made louder than the last. That race is called the loudness war. The listener asked on Dec 27, 2026, that RateCue call it out, after Music had turned a track down to 32%. Beside each level, Music's log has what it takes to do that. RateCue shows it in a line under **Track Format** and changes nothing by it. The code is [`TrackMaster.swift`](Sources/RateCuePlatform/TrackMaster.swift).
 
-**What a loud master costs.** No sample can be larger than full scale. To make a track louder than its highest peak allows, the peaks are pressed down and all the rest is brought up to them. What was pressed out is not in the file. A higher sample rate or more bits do not give it back, and nor does playing the track at a lower volume. Apple's brief for mastering engineers, [Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf), says it so (page 4): trying to make a track louder than full scale allows "results in distortion caused by clipping and a loss in dynamic range". It names "the loudness wars" on the same page, and says that some feel the sound of loudness "can be an appropriate artistic choice for particular songs or albums".
+**What a loud master costs.** No sample can be larger than full scale. To make a track louder than its highest peak allows, the peaks are pressed down and all the rest is brought up to them. What was pressed out is not in the file. A higher sample rate or more bits do not give it back, and nor does playing the track at a lower volume. Apple's brief for mastering engineers, [Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf), says it so (page 4): trying to make a track louder than full scale allows "results in distortion caused by clipping and a loss in dynamic range". It names "the loudness wars" on the same page, and says that some feel the sound of loudness "can be an appropriate artistic choice for particular songs or albums". That is how such a master is made as a rule. The numbers of one track do not show that it was done to that one, and RateCue's words keep the two apart.
 
 **The numbers are Music's own.** Core Audio logs from inside Music's process, in a public field, what Music holds of a track's loudness. This is the track's own part of such a record, of Dec 27, 2026:
 

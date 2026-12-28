@@ -52,18 +52,25 @@ One side effect can be heard. When you put a track next while a station plays, M
 
 ### Does it hurt the sound when Music turns a track down?
 
-At most a little. It depends on the bit depth your DAC is set to, because a track that is turned down to 58% needs about one bit more to keep all of its detail.
+Nobody has measured it. It may cost a little, and there is a reason to expect that: when Music turns a track down or up, the new samples may need more precision than the recording's bit depth. By arithmetic it depends on the bit depth your DAC is set to.
 
-- **DAC set to 24 bits:** a 16-bit track has eight bits to spare, so none of its detail is lost.
-- **DAC set to 16 bits:** there is nothing to spare. At the lowest level seen, 32%, nearly two of the 16 are rounded away. RateCue's menu says so: `14.3 of 16 Bits Get Through`.
+- **DAC set to 24 bits:** a 16-bit track has eight bits to spare, which is more than any level seen so far takes.
+- **DAC set to 16 bits:** there is nothing to spare. At the lowest level seen, 32%, nearly two of the 16 no longer get through. RateCue's menu says so: `14.3 of 16 Bits Get Through`.
 
 RateCue sets your DAC to the track's own format all the same, 16 bits for a 16-bit track, because that is what it is there to confirm. The arrow in the menu bar tells you when Music turns a track down or up.
 
-If you would rather keep the detail, turn on **At Least 24 Bits When Music Changes the Level**, under **Match Bit Depth**. Such a track then gives your DAC at least 24 bits, and a track that Music leaves alone has its own. RateCue gives your DAC the bits between two tracks and not while one plays. After a skip your DAC can change once more as the track begins, because Music says only then that it leaves the track alone. When you turn the option on or off, your DAC changes at once, and is silent for a moment.
+If you would rather have the room, turn on **At Least 24 Bits When Music Changes the Level**, under **Match Bit Depth**. For such a track RateCue then selects at least 24-bit output when your DAC offers it, to reduce the risk of losing precision. A track that Music leaves alone keeps its own bit depth. Your DAC can be silent for a moment while its format changes, so RateCue gives it the bits between two tracks and not while one plays. After a skip your DAC can change once more as the track begins, because Music says only then that it leaves the track alone. When you turn the option on or off, your DAC changes at once.
+
+### Has anyone seen the 24-bit option work?
+
+What it sets, yes. Whether it makes a difference to the sound, no.
+
+- **Seen:** for an hour and a half on Dec 27, 2026, one DAC was read back after each track had begun, with RateCue 0.11.3 and the option on. Of 17 tracks at 16 bits that Music turned down or up, it had 24 bits for 16. The other one was skipped to from a track at the same sample rate that Music had left alone, and RateCue does not change your DAC for that while a track plays. For the four tracks at 16 bits that Music left alone it had 16.
+- **Not seen:** nobody has captured what reaches a DAC, and nobody has compared the two settings by ear. How Music rounds is not known either. So the option is a precaution, and not a proven gain.
 
 Up to RateCue 0.11.2 the DAC stays at 24 bits until the sample rate changes, so it can show 24 bits for any 16-bit track. RateCue 0.11.1 also waits for the next track after your click, and RateCue 0.11.0 does all of this without asking.
 
-A quiet track that Music turns up is not clipped: Music stops short of full scale. All of this is arithmetic, not a measurement at a DAC.
+A quiet track that Music turns up should not be clipped. By the levels in its log, Music stops short of full scale.
 
 ### Could RateCue undo what Music does to a track?
 
@@ -75,9 +82,9 @@ If a station sounds too quiet, turn up your amplifier. To hear a track as it is,
 
 ### What does "Loudness War" mean in the menu?
 
-That the track was mastered so loud that little is left of its peaks. No sample can be larger than full scale. To make a track louder than that allows, its peaks are pressed down and everything else is brought up to them. For years records were made that way to sound louder than the next one, and that race is called the loudness war. Apple's [brief for mastering engineers](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf) names it too.
+That the track was mastered so loud that there is little room between its average and its highest peak. No sample can be larger than full scale. To make a track louder than that allows, as a rule its peaks are pressed down and everything else is brought up to them. For years records were made that way to sound louder than the next one, and that race is called the loudness war. Apple's [brief for mastering engineers](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf) names it too.
 
-RateCue says it from −9 LUFS on. LUFS is a measure of how loud a whole track is on average, and closer to 0 is louder. Music brings the tracks of a station to −16, so it turns such a track down to 45% or less there.
+RateCue says it from −9 LUFS on. LUFS is a measure of how loud a whole track is on average, and closer to 0 is louder. Music brings the tracks of a station to −16, so it turns such a track down to 45% or less there. RateCue knows the numbers of a track and not how they came about: a steady sound has small peaks by nature.
 
 ### Does a better format bring back what a loud master lost?
 
