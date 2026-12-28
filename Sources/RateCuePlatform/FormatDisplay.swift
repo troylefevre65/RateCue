@@ -234,6 +234,15 @@ public struct FormatDisplay {
         self.dolbyAtmos = dolbyAtmos
     }
 
+    /// The certainty for a reader that has no menu beside it, such as a remote: `certainty` in `menu-status`. Where there is no
+    /// format because RateCue asks Music nothing, or may not, the words give that reason. "Unknown source format" would have the
+    /// reader look for it in the track.
+    public func certaintyForOthers(monitoring: Bool, refused: Bool) -> String {
+        guard certainty == .unknown else { return certainty.rawValue }
+        if !monitoring { return "Monitor Apple Music is off in RateCue" }
+        return refused ? "macOS does not let RateCue ask Music what plays" : certainty.rawValue
+    }
+
     /// The format text without color, with `≈` in front of an estimate.
     public func text(showRate: Bool = true, showDepth: Bool = true) -> String {
         let label = format.label(showRate: showRate, showDepth: showDepth, lossy: lossy, dolbyAtmos: dolbyAtmos)

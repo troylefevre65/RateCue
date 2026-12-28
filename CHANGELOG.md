@@ -4,9 +4,19 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **`menu-status` says why there is no format when the reason is RateCue's own.** With **Monitor Apple Music** off, `certainty` reads `Monitor Apple Music is off in RateCue`. Where macOS does not let RateCue ask Music, it reads `macOS does not let RateCue ask Music what plays`. Up to 0.11.4 both read `Unknown source format`, as a track does whose format is not known yet. A person at a remote sees these words and nothing of RateCue's menu, so they could not tell what to turn on. `certaintyLevel` is `unknown` as before, and it is what a script goes by.
+
 ### Changed
 
 - **The [comparison page](COMPARISON.md) no longer promises more than RateCue does.** It said that RateCue does not pause your music and sends Music no commands. With **Pause Music While the Device Switches** on it does; that option is in beta and off by default. The page names it now, and the one for 24 bits, the one that keeps alerts off your DAC, and the log helper for a standard account. The [developer and engineer guide](DEVELOPER-ENGINEER.md) says the same of the commands. What RateCue does is as it was.
+
+### Fixed
+
+- **Two MCP tools left out what they did not know.** `ratecue_get_streamwatch_status` and `ratecue_streamwatch_control` say in their output schema that every field is there. For a StreamWatch service that is not installed or does not run they gave no process number, and some more were missing. An assistant's host that checks an answer against the schema refuses such an answer whole. Those fields are null now, as they are in the other tools.
+
+These two are checked by tests, one of which holds an answer of each of the 14 tools to the schema that the tool gives out. **Neither has been seen in the running app.**
 
 ## [0.11.4] - 2026-12-27
 
