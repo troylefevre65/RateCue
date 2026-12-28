@@ -14,6 +14,8 @@ public struct PlaybackSample: Sendable {
     /// Music left the track's sample rate unanswered in this look, and `playback` has the rate it gave
     /// for the same track in the look before.
     public var rateKept = false
+    /// macOS did not let RateCue ask Music: its Automation permission is missing or was taken back.
+    public var refused = false
 
     public var activeOutputs: [OutputDevice] {
         outputs?.filter { route?.contains($0.objectID) == true } ?? []
@@ -29,8 +31,10 @@ public struct PlaybackSample: Sendable {
         keepingRateOf before: Playback? = nil
     ) -> PlaybackSample {
         let at = ProcessInfo.processInfo.systemUptime
-        func unavailable(_ message: String) -> PlaybackSample {
-            PlaybackSample(outputs: AudioHardware.outputs(), playback: nil, format: nil, route: nil, message: message, at: at)
+        func unavailable(_ message: String, refused: Bool = false) -> PlaybackSample {
+            PlaybackSample(
+                outputs: AudioHardware.outputs(), playback: nil, format: nil, route: nil, message: message, at: at, refused: refused
+            )
         }
         guard automation else { return unavailable("Music monitoring is off") }
         guard let pid else { return unavailable("Waiting for Music") }
@@ -74,8 +78,14 @@ public struct PlaybackSample: Sendable {
             let message = code == -1743
                 ? "Music Automation denied. Review System Settings > Privacy & Security > Automation."
                 : (error as? MusicObservationError)?.errorDescription ?? "Music observation failed (error \(code))"
-            return unavailable(message)
+            return unavailable(message, refused: isRefusal(error))
         }
+    }
+
+    /// Whether an answer to a question put to Music is macOS's refusal to let RateCue ask it, `errAEEventNotPermitted`.
+    static func isRefusal(_ error: any Error) -> Bool {
+        if case .rejected(-1743)? = error as? MusicObservationError { return true }
+        return (error as NSError).domain == NSOSStatusErrorDomain && (error as NSError).code == -1743
     }
 
     /// What the check before a write made ahead of a track change needs, and no more: whether Music is

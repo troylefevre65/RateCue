@@ -78,7 +78,7 @@ extension RateCueApp {
             snapshotAt: Date(),
             processIdentifier: ProcessInfo.processInfo.processIdentifier,
             menuTitle: title,
-            certainty: display.certainty.rawValue,
+            certainty: display.certaintyForOthers(monitoring: automation, refused: previous?.refused == true),
             correlationScore: resolution?.score ?? 0,
             correlatedDepth: resolution?.candidate?.rawValue,
             correlationConflict: resolution?.conflict ?? false,

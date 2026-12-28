@@ -365,7 +365,9 @@ found when the read ends, because the menu has closed by then.
 control tools appear only when the host launches the helper with
 `RATECUE_MCP_ALLOW_CONTROL=1`; that setting is the user's consent, per helper
 process. Every tool returns typed values only: no device names, paths, titles
-or free-form status text. No tool writes audio hardware. Turning `autoSwitch`
+or free-form status text. An answer has every field that the tool's output
+schema requires, and one that is not known is null. `MCPSchemaTests` holds an
+answer of each tool to its schema. No tool writes audio hardware. Turning `autoSwitch`
 on only lets RateCue's own qualified deterministic engine switch rates, with
 its existing safeguards. Turning `keepAlertsOffOutput` on only lets the app
 send macOS alerts and sound effects to the Mac's built-in output when they

@@ -126,6 +126,22 @@ public enum MCPToolset {
             llm.removeValue(forKey: "host")
             value["llm"] = llm
         }
+        return withNulls(value, for: developerOutput)
+    }
+
+    /// The encoder leaves out what is nil, such as the process of a service that does not run, and the schema requires every
+    /// field: a client that checks the answer against it would refuse the whole. So what is not known is null, as it is in the
+    /// answers of the other tools.
+    private static func withNulls(_ value: [String: Any], for schema: [String: Any]) -> [String: Any] {
+        let properties = schema["properties"] as? [String: Any] ?? [:]
+        var value = value
+        for (name, property) in properties {
+            if let inner = value[name] as? [String: Any], let property = property as? [String: Any] {
+                value[name] = withNulls(inner, for: property)
+            } else if value[name] == nil {
+                value[name] = null
+            }
+        }
         return value
     }
 
