@@ -4,7 +4,9 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
-RateCue calls out the loudness war, and says what Music's changes of level cost in bits. To open it in the middle of a track no longer changes the device. **An account that reads through the log helper** installs it once more for the first of these.
+## [0.11.4] - 2026-12-27
+
+RateCue calls out the loudness war, and says what Music's changes of level cost in bits. To open it in the middle of a track no longer changes the device. It gives a remote what it needs to ask before a song put next makes the music louder. The update from 0.11.3 keeps the signature. **An account that reads through the log helper** installs it once more for the first of these, and all else works without it. The build number goes from 40 to 41.
 
 ### Added
 
@@ -672,6 +674,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.11.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.4
 [0.11.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.3
 [0.11.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.2
 [0.11.1]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.1
