@@ -66,7 +66,7 @@ How much louder it gets depends on how far Music had turned it down. By arithmet
 **So look at the menu bar before you put a song next while a station plays. If a violet ↓ stands after the format, turn your amplifier down first.** RateCue shows the arrow only while one of its switching options is on.
 
 - **In Music's own window nothing asks you first.** RateCue learns of the song from Music's log, when the music is louder already, and it changes nothing in Music.
-- **A remote can ask.** RateCue tells other programs the level, so an app can warn you before it puts the song next. RateCue Remote's app for Android asks from version 0.3.2 on, which was not out yet on Dec 27, 2026.
+- **A remote can ask.** RateCue tells other programs the level, so an app can warn you before it puts the song next. RateCue Remote's app for Android asks from version 0.3.2 on.
 
 It was seen three times, in Music's log on a Mac mini with macOS 27.3.1 and Music 1.7.3. The track that was playing went to 100% each time: from 58% and from 73% on Dec 26, 2026, and from 71% on Dec 27. That is 4.7, 2.7 and 3.0 dB. A listener heard the first. Nobody has put a song next at 32%, or in a pause. What happens with Sound Check turned on in Music's settings is not known either.
 
