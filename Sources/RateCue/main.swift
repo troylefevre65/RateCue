@@ -38,22 +38,6 @@ struct AppliedDecoderEvidence: Equatable {
     let report: DecoderLifecycleTracker.Stamp
 }
 
-/// A format written ahead of a predicted track boundary, kept until Music confirms or contradicts it.
-struct PredictiveSwitch {
-    let lifecycle: String
-    let endingTrackID: String
-    let boundary: TimeInterval
-    let firedAt: TimeInterval
-    let previousRate: Int
-    let previousDepth: Int?
-    let summary: String
-    /// Whether it was written on a skip or a step back, and not at the track's predicted end.
-    let onCommand: Bool
-    /// The end Music's file player scheduled for the ending track, when the write was made by it.
-    /// Nil for a write made by the `finish` Music gives, and for one made on a skip or a step back.
-    var filePlayerEnd: Double?
-}
-
 /// The timing of the last predicted write, published in the snapshot until the next one replaces it.
 struct PredictedSwitchRecord {
     var timing: MenuDiagnosticsSnapshot.PredictedSwitch

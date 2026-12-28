@@ -273,6 +273,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`Sources/RateCuePlatform/AudioHardware.swift`](Sources/RateCuePlatform/AudioHardware.swift) | Core Audio device, stream and process reads, and the three write functions. |
 | [`Sources/RateCuePlatform/AudioChangeMonitor.swift`](Sources/RateCuePlatform/AudioChangeMonitor.swift) | Core Audio property listeners and the gate that wakes the refresh loop. |
 | [`Sources/RateCuePlatform/MIDISetupSwitcher.swift`](Sources/RateCuePlatform/MIDISetupSwitcher.swift) | The beta switcher: decision, deadline, write, readback, continuity check and predictive timing. |
+| [`Sources/RateCuePlatform/PredictiveSwitch.swift`](Sources/RateCuePlatform/PredictiveSwitch.swift) | What becomes of a format written ahead of a track change: confirmed, superseded, cancelled, or given back, and to which device. |
 | [`Sources/RateCuePlatform/PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift), [`RateConfirmation.swift`](Sources/RateCuePlatform/RateConfirmation.swift) | One combined observation of playback, route and devices; readback polling after a write. |
 | [`Sources/RateCuePlatform/SwitchTrial.swift`](Sources/RateCuePlatform/SwitchTrial.swift), [`QualificationFixtures.swift`](Sources/RateCuePlatform/QualificationFixtures.swift), [`PCMComparison.swift`](Sources/RateCuePlatform/PCMComparison.swift) | Hardware trials, synthetic fixtures, and offline sample comparison. |
 | [`Sources/RateCuePlatform/MenuDiagnostics.swift`](Sources/RateCuePlatform/MenuDiagnostics.swift), [`AppExchange.swift`](Sources/RateCuePlatform/AppExchange.swift) | The `menu-status.json` snapshot and the request and response channel. |
@@ -1557,7 +1558,13 @@ happens before Music shows the next track, so it is confirmed afterwards by
 that track's decoder report; a different report leads to a normal corrective
 write. If the track change does not happen, because the listener seeks back
 for example, RateCue restores the previous format, a second after the write at
-the earliest. A write on a skip or a step back is given longer, for the reason
+the earliest. It does so only on the device it wrote to, and only while a look
+begun after the write finds it at what was written. A device that somebody has
+set since, in Audio MIDI Setup for example, is left as it is. When another
+output device is chosen meanwhile, the write is settled at once: the former
+device is left as it is, and the one chosen is weighed for the track that plays.
+`PredictiveSwitch.resolution` decides all of this, and up to 0.11.4 neither was
+looked at. A write on a skip or a step back is given longer, for the reason
 under **When a skip is taken to have come to nothing** below. In the recorded data the
 boundary fell within 0.25 s of the prediction for 251 of 259 uninterrupted
 natural transitions. In a first informal run against a DAC with a 150 ms lead,
@@ -3803,6 +3810,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 | [`DecoderLifecycleTests.swift`](Tests/RateCueTests/DecoderLifecycleTests.swift) | The parser and the lifecycle tracker. |
 | [`StreamDropTests.swift`](Tests/RateCueTests/StreamDropTests.swift) | A track Music drops to a lossy stream and takes back up, from Music's records of Dec 26, 2026, with no track metadata: what counts as a drop, that the device is left as it is, and `droppedFrom` in the snapshot and in `ratecue_get_format`. |
 | [`StreamStepUpTests.swift`](Tests/RateCueTests/StreamStepUpTests.swift) | Switch for the Stream Music Steps Up To: the record Music logs when it chooses a stream, what the tracker keeps of it, and the wait for Music to take up the stream it set aside. [`StreamChoiceFixtures.swift`](Tests/RateCueTests/StreamChoiceFixtures.swift) has the records Music logged for one item, with no track metadata. |
+| [`PredictiveSwitchTests.swift`](Tests/RateCueTests/PredictiveSwitchTests.swift) | What becomes of a format written ahead of a track change: when the device gets back what it had, that another device never does, nor one that somebody else has set since, and that nothing is written once the switcher was turned off while the pause waits. |
 | [`TrackEndHoldTests.swift`](Tests/RateCueTests/TrackEndHoldTests.swift) | Pause Music While the Device Switches, at a track's end: when the pause goes out, when Music is moved to the end of the track it holds, and that it is not moved to an end that is not its own `finish`. |
 | [`MusicLogHelperTests.swift`](Tests/RateCueTests/MusicLogHelperTests.swift) | The log helper: what is installed as root, what the daemon does, and how RateCue reads its file, with stand-ins for `log`, `chown` and `launchctl`. Nothing in it runs as root. |
 | [`KeptLabelsTests.swift`](Tests/RateCueTests/KeptLabelsTests.swift) | The stream labels kept between runs: what is kept, what a label read back may do, the file, and the values `menu-status` and the MCP tool `ratecue_get_format` give for them. |
