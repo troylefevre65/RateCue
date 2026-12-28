@@ -2,14 +2,14 @@
 
 Apple Music on the Mac plays Lossless and Hi-Res Lossless at 44.1 to 192 kHz, and leaves the output device at whatever rate it was last set to. Everything else is resampled to that rate without a word. A small family of projects exists to fix this. This page says where RateCue sits among them, what it does differently, and where the others are ahead.
 
-It was compiled on 29 November 2026 from each project's own README or product page, linked below. Those projects move quickly, so check the source before relying on a detail here. Corrections are welcome as an [issue](https://github.com/troylefevre65/RateCue/issues).
+It was compiled on 29 November 2026 from each project's own README or product page, linked below. Those projects move quickly, so check the source before relying on a detail here. What the page says of RateCue was gone through again on 28 December 2026, for 0.11.4. Corrections are welcome as an [issue](https://github.com/troylefevre65/RateCue/issues).
 
 ## The short version
 
 - **RateCue tells you how it knows.** A format is green only when separate parts of Music agree on it, amber when it is an estimate, and a dash when it is unknown. Most tools show one number.
 - **It knows what is coming.** Music buffers the next track early and logs the format it chose. RateCue shows that before the track starts.
-- **It treats bit depth as part of the format.** The depth comes from the same decoder record as the rate, and the device is never set narrower than the source.
-- **It stays out of the audio.** No driver, no tap, no exclusive lock, no pausing your music. It reads, and it changes the one device setting you could change yourself in Audio MIDI Setup.
+- **It treats bit depth as part of the format.** The depth comes from the same decoder record as the rate, and the device is not set narrower than the source while it offers anything as wide.
+- **It stays out of the audio.** No driver, no tap, no exclusive lock. It reads, and what it changes you could change yourself: the device's format in Audio MIDI Setup, once you turn that on, and the device that macOS plays its alerts through. As it ships it does not pause your music either. One option, off by default, does so while the device switches.
 - **It is the youngest and least proven of the group.** One Mac with a DAC and one without, a notarized download only since 0.9.4, and no bit-perfect claim.
 
 ## Four ways to solve the problem
@@ -23,7 +23,7 @@ The projects differ most in what they put between Music and the DAC.
 | **Take over the output path** | The tool itself. Music plays to a virtual device or into a tap, and the tool plays the samples to the DAC, often holding it exclusively. | A driver install or a capture permission, sometimes other apps shut out of the DAC, and a new component that every sample passes through. | Nativerate's Exclusive Mode, LosslessCompanion's Hog mode, and the EQ and volume stages of SyncHz, Hertzwise, HiFi Companion and MusEQ |
 | **Replace the player** | A different player altogether. | Apple Music's catalog is not available in it. | Audirvana, Roon; mac2roon bridges Music into Roon through a virtual device |
 
-RateCue is firmly in the first row, and means to stay there. Matching a DAC to a track is a matter of changing one setting at the right moment. Standing a driver between Music and the DAC to do it is eating cereal with a shovel.
+RateCue is firmly in the first row as it ships, and means to stay there. One beta option, off by default, borrows the pause of the second row for the moment a track ends. Matching a DAC to a track is a matter of changing one setting at the right moment. Standing a driver between Music and the DAC to do it is eating cereal with a shovel.
 
 That is a judgment about RateCue's goal, not about theirs. The tools in the third row take over the path to get things RateCue does not attempt: an exclusively held, integer-format output that can be shown to be bit-exact, no wrong-rate audio at the start of a track, or an equalizer. If you want those, a shovel is the right tool. See [where the others are ahead](#where-the-others-are-ahead).
 
@@ -41,7 +41,7 @@ That is a judgment about RateCue's goal, not about theirs. The tools in the thir
 | [LosslessCompanion](https://github.com/Talon-Lee/LosslessCompanion) | GPL-3.0. macOS 26+, build from source. | Not stated in its README. | A companion player. Local files play exclusively with a checksum after every track; for streams the DAC's rate follows the song, and Hog mode bridges Music through a virtual device (adapted from BlackHole) into the exclusively held DAC. | In Hog mode, yes. Installing the device restarts `coreaudiod`. |
 | [MusEQ](https://museq-app.com/bit-perfect-apple-music) | Commercial subscription. Source and license not stated. macOS 14+. | Not stated. | Says it switches the device "before the next sample plays", uses exclusive-mode Core Audio "when possible", and adds a headphone EQ. States no virtual driver. No measurements are published. | With the EQ on, by its own description. How it reaches exclusive mode is not stated. |
 | [Windows Lossless Switcher](https://github.com/jordanmgibson/WindowsLosslessSwitcher) | GPL-3.0. Windows. | Looks the track up in Apple Music's web catalog; falls back to the cached file. | Sets the Windows playback device's format. | No |
-| **RateCue** | GPL-3.0-only. macOS 15+, development preview, a download for each release, signed with a Developer ID and notarized from 0.9.4. | Follows Music's decoder records through `log stream`, attributes each to a track, and cross-checks it against the variant Music buffered and Music's own track rate. | Shows the format with its certainty and the next track's format. Optionally sets the device's sample rate and bit depth, guarded and with readback. | No |
+| **RateCue** | GPL-3.0-only. macOS 15+, development preview, a download for each release, signed with a Developer ID and notarized from 0.9.4. | Follows Music's decoder records through `log stream`, attributes each to a track, and cross-checks it against the variant Music buffered and Music's own track rate. | Shows the format with its certainty and the next track's format, and says how a track was mastered and what Music does to its level. Optionally sets the device's sample rate and bit depth, guarded and with readback. | No |
 
 Also in the family: [Spectrum Scope](https://github.com/en96321/Spectrum-Scope), a spectrum visualizer with a rate switcher built in; forks of LosslessSwitcher for [macOS 27](https://github.com/cchen7/LosslessSwitcher) and for [Tidal](https://github.com/smrichards/LosslessSwitcher-TIDAL); and [mac2roon](https://github.com/diro/mac2roon), which streams Music into a Roon zone.
 
@@ -68,13 +68,20 @@ Because it reads the buffering record, RateCue shows the next track's format as 
 
 ### Bit depth is part of the format
 
-RateCue takes the bit depth from the same decoder record as the rate, and cross-checks both. When it sets the device, it writes one of the formats the device itself advertises, so rate and depth change together. It uses the source depth when the device offers it, otherwise the narrowest wider one, which carries the samples unchanged. It never picks a narrower one while a wider one is available.
+RateCue takes the bit depth from the same decoder record as the rate, and cross-checks both. When it sets the device, it writes one of the formats the device itself advertises, so rate and depth change together. It uses the source depth when the device offers it, otherwise the narrowest wider one, which carries the samples unchanged. It never picks a narrower one while a wider one is available. One option, off by default, selects at least 24 bits for a track whose level Music changes, to reduce the risk of losing precision.
 
 ### It stays out of the audio
 
-In normal use RateCue asks for one permission: Automation, to read what Music is playing. It installs no driver, creates no virtual or aggregate device, taps no audio, takes no exclusive lock on the DAC, and sends Music no playback commands. It needs no microphone or audio-recording permission, because no audio passes through it. Like every log-reading tool here, it needs an account that can read the system log, in practice an administrator.
+In normal use RateCue asks for one permission: Automation, to read what Music is playing. It installs no driver, creates no virtual or aggregate device, taps no audio, takes no exclusive lock on the DAC, and sends Music no playback commands. It needs no microphone or audio-recording permission, because no audio passes through it. Like every log-reading tool here, it needs an account that can read the system log, in practice an administrator. For a standard account RateCue has [a log helper](INSTALL.md#the-log-helper-for-an-account-that-is-not-an-administrator), which takes an administrator's password to install.
 
-One optional feature goes further and is off by default: a beta reader of Music's Lossless panel, which needs Accessibility access and opens that panel to read it.
+Two optional features go further. Both are in beta and off by default:
+
+- **Pause Music While the Device Switches** sends Music commands: a pause about a tenth of a second before a track ends, and a play once the device has changed. In between it moves Music to the end of that track as a rule, so that the rest of it is not heard after the silence.
+- **Automatically Read Music Panel** needs Accessibility access, and opens Music's Lossless panel to read it.
+
+Otherwise Music gets a playback command from RateCue only when you ask for one, at the command line or through the MCP control tool.
+
+One option that is on by default changes a setting of macOS's: **Keep Alerts Off the Output Device** sends alerts and sound effects to the Mac's own speakers where they would come out of your DAC. You can turn it off.
 
 It uses no private frameworks. LosslessSwitcher, SyncHz and Hertzwise use MediaRemote, which Apple does not publish, for track changes.
 
@@ -86,7 +93,7 @@ Switching is off by default. When it is on, RateCue writes only when Music is co
 
 ### It measures itself
 
-RateCue has a companion, [StreamWatch](https://github.com/troylefevre65/StreamWatch), that records every track on a listening Mac and compares what each method said. The detection in this release was replayed against two days of those records before it shipped, and the [developer and engineer guide](DEVELOPER-ENGINEER.md#format-three-records-in-the-unified-log) and [plan](PLAN.md) publish the numbers, including the misses. The same executable is a command-line tool with JSON output, so anyone can check a claim.
+RateCue has a companion, [StreamWatch](https://github.com/troylefevre65/StreamWatch), that records every track on a listening Mac and compares what each method said. The way RateCue ties a format to its track was replayed against two days of those records, 398 track starts, before it shipped in November 2026, and the [developer and engineer guide](DEVELOPER-ENGINEER.md#format-three-records-in-the-unified-log) and [plan](PLAN.md) publish the numbers, including the misses. The same executable is a command-line tool with JSON output, so anyone can check a claim.
 
 ## Where the others are ahead
 

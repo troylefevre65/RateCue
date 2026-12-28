@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **The [comparison page](COMPARISON.md) no longer promises more than RateCue does.** It said that RateCue does not pause your music and sends Music no commands. With **Pause Music While the Device Switches** on it does; that option is in beta and off by default. The page names it now, and the one for 24 bits, the one that keeps alerts off your DAC, and the log helper for a standard account. The [developer and engineer guide](DEVELOPER-ENGINEER.md) says the same of the commands. What RateCue does is as it was.
+
 ## [0.11.4] - 2026-12-27
 
 RateCue calls out the loudness war, and says what Music's changes of level cost in bits. To open it in the middle of a track no longer changes the device. It gives a remote what it needs to ask before a song put next makes the music louder. The update from 0.11.3 keeps the signature. **An account that reads through the log helper** installs it once more for the first of these, and all else works without it. The build number goes from 40 to 41.
@@ -34,9 +38,10 @@ All of this is checked by tests, with Music's own record of the loudest of those
 
 Seen since the release. On Dec 27, 2026, the 0.11.4 download replaced 0.11.3 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.11.3. No setting changed on either. On the Mac mini the update took one second, inside a station's track, and Music played on through it.
 
-- **How each track was mastered:** `menu-status` had it for the first four tracks there as Music's log has it. The third was the first of the loudness war, at −9.0 LUFS, with 22.8 of its 24 bits at the device by the arithmetic. StreamWatch's page named that one.
+- **How each track was mastered:** `menu-status` had it for the first four tracks there as Music's log has it. The third was the first of the loudness war, at −9.0 LUFS, with 22.8 of its 24 bits at the device by the arithmetic. StreamWatch's page named that one. The first dynamic master came at 9:17 PM that evening, at −17.0 LUFS with its highest peak 16.8 dB above that.
+- **The level of a paused track:** `menu-status` kept it in each of the first four pauses.
 - **A song put next made the music louder, as [the FAQ](FAQ.md#why-did-the-music-get-louder-when-i-put-a-song-next) says.** The track that was playing went from 71% to 100%, which is 3.0 dB up. The station's next track began at 100%, and went down by 7.0 dB after 0.4 seconds.
-- **Not seen yet:** the new lines and texts on a screen, a dynamic master, the level in a pause, and RateCue opened in the middle of a 16-bit track that has the device at 24 bits.
+- **Not seen yet:** the new lines and texts on a screen, and RateCue opened in the middle of a 16-bit track that has the device at 24 bits.
 
 ## [0.11.3] - 2026-12-27
 
