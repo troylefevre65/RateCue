@@ -34,11 +34,11 @@ public enum MenuToolTips {
             + "of silence.",
         "toggleMIDIMatchBitDepth": "Sets the device's bit depth along with its sample rate. Turned on while a "
             + "track plays, it acts at once, with a moment of silence.",
-        "toggleMIDIDepthRoom": "Music turns the tracks of a station down or up, and what comes of that is rounded to "
-            + "the device's bit depth. With this on, such a track gives the device at least \(DepthRoom.bitDepth) bits, "
-            + "so that nothing of a 16-bit track is rounded away. The device is then not at the track's own bit "
-            + "depth. A track Music leaves alone has its own. A click acts at once, with a moment of silence. It "
-            + "needs Match Bit Depth.",
+        "toggleMIDIDepthRoom": "When Music adjusts playback level, the resulting samples may require more precision "
+            + "than the original recording's bit depth. With this option enabled, RateCue selects at least "
+            + "\(DepthRoom.bitDepth)-bit output when available to reduce the risk of losing precision during output "
+            + "conversion. Tracks without level adjustment retain their native bit depth. Changing the device format "
+            + "may briefly interrupt playback. It needs Match Bit Depth.",
         "selectPredictiveLead": "When the device changes for the next track. Off: once Music's decoder reports the "
             + "new track. Otherwise: this long before the current track is predicted to end, and at once when "
             + "Music is told to skip or go back. With Pause Music While the Device Switches on, a change made "

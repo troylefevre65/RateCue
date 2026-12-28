@@ -295,30 +295,32 @@ struct TrackMasterTests {
             "The loudness of this track is −6.0 LUFS, as an average over the whole of it. That is 10.0 dB louder than the "
                 + "−16 LUFS to which Music brings the tracks of a station. Its highest peak stands only 6.8 dB above that "
                 + "average, and goes 0.8 dB over full scale between two samples. In its loudest three seconds it is at "
-                + "−2.5 LUFS, with only 3.3 dB from there to the highest peak.\n\nWhat that costs: no sample can be larger "
-                + "than full scale. "
+                + "−2.5 LUFS, with only 3.3 dB from there to the highest peak.\n\nWhat that costs, as a rule: no sample can be "
+                + "larger than full scale, so a track is made this loud by pressing its peaks down"
         ))
-        #expect(loud.detail.contains("What was pressed out is not in the file. No sample rate and no bit depth gives it back, and nor does turning the track down."))
+        #expect(loud.detail.contains("What is pressed out is not in the file. No sample rate and no bit depth gives it back, and nor does turning the track down."))
         let dynamic = try Self.master(-17.25, -0.375, -13).explanation
         #expect(dynamic.title == "Dynamic master: −17.3 LUFS")
         #expect(dynamic.detail.hasPrefix(
             "The loudness of this track is −17.3 LUFS, as an average over the whole of it. Its highest peak stands 16.9 dB "
                 + "above that average, 0.4 dB under full scale. In its loudest three seconds it is at −13.0 LUFS, with 12.6 dB "
-                + "from there to the highest peak.\n\nWhat that says: "
+                + "from there to the highest peak.\n\nWhat that says, as a rule: "
         ))
         let other = try Self.master(-12.75, 0).explanation
         #expect(other.title == "Mastered at −12.8 LUFS")
-        #expect(other.detail.contains("12.8 dB above that average, at full scale.\n\nWhat that says: "))
+        #expect(other.detail.contains("12.8 dB above that average, at full scale.\n\nWhat that says, as a rule: "))
         // With nothing known of the peaks nothing is said of them.
         let bare = try Self.master(-6).explanation
-        #expect(bare.detail.contains("the tracks of a station.\n\nWhat that costs: "))
+        #expect(bare.detail.contains("the tracks of a station.\n\nWhat that costs, as a rule: "))
         let quiet = try Self.master(-6, nil, -2.5).explanation
         #expect(quiet.detail.contains("In its loudest three seconds it is at −2.5 LUFS.\n\n"))
         for text in [loud.detail, dynamic.detail, other.detail] {
             // The limits, whose numbers it is, and what they do not say.
             #expect(text.contains("RateCue speaks of the loudness war from −9 LUFS on. It calls a master dynamic when its peaks stand 14 dB or more above the average and 8 dB or more above the loudest three seconds."))
-            #expect(text.contains("The numbers are Music's own, from its log."))
+            #expect(text.contains("The numbers are Music's own, from its log, and RateCue measures nothing."))
             #expect(text.contains("nothing about how good the master is otherwise"))
+            // What is true of loud masters as a rule is not told as if it had been seen of this one.
+            #expect(text.contains("They say how much room the peaks have, not how that came about, since a steady sound has small peaks by nature,"))
             #expect(text.contains("The format on display is the track's, whatever they say."))
             #expect(!text.lowercased().contains("bit-perfect"))
         }
@@ -401,15 +403,15 @@ struct TrackMasterTests {
         #expect(MusicLevel.menuTitle(for: 0.316, rateCueSwitches: true) == "↓ Music Turns This Track Down to 32%…")
         #expect(MusicLevel.menuTitle(for: 0.316, rateCueSwitches: false, bits: lost) == nil)
         let less = try #require(MusicLevel.warning(for: 0.316, rateCueSwitches: true, bits: lost)).detail
-        #expect(less.contains("closer to the DAC's own noise. Of this track's 16 bits, 14.3 get through to the device. At Least 24 Bits "))
+        #expect(less.contains("closer to the DAC's own noise. By arithmetic, not by a measurement, 14.3 of this track's 16 bits get through to the device. At Least 24 Bits "))
         let all = try #require(MusicLevel.warning(for: 0.316, rateCueSwitches: true, bits: room)).detail
-        #expect(all.contains("closer to the DAC's own noise. The device has 24 bits now, which is room for all 16 of this track's. At Least 24 Bits "))
+        #expect(all.contains("closer to the DAC's own noise. The device has 24 bits now, which by arithmetic is room for all 16 of this track's. At Least 24 Bits "))
         // Turned up, a track loses nothing by it. What a device with fewer bits than the track leaves off is no cost of the level's.
         let up = Self.bits(1.286, 24, on: 16)
         #expect(up?.isLess == true)
         #expect(MusicLevel.menuTitle(for: 1.286, rateCueSwitches: true, bits: up) == "↑ Music Turns This Track Up to 129%…")
         let louder = try #require(MusicLevel.warning(for: 1.286, rateCueSwitches: true, bits: up)).detail
-        #expect(louder.contains("rounded to the device's bit depth. At Least 24 Bits "))
+        #expect(louder.contains("than the recording's bit depth. At Least 24 Bits "))
     }
 
     // MARK: - menu-status and the MCP helper
@@ -460,5 +462,25 @@ struct TrackMasterTests {
         }
         let required = try #require(FormatOutput.schema["required"] as? [String])
         #expect(Set(required).isSuperset(of: ["masterLoudness", "masterTruePeak", "masterLoudestPassage", "bitsKept"]))
+    }
+
+    /// The snapshot is a file. What the tool reads there need not have come from `TrackMaster`, which takes no such numbers.
+    @Test func theFormatToolRefusesAMasterThatNoTrackCanHave() throws {
+        func output(_ change: [String: Double?]) throws -> [String: Any] {
+            let data = try JSONEncoder().encode(snapshot(Self.master(-6, 0.84375, -2.5)))
+            var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            for (name, value) in change { fields[name] = value }
+            let edited = try JSONSerialization.data(withJSONObject: fields)
+            return try FormatOutput.make(JSONDecoder().decode(MenuDiagnosticsSnapshot.self, from: edited))
+        }
+        // A loudness is enough by itself.
+        let alone = try output(["masterTruePeak": nil, "masterLoudestPassage": nil])
+        #expect(alone["masterLoudness"] as? Double == -6)
+        #expect(alone["masterTruePeak"] is NSNull)
+        let changes: [[String: Double?]] = [
+            ["masterLoudness": nil, "masterLoudestPassage": nil], ["masterLoudness": nil, "masterTruePeak": nil],
+            ["masterLoudness": 0], ["masterLoudness": -70.5], ["masterTruePeak": 12.5], ["masterLoudestPassage": 6.5]
+        ]
+        for change in changes { #expect(throws: SnapshotError.self, "\(change)") { _ = try output(change) } }
     }
 }

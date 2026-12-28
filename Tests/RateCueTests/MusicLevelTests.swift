@@ -495,7 +495,8 @@ struct MusicLevelTests {
         #expect(down.detail.contains("Music's volume slider does not show it."))
         // The format on display is not withdrawn: it is still the track's.
         #expect(down.detail.contains("The rate and bit depth RateCue shows are still the track's"))
-        #expect(down.detail.contains("which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise."))
+        // Why it can matter is a reason, and is said as one.
+        #expect(down.detail.contains("Why it can matter: the changed samples may need more precision than the recording's bit depth. On a device set to that depth the quietest detail can be lost, and the music sits closer to the DAC's own noise. At Least 24 Bits "))
         #expect(down.detail.contains("Music calls this Sound Check, and does it to every track while Sound Check is on in its settings, under Playback."))
         #expect(down.detail.contains("To the tracks of a station it does the same while Sound Check is off, and RateCue knows of no setting that stops that."))
         #expect(down.detail.contains("Played from its album or from a playlist, with Sound Check off, the track is left alone."))
@@ -503,11 +504,11 @@ struct MusicLevelTests {
         let up = try #require(MusicLevel.warning(for: 1.288, rateCueSwitches: true))
         #expect(up.title == "Music turns this track up to 129%")
         #expect(up.detail.contains("by 1.288, which makes it 2.2 dB louder"))
-        #expect(up.detail.contains("the changed samples are rounded to the device's bit depth. At Least 24 Bits When Music Changes the Level, "))
-        // What there is to do about the rounding is said in both, and beside the volume slider.
+        #expect(up.detail.contains("the changed samples may need more precision than the recording's bit depth. At Least 24 Bits When Music Changes the Level, "))
+        // What there is to do about it is said in both, and beside the volume slider.
         let slider = try #require(MusicVolume.warning(for: 58, rateCueSwitches: true))
         for text in [down.detail, up.detail, slider.detail] {
-            #expect(text.contains(". At Least 24 Bits When Music Changes the Level, an option under MIDI Setup Switcher that is off by default, gives the device the bits for what comes of it, so that the rounding stays below what a 16-bit recording holds. The device is then not at the track's own bit depth.\n"))
+            #expect(text.contains(". At Least 24 Bits When Music Changes the Level, an option under MIDI Setup Switcher that is off by default, selects at least 24-bit output for such a track when available, to reduce the risk of losing precision. The device is then not at the track's own bit depth.\n"))
         }
         #expect(!up.detail.contains("quietest detail"))
         for text in [down.detail, up.detail, MusicLevel.toolTip] { #expect(!text.lowercased().contains("bit-perfect")) }

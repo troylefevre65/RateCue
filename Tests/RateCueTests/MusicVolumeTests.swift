@@ -44,7 +44,7 @@ struct MusicVolumeTests {
         #expect(warning.title == "Music's digital volume is at 70%")
         // It says what a digital control does to the samples, and why full scale matters to the sound.
         #expect(warning.detail.contains("It is a digital control: Music turns the audio down by making every sample smaller, before the audio reaches your output device."))
-        #expect(warning.detail.contains("rounded to the device's bit depth"))
+        #expect(warning.detail.contains("the smaller samples may need more precision than the recording's bit depth. On a device set to that depth the quietest detail can be lost"))
         #expect(warning.detail.contains("closer to the DAC's own noise"))
         #expect(warning.detail.contains("Only at full scale does this control leave the samples alone."))
         // The format on display is not withdrawn: it is still the track's.
@@ -72,7 +72,7 @@ struct MusicVolumeTests {
     @Test func restingOnTheMenuLineSaysWhyFullScaleMatters() {
         let hover = MusicVolume.toolTip
         #expect(hover.hasPrefix("A digital volume control turns music down by making every sample smaller."))
-        #expect(hover.contains("rounded to the device's bit depth, which can discard the quietest detail"))
+        #expect(hover.contains("They may then need more precision than the recording's bit depth, so the quietest detail can be lost"))
         #expect(hover.contains("closer to the DAC's own noise"))
         #expect(hover.contains("At full scale, 100%, Music's control leaves the samples alone"))
         // It is the reason and the remedy, at a length a tooltip can carry, and it promises nothing more.

@@ -55,9 +55,9 @@ public enum MusicVolume {
 
     /// What the menu line shows when the pointer rests on it: why full scale matters to the sound.
     public static let toolTip = "A digital volume control turns music down by making every sample smaller. "
-        + "The result is rounded to the device's bit depth, which can discard the quietest detail in the "
-        + "recording, and the music sits closer to the DAC's own noise. At full scale, 100%, Music's control "
-        + "leaves the samples alone, so set the listening level on your DAC or amplifier."
+        + "They may then need more precision than the recording's bit depth, so the quietest detail can be lost, "
+        + "and the music sits closer to the DAC's own noise. At full scale, 100%, Music's control leaves the "
+        + "samples alone, so set the listening level on your DAC or amplifier."
 
     /// What the menu line explains. Nil at full scale, when the volume is not known, and while RateCue
     /// only shows the format.
@@ -66,7 +66,7 @@ public enum MusicVolume {
         return ("Music's digital volume is at \(volume)%", """
             Music has its own volume control, separate from the Mac's volume, and it is below full scale. It is a digital control: Music turns the audio down by making every sample smaller, before the audio reaches your output device. The rate and bit depth RateCue shows are still the track's, but the device is sent a quieter copy of the track and not the samples Music decoded.
 
-            Why full scale matters: the smaller samples are rounded to the device's bit depth, which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise. Only at full scale does this control leave the samples alone. \(DepthRoom.explanation)
+            Why full scale matters: the smaller samples may need more precision than the recording's bit depth. On a device set to that depth the quietest detail can be lost, and the music sits closer to the DAC's own noise. Only at full scale does this control leave the samples alone. \(DepthRoom.explanation)
 
             Set the slider in Music's window to full and set the listening level on your DAC or amplifier. RateCue does not change Music's volume.
             """)
