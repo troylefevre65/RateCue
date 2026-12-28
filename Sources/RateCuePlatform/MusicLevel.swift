@@ -60,12 +60,12 @@ public enum MusicLevel {
             + (isDown(level) ? "quieter" : "louder")
     }
 
-    /// The line in the menu, which begins with the arrow the menu bar shows, and says what the track loses
-    /// of its bits where it loses any. Nil at 100%, when the level is not known, and while RateCue only shows
-    /// the format.
+    /// The line in the menu, which begins with the arrow the menu bar shows, and says what a track that is
+    /// turned down loses of its bits, where it loses any. Nil at 100%, when the level is not known, and while
+    /// RateCue only shows the format.
     public static func menuTitle(for level: Double?, rateCueSwitches: Bool, bits: LevelBits? = nil) -> String? {
         guard let arrow = arrow(for: level, rateCueSwitches: rateCueSwitches), let level else { return nil }
-        let costs = bits.map { $0.isLess ? ": \($0.text) Bits Get Through" : "" } ?? ""
+        let costs = bits.map { isDown(level) && $0.isLess ? ": \($0.text) Bits Get Through" : "" } ?? ""
         return "\(arrow.symbol) Music Turns This Track \(isDown(level) ? "Down" : "Up") to \(rounded(level))%\(costs)…"
     }
 
@@ -80,10 +80,11 @@ public enum MusicLevel {
     ) -> (title: String, detail: String)? {
         guard warns(level, rateCueSwitches: rateCueSwitches), let level else { return nil }
         let down = isDown(level)
+        let costs = bits.map { down ? " " + $0.sentence : "" } ?? ""
         return ("Music turns this track \(down ? "down" : "up") to \(rounded(level))%", """
             Music evens out the loudness of tracks. It multiplies every sample of this one by \(factor(level)), which makes it \(difference(level)), before the audio reaches your output device. Music's volume slider does not show it. The rate and bit depth RateCue shows are still the track's, but the device is not sent the samples Music decoded.
 
-            Why it matters: the changed samples are rounded to the device's bit depth\(down ? ", which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise" : "").\(bits.map { " " + $0.sentence } ?? "") \(DepthRoom.explanation)
+            Why it matters: the changed samples are rounded to the device's bit depth\(down ? ", which can discard the quietest detail in the recording, and the music sits closer to the DAC's own noise" : "").\(costs) \(DepthRoom.explanation)
 
             Music calls this Sound Check, and does it to every track while Sound Check is on in its settings, under Playback. To the tracks of a station it does the same while Sound Check is off, and RateCue knows of no setting that stops that. So the menu bar shows an arrow for it. A \(MenuBarBrand.warning) stands for something you can put right, such as Music's volume slider below 100%. Played from its album or from a playlist, with Sound Check off, the track is left alone. RateCue changes nothing in Music.
             """)

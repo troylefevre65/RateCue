@@ -363,17 +363,31 @@ struct TrackMasterTests {
         #expect(Self.bits(0.0001, 16, on: 8)?.kept == 0)
     }
 
+    /// `bitsKept` is a number whenever it is known, so that nothing in its place can only mean "not known".
+    @Test func aTrackThatIsNotTurnedDownLosesNoneTheDeviceHas() {
+        for level in [1, 0.996, 1.003, 1.286] {
+            let whole = Self.bits(level, 16, on: 16)
+            #expect(whole?.kept == 16)
+            #expect(whole?.isLess == false)
+            #expect(Self.bits(level, 16, on: 24, match: .onPurpose)?.kept == 16)
+            // A device with fewer bits than the track gets no more than its own, whatever the level.
+            #expect(Self.bits(level, 24, on: 16)?.kept == 16)
+        }
+    }
+
     @Test func nothingIsSaidOfTheBitsWhereItIsNotKnown() {
         #expect(Self.bits(0.5, 16, on: 16) != nil)
         #expect(Self.bits(0.5, 16, on: 24, match: .onPurpose) != nil)
-        // Left alone, turned up, or not known.
-        for level in [1, 0.996, 1.286, nil] as [Double?] { #expect(Self.bits(level, 16, on: 16) == nil) }
+        // No level, or none that can be one.
+        for level in [nil, 0, -0.5, 17, .nan] as [Double?] { #expect(Self.bits(level, 16, on: 16) == nil) }
         // A lossy track has no bits of its own, and the device's can be unknown.
         #expect(Self.bits(0.5, nil, on: 16) == nil)
         #expect(Self.bits(0.5, 16, on: nil) == nil)
         // Music's own volume takes more off, and by how much is not known.
-        #expect(Self.bits(0.5, 16, on: 16, volume: 80) == nil)
-        #expect(Self.bits(0.5, 16, on: 16, volume: nil) == nil)
+        for level in [0.5, 1] {
+            #expect(Self.bits(level, 16, on: 16, volume: 80) == nil)
+            #expect(Self.bits(level, 16, on: 16, volume: nil) == nil)
+        }
         // At a change of track the device can be at the format of the one before for a moment.
         #expect(Self.bits(0.5, 24, on: 16, match: .differs) == nil)
         #expect(Self.bits(0.5, 24, on: 16, match: nil) == nil)
@@ -390,6 +404,12 @@ struct TrackMasterTests {
         #expect(less.contains("closer to the DAC's own noise. Of this track's 16 bits, 14.3 get through to the device. At Least 24 Bits "))
         let all = try #require(MusicLevel.warning(for: 0.316, rateCueSwitches: true, bits: room)).detail
         #expect(all.contains("closer to the DAC's own noise. The device has 24 bits now, which is room for all 16 of this track's. At Least 24 Bits "))
+        // Turned up, a track loses nothing by it. What a device with fewer bits than the track leaves off is no cost of the level's.
+        let up = Self.bits(1.286, 24, on: 16)
+        #expect(up?.isLess == true)
+        #expect(MusicLevel.menuTitle(for: 1.286, rateCueSwitches: true, bits: up) == "↑ Music Turns This Track Up to 129%…")
+        let louder = try #require(MusicLevel.warning(for: 1.286, rateCueSwitches: true, bits: up)).detail
+        #expect(louder.contains("rounded to the device's bit depth. At Least 24 Bits "))
     }
 
     // MARK: - menu-status and the MCP helper
@@ -432,8 +452,10 @@ struct TrackMasterTests {
         #expect(output["bitsKept"] as? Double == 14.3)
         let none = try FormatOutput.make(snapshot(nil))
         for key in ["masterLoudness", "masterTruePeak", "masterLoudestPassage", "bitsKept"] { #expect(none[key] is NSNull) }
-        // As many bits as the track has are none lost, and a lossy track has none.
-        for (kept, depth) in [(16, 16), (-0.1, 16), (17, 16), (14.3, nil)] as [(Double, Int?)] {
+        // All of the track's bits are a number like any other. More than all, or any of a lossy track, is none.
+        #expect(try FormatOutput.make(snapshot(nil, bitsKept: 16))["bitsKept"] as? Double == 16)
+        #expect(try FormatOutput.make(snapshot(nil, bitsKept: 0))["bitsKept"] as? Double == 0)
+        for (kept, depth) in [(-0.1, 16), (16.1, 16), (.nan, 16), (14.3, nil)] as [(Double, Int?)] {
             #expect(throws: SnapshotError.self) { _ = try FormatOutput.make(snapshot(nil, bitsKept: kept, depth: depth)) }
         }
         let required = try #require(FormatOutput.schema["required"] as? [String])

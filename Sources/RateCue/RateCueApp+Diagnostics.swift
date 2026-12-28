@@ -150,7 +150,7 @@ extension RateCueApp {
             filePlayerCodec: currentFilePlayerCue?.codec,
             musicVolume: musicVolume,
             soundCheckLevel: MusicLevel.percent(musicLevel),
-            bitsKept: levelBits(display, sample: previous).flatMap { $0.isLess ? $0.kept : nil },
+            bitsKept: levelBits(display, sample: previous)?.kept,
             master: trackMaster,
             switchesDevice: rateCueSwitches,
             labelFromEarlierRun: display.certainty == .decoderConfirmed && confirmationRestsOnKeptLabel,
@@ -301,7 +301,7 @@ extension RateCueApp {
             Other rate switchers running: \(otherSwitchers.isEmpty ? "none" : otherSwitchers.joined(separator: ", "))
             Music digital volume: \(MusicVolume.diagnosticsText(musicVolume))
             Level of the track, by Music's Sound Check: \(MusicLevel.diagnosticsText(musicLevel))
-            Bits of the track at the device: \(levelBits(formatDisplay(), sample: previous)?.text ?? "nothing taken off, or not known")
+            Bits of the track at the device: \(levelBits(formatDisplay(), sample: previous)?.text ?? "not known")
             Master of the track: \(TrackMaster.diagnosticsText(trackMaster))
             \((resourceMeter.report?.diagnosticsLines ?? ["Processor and memory: no reading"]).joined(separator: "\n"))
             Status: \(status(sample: previous))
