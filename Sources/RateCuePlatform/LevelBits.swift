@@ -50,8 +50,7 @@ public struct LevelBits: Equatable, Sendable {
     /// What the explanation of Music's level says of it.
     var sentence: String {
         isLess
-            ? "By arithmetic, not by a measurement, \(String(text.prefix { $0 != " " })) of this track's \(track) "
-                + "bits get through to the device."
+            ? "By arithmetic \(String(text.prefix { $0 != " " })) of this track's \(track) bits get through to the device."
             : "The device has \(device) bits now, which by arithmetic is room for all \(track) of this track's."
     }
 }

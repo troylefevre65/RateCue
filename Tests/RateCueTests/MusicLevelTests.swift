@@ -495,7 +495,8 @@ struct MusicLevelTests {
         #expect(down.detail.contains("Music's volume slider does not show it."))
         // The format on display is not withdrawn: it is still the track's.
         #expect(down.detail.contains("The rate and bit depth RateCue shows are still the track's"))
-        // Why it can matter is a reason, and is said as one.
+        // What was read is told apart from what is worked out, and why it can matter is a reason, said as one.
+        #expect(down.detail.contains("RateCue read the number in Music's log. The rest is worked out from it, and nothing was measured at the device.\n\n"))
         #expect(down.detail.contains("Why it can matter: the changed samples may need more precision than the recording's bit depth. On a device set to that depth the quietest detail can be lost, and the music sits closer to the DAC's own noise. At Least 24 Bits "))
         #expect(down.detail.contains("Music calls this Sound Check, and does it to every track while Sound Check is on in its settings, under Playback."))
         #expect(down.detail.contains("To the tracks of a station it does the same while Sound Check is off, and RateCue knows of no setting that stops that."))

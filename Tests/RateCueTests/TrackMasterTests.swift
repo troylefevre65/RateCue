@@ -403,7 +403,7 @@ struct TrackMasterTests {
         #expect(MusicLevel.menuTitle(for: 0.316, rateCueSwitches: true) == "↓ Music Turns This Track Down to 32%…")
         #expect(MusicLevel.menuTitle(for: 0.316, rateCueSwitches: false, bits: lost) == nil)
         let less = try #require(MusicLevel.warning(for: 0.316, rateCueSwitches: true, bits: lost)).detail
-        #expect(less.contains("closer to the DAC's own noise. By arithmetic, not by a measurement, 14.3 of this track's 16 bits get through to the device. At Least 24 Bits "))
+        #expect(less.contains("closer to the DAC's own noise. By arithmetic 14.3 of this track's 16 bits get through to the device. At Least 24 Bits "))
         let all = try #require(MusicLevel.warning(for: 0.316, rateCueSwitches: true, bits: room)).detail
         #expect(all.contains("closer to the DAC's own noise. The device has 24 bits now, which by arithmetic is room for all 16 of this track's. At Least 24 Bits "))
         // Turned up, a track loses nothing by it. What a device with fewer bits than the track leaves off is no cost of the level's.

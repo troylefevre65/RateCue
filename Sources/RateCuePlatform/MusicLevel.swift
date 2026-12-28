@@ -82,7 +82,7 @@ public enum MusicLevel {
         let down = isDown(level)
         let costs = bits.map { down ? " " + $0.sentence : "" } ?? ""
         return ("Music turns this track \(down ? "down" : "up") to \(rounded(level))%", """
-            Music evens out the loudness of tracks. It multiplies every sample of this one by \(factor(level)), which makes it \(difference(level)), before the audio reaches your output device. Music's volume slider does not show it. The rate and bit depth RateCue shows are still the track's, but the device is not sent the samples Music decoded.
+            Music evens out the loudness of tracks. It multiplies every sample of this one by \(factor(level)), which makes it \(difference(level)), before the audio reaches your output device. Music's volume slider does not show it. The rate and bit depth RateCue shows are still the track's, but the device is not sent the samples Music decoded. RateCue read the number in Music's log. The rest is worked out from it, and nothing was measured at the device.
 
             Why it can matter: the changed samples may need more precision than the recording's bit depth.\(down ? " On a device set to that depth the quietest detail can be lost, and the music sits closer to the DAC's own noise." : "")\(costs) \(DepthRoom.explanation)
 
