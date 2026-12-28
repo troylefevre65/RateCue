@@ -311,9 +311,10 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// and a level over 100 makes it louder. Absent when nothing plays, or Music's log did not say.
     /// `musicVolume` does not show it.
     public let soundCheckLevel: Int?
-    /// How many of the current track's bits get through to the device while Music turns the track down, with
-    /// one decimal: 14.3 of the 16 in `displayBitDepth`. It is what the menu line for the level gives, and
-    /// arithmetic (`LevelBits`). Absent while all of them do, and where RateCue cannot say.
+    /// How many of the current track's bits get through to the device, as `soundCheckLevel` leaves them, with
+    /// one decimal: 14.3 of the 16 in `displayBitDepth` for a track turned down to 32%, and 16 for one that is
+    /// left alone. It is arithmetic (`LevelBits`). The menu line for the level gives it where it is not all of
+    /// them. Absent only where RateCue does not know it, as for a lossy track or with Music's volume below 100.
     public let bitsKept: Double?
     /// How the current track was mastered, as Music holds it (`TrackMaster`): how loud it is on average and
     /// in its loudest three seconds, in LUFS, and its highest peak in dB from full scale: -6, -2.5 and

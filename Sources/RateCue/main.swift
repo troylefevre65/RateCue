@@ -1152,7 +1152,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert(warning.title, detail: warning.detail)
     }
 
-    /// How many of the track's bits get through to the device while Music turns the track down.
+    /// How many of the track's bits get through to the device, as Music's level leaves them.
     func levelBits(_ display: FormatDisplay, sample: PlaybackSample?) -> LevelBits? {
         LevelBits(
             level: musicLevel, volume: musicVolume, track: display.format.depth,

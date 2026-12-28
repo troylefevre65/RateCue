@@ -168,8 +168,8 @@ public enum FormatOutput {
               (s.otherRateSwitchers ?? []).allSatisfy(OtherRateSwitchers.knownNames.contains),
               s.musicVolume.map({ MusicVolume.reading($0) != nil }) ?? true,
               s.soundCheckLevel.map({ MusicLevel.percentRange.contains($0) }) ?? true,
-              // Bits that get through are fewer than the track has.
-              s.bitsKept.map({ kept in s.displayBitDepth.map { (0..<Double($0)).contains(kept) } ?? false }) ?? true,
+              // No more bits get through than the track has.
+              s.bitsKept.map({ kept in s.displayBitDepth.map { (0...Double($0)).contains(kept) } ?? false }) ?? true,
               s.masterLoudness.map(TrackMaster.loudnessRange.contains)
                   ?? (s.masterTruePeak == nil && s.masterLoudestPassage == nil),
               s.masterLoudestPassage.map(TrackMaster.passageRange.contains) ?? true,
