@@ -308,7 +308,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let musicVolume: Int?
     /// What Music multiplies every sample of the current track by to even out its loudness, which it
     /// calls Sound Check, in percent: 100 leaves the samples alone, 58 makes the track 4.7 dB quieter,
-    /// and a level over 100 makes it louder. Absent when nothing plays, or Music's log did not say.
+    /// and a level over 100 makes it louder. In a pause it is the one Music has for the track it is paused
+    /// in, though the menu shows no level then. Absent when Music is stopped, or its log did not say.
     /// `musicVolume` does not show it.
     public let soundCheckLevel: Int?
     /// How many of the current track's bits get through to the device, as `soundCheckLevel` leaves them, with
@@ -326,7 +327,8 @@ public struct MenuDiagnosticsSnapshot: Codable, Equatable, Sendable {
     /// True while RateCue is set to change the device's format itself: MIDI Setup Switcher is on, or
     /// Auto Switch in a build that offers it. The warnings about another rate switcher, about Music's
     /// volume and about the track's level are shown only then, so with `otherRateSwitchers`,
-    /// `musicVolume` and `soundCheckLevel` this says which of them are on display.
+    /// `musicVolume` and `soundCheckLevel` this says which of them are on display. The one about the level
+    /// is there only while a track plays.
     public let switchesDevice: Bool?
     /// True when the format on display is confirmed by Music's decoder and the stream's label for it
     /// was kept from an earlier run of RateCue. False for every other display.

@@ -230,6 +230,53 @@ struct MusicLevelTests {
         #expect(tracker.level(of: Self.wdz) == 1)
     }
 
+    private static let djb = "<0x77458b7000|I/DJB.01>"
+
+    /// A track of a station on Dec 27, 2026, paused by the listener after 2 min 45 s for 85 seconds. Music made
+    /// it another queue at once, on another channel, and reported it there when it went on.
+    private static let pause = [
+        Logged("16:19:23.397577", 8_266_706, level("0x773f900a00", "0.447")),
+        Logged("16:19:23.397790", 8_266_706, ordered(djb, "track 1 from 0 to 14.4893; first to display is 0 should preroll 0")),
+        Logged("16:19:23.429971", 8_266_706, report(djb, 44_100, 16)),
+        Logged("16:19:24.614575", 8_275_736, level("0x773f900a00", "0.447")),
+        Logged("16:22:08.391550", 8_275_771, level("0x77406e1400", "0.447")),
+        Logged("16:22:08.391801", 8_275_771, ordered(djb, "track 2 from 164.707 to nan; first to display is 164.707 should preroll 0")),
+        Logged("16:23:33.266711", 8_280_598, report(djb, 44_100, 16))
+    ]
+
+    /// `menu-status` gives the level in a pause too, for a remote that is about to put a song next.
+    @Test func aPauseKeepsTheLevelOnTheQueueTheTrackGoesOnWith() throws {
+        #expect(try Self.followed(Array(Self.pause.prefix(4))).level(paused: Self.djb) == 0.447)
+        #expect(try Self.followed(Self.pause.dropLast()).level(paused: Self.djb) == 0.447)
+        #expect(try Self.followed(Self.pause).level(paused: Self.djb) == 0.447)
+        #expect(MusicLevelTracker().level(paused: Self.djb) == nil)
+    }
+
+    /// A track that followed on the queue of the one before has none of its own, until Music makes it one.
+    @Test func aTrackPausedOnTheQueueOfTheOneBeforeHasTheLevelOfThatQueue() {
+        var tracker = MusicLevelTracker()
+        tracker.ingest([
+            Self.set("one", 0, 0.5), Self.begun("A", 0.0002), Self.reported("A", 0.1),
+            Self.set("one", 199, 0.7), Self.reported("B", 200.5)
+        ])
+        #expect(tracker.level(paused: "B") == 0.7)
+        tracker.ingest([Self.set("two", 230, 0.7), Self.begun("B", 230.0002), Self.set("two", 240, 1)])
+        #expect(tracker.level(paused: "B") == 1)
+    }
+
+    /// A song put next ends the levelling of the current track. Nobody has seen yet when Music does that in a
+    /// pause. If it is done there and then, it is on the new queue, and the level given follows it. The record
+    /// for it is made up.
+    @Test func aLevelThatChangesInAPauseIsSeenBeforeTheTrackGoesOn() throws {
+        let ended = Logged("16:22:40.000000", 8_275_771, Self.level("0x77406e1400", "1.000", on: false))
+        let tracker = try Self.followed(Self.pause.dropLast() + [ended])
+        #expect(MusicLevel.percent(tracker.level(paused: Self.djb)) == 100)
+        // By the queue that played before the pause nothing has changed.
+        #expect(MusicLevel.percent(tracker.level(of: Self.djb)) == 45)
+        let gone = try Self.followed(Self.pause.dropLast() + [ended, Self.pause[6]])
+        #expect(MusicLevel.percent(gone.level(of: Self.djb)) == 100)
+    }
+
     /// An item at the rate of the one before follows on the same queue. Its level is the queue's, set
     /// 1.5 s before the item is reported, and no start stands beside it.
     @Test func anItemThatFollowsOnTheSameQueuePlaysOnItsChannel() {
@@ -539,6 +586,25 @@ struct MusicLevelTests {
     }
 
     // MARK: - menu-status and the MCP helper
+
+    /// In a pause there is a level and no format.
+    private func snapshotInAPause(level: Int?) -> MenuDiagnosticsSnapshot {
+        MenuDiagnosticsSnapshot(
+            snapshotAt: Date(timeIntervalSince1970: 1_800_000_000), processIdentifier: 123,
+            menuTitle: "RateCue", certainty: "Unknown source format", correlationScore: 0,
+            correlatedDepth: nil, correlationConflict: false, usedHighRatePrior: false,
+            correlationProvenance: [], playbackState: "paused", automaticPanelStatus: nil,
+            displayLossy: false, certaintyLevel: "unknown", musicVolume: 100, soundCheckLevel: level
+        )
+    }
+
+    @Test func theFormatToolGivesTheLevelInAPauseWithNoFormatBesideIt() throws {
+        let given = try FormatOutput.make(snapshotInAPause(level: 32))
+        #expect(given["soundCheckLevel"] as? Int == 32)
+        #expect(given["sourceRateHz"] is NSNull)
+        #expect(given["bitsKept"] is NSNull)
+        #expect(try FormatOutput.make(snapshotInAPause(level: nil))["soundCheckLevel"] is NSNull)
+    }
 
     private func snapshot(level: Int?) -> MenuDiagnosticsSnapshot {
         MenuDiagnosticsSnapshot(
