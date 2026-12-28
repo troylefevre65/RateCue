@@ -97,6 +97,32 @@ struct DeviceMatchTests {
             == "Device is at 44.1 kHz; track is 96 kHz / 24-bit")
     }
 
+    /// QA found it on Dec 28, 2026: a device with 16 bits was said to match the format of a 24-bit track.
+    /// There is nothing for RateCue to change, so the answer stands, and the words say what the device has.
+    @Test func onlyADeviceWithTheTracksOwnDepthIsSaidToHaveItsFormat() throws {
+        func words(_ track: FormatDisplay, on device: OutputDevice, matchBitDepth: Bool = true) throws -> String {
+            let match = try #require(Self.match(track, on: device, matchBitDepth: matchBitDepth))
+            #expect(match.answer == .matches)
+            return match.text
+        }
+        // It has no more to offer.
+        #expect(try words(Self.track(96_000, 24), on: Self.dac(96_000, 16, offers: [16]))
+            == "Device has the track's sample rate, with 16 bits for the track's 24")
+        // It has no fewer to offer.
+        #expect(try words(Self.track(44_100, 16), on: Self.dac(44_100, 24, offers: [24, 32]))
+            == "Device has the track's sample rate, with 24 bits for the track's 16")
+        // The listener has the depth in hand.
+        for (track, device) in [(24, 16), (16, 24), (24, 32)] {
+            #expect(try words(Self.track(44_100, track), on: Self.dac(44_100, device), matchBitDepth: false)
+                == "Device has the track's sample rate, with \(device) bits for the track's \(track)")
+        }
+        #expect(try words(Self.track(44_100, 24), on: Self.dac(44_100, 24), matchBitDepth: false) == "Device matches the track format")
+        // The device does not say which depth it has, and a lossy track has none.
+        #expect(try words(Self.track(44_100, 16), on: Self.dac(44_100, nil)) == "Device has the track's sample rate; its bit depth is not known")
+        #expect(try words(Self.track(48_000, nil), on: Self.dac(48_000, 24)) == "Device matches the track format")
+        #expect(try words(Self.track(48_000, nil), on: Self.dac(48_000, nil)) == "Device matches the track format")
+    }
+
     @Test func whereRateCueDoesNotKnowItSaysNothing() {
         let device = Self.dac(44_100, 16)
         // Nothing plays.

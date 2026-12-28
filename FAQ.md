@@ -34,7 +34,9 @@ Green means Music's own records confirm the format. RateCue can't see the sample
 
 ### Why does RateCue warn me about Music's volume?
 
-Music has its own volume slider, separate from the Mac's volume. Below 100%, it makes every sample smaller before the audio reaches your DAC. The sample rate and bit depth still match, but the DAC no longer gets the samples Music decoded. Set the slider in Music's window to full and set the listening level on your DAC or amplifier.
+Music has its own volume slider, separate from the Mac's volume. Below 100%, it makes every sample smaller before the audio reaches your DAC. The sample rate and bit depth still match, but the DAC no longer gets the samples Music decoded.
+
+**Pause the music and turn your DAC or amplifier down first,** because full scale is louder, and it is so at once. Then set the slider in Music's window to full, play, and set the listening level on your DAC or amplifier. If nothing after Music has a volume control of its own, leave the slider where the music is comfortable.
 
 RateCue shows this warning, a red ⚠ in the menu bar, only while one of its switching options is on. It never changes Music's volume.
 

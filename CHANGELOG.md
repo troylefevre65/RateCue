@@ -4,22 +4,27 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-12-28
+
+RateCue no longer writes a format after you have turned MIDI Setup Switcher off, or chosen another output device, at the last moment. It no longer says that a device with fewer bits matches the track. It tells you to turn the amplifier down before you set Music's volume to full scale. And it says why there is no format when the reason is RateCue's own. The update from 0.11.4 keeps the signature, and the log helper stays as it is. The build number goes from 41 to 42.
+
 ### Added
 
 - **`menu-status` says why there is no format when the reason is RateCue's own.** With **Monitor Apple Music** off, `certainty` reads `Monitor Apple Music is off in RateCue`. Where macOS does not let RateCue ask Music, it reads `macOS does not let RateCue ask Music what plays`. Up to 0.11.4 both read `Unknown source format`, as a track does whose format is not known yet. A person at a remote sees these words and nothing of RateCue's menu, so they could not tell what to turn on. `certaintyLevel` is `unknown` as before, and it is what a script goes by.
 
 ### Changed
 
+- **Turn the amplifier down first, says RateCue now, and then set Music's volume to full scale.** The line that begins `⚠ Music's Digital Volume` told you to set the slider in Music's window to full, and so did the FAQ and the README. None of them said that the music is louder at once. The tooltip and the explanation have the order now: pause, turn your DAC or amplifier down, set the slider, play. If nothing after Music has a volume control of its own, leave the slider where the music is comfortable.
 - **The [comparison page](COMPARISON.md) no longer promises more than RateCue does.** It said that RateCue does not pause your music and sends Music no commands. With **Pause Music While the Device Switches** on it does; that option is in beta and off by default. The page names it now, and the one for 24 bits, the one that keeps alerts off your DAC, and the log helper for a standard account. The [developer and engineer guide](DEVELOPER-ENGINEER.md) says the same of the commands. What RateCue does is as it was.
 
 ### Fixed
 
 - **Two MCP tools left out what they did not know.** `ratecue_get_streamwatch_status` and `ratecue_streamwatch_control` say in their output schema that every field is there. For a StreamWatch service that is not installed or does not run they gave no process number, and some more were missing. An assistant's host that checks an answer against the schema refuses such an answer whole. Those fields are null now, as they are in the other tools.
-
+- **A device with fewer bits than the track is no longer said to match it.** A 24-bit track on a device that offers 16 bits had **Status** read **Device matches the track format**, and so had any depth with **Match Bit Depth** off. It now reads, for example, `Device has the track's sample rate, with 16 bits for the track's 24`. `deviceMatchText` in `menu-status` and the remotes give the same words. `deviceMatch` is `matches` as before, since there is nothing for RateCue to change.
 - **A device you switched off or away from is no longer written to at the last moment.** With **Pause Music While the Device Switches** on, the pause waits for the end of the track, for up to 0.45 s. When MIDI Setup Switcher was turned off in that time, or another device chosen, RateCue wrote the format all the same. It now asks once more after the pause, writes nothing, and starts Music again.
 - **A track change that does not come gives nothing back to the wrong device.** RateCue sets the device ahead of the next track, and back when that track does not come. If another output device was chosen in between, it gave that one the format the first had had. And a format that you had set by hand meanwhile, in Audio MIDI Setup, was written over. Now only the device that RateCue set is set back, and only while it still has what RateCue wrote.
 
-The last two were found by reading the code on Dec 28, 2026, and nobody has reported either. All four are checked by tests. One of them holds an answer of each of the 14 tools to the schema that the tool gives out. **None has been seen in the running app.**
+The last three were found in a review of the code on Dec 28, 2026, and no listener has reported one of them. All of this but the wording of the pages is checked by tests. One of them holds an answer of each of the 14 tools to the schema that the tool gives out. **None of it had been seen in the running app when it was released.**
 
 ## [0.11.4] - 2026-12-27
 
@@ -704,6 +709,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.11.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.5
 [0.11.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.4
 [0.11.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.3
 [0.11.2]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.2

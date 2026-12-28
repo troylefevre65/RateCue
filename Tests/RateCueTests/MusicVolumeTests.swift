@@ -50,6 +50,11 @@ struct MusicVolumeTests {
         // The format on display is not withdrawn: it is still the track's.
         #expect(warning.detail.contains("The rate and bit depth RateCue shows are still the track's"))
         #expect(warning.detail.contains("RateCue does not change Music's volume."))
+        // Full scale is louder at once, so the amplifier comes before the slider.
+        let amplifier = try #require(warning.detail.range(of: "turn your DAC or amplifier down")).lowerBound
+        let slider = try #require(warning.detail.range(of: "set the slider in Music's window to full")).lowerBound
+        #expect(amplifier < slider)
+        #expect(warning.detail.contains("leave the slider where the music is comfortable"))
         // Full scale is not said to make playback bit-perfect: other things in Music can change the audio.
         #expect(!warning.detail.lowercased().contains("bit-perfect"))
     }
@@ -75,6 +80,7 @@ struct MusicVolumeTests {
         #expect(hover.contains("The smaller samples may need more precision than the recording's bit depth, so the quietest detail can be lost"))
         #expect(hover.contains("closer to the DAC's own noise"))
         #expect(hover.contains("At full scale, 100%, Music's control leaves the samples alone"))
+        #expect(hover.contains("turn your DAC or amplifier down first"))
         // It is the reason and the remedy, at a length a tooltip can carry, and it promises nothing more.
         #expect(hover.count < 400)
         #expect(!hover.lowercased().contains("bit-perfect"))
