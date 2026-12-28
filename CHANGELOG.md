@@ -30,7 +30,13 @@ RateCue calls out the loudness war, and says what Music's changes of level cost 
 
 - **Opening RateCue in the middle of a track no longer changes the device.** 0.11.2 set out to leave such a track alone, and 0.11.3 broke into one as it was installed on Dec 27, 2026. With **At Least 24 Bits When Music Changes the Level** on, the device had 24 bits for a 16-bit track. Three seconds after it was opened, RateCue read the track's 16 bits from Music's panel and gave the device those, with 0.11 seconds of silence. A panel reading counts from the track's own beginning now, and not from the moment RateCue is opened. And RateCue remembers from one run to the next that it gave the device those bits. The next track is set as always.
 
-All of this is checked by tests, with Music's own record of the loudest of those 86 tracks among them. **None of it has been seen in the running app yet.**
+All of this is checked by tests, with Music's own record of the loudest of those 86 tracks among them. **None of it had been seen in the running app when it was released.**
+
+Seen since the release. On Dec 27, 2026, the 0.11.4 download replaced 0.11.3 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.11.3. No setting changed on either. On the Mac mini the update took one second, inside a station's track, and Music played on through it.
+
+- **How each track was mastered:** `menu-status` had it for the first four tracks there as Music's log has it. The third was the first of the loudness war, at −9.0 LUFS, with 22.8 of its 24 bits at the device by the arithmetic. StreamWatch's page named that one.
+- **A song put next made the music louder, as [the FAQ](FAQ.md#why-did-the-music-get-louder-when-i-put-a-song-next) says.** The track that was playing went from 71% to 100%, which is 3.0 dB up. The station's next track began at 100%, and went down by 7.0 dB after 0.4 seconds.
+- **Not seen yet:** the new lines and texts on a screen, a dynamic master, the level in a pause, and RateCue opened in the middle of a 16-bit track that has the device at 24 bits.
 
 ## [0.11.3] - 2026-12-27
 
@@ -63,7 +69,13 @@ A skip sets the device once, and in time. With the 24-bit option on, a track tha
 - **`menu-status` says when Music has paused by itself,** in `pausedForErrorAt`. When Music cannot get a station's next track from Apple, it plays the one it has to its end, goes on to the next, and stands there at 0:00 without a word. That happened three times in a month on the Mac where this was looked at. Music's scripting interface says `paused`, as for a pause of yours, and its log tells the two apart. RateCue says so there and in the session log, and does nothing about it. It is for RateCue Remote, whose helper can then go on to the next track and never undo a pause of yours.
   - **An account that reads through the log helper** needs the helper installed once more for this field. An older one does not relay the record, and all else works as before.
 
-All of this is checked by tests, with Music's own records of three such skips and of one such pause among them. **None of it has been seen in the running app yet.**
+All of this is checked by tests, with Music's own records of three such skips and of one such pause among them. **None of it had been seen in the running app when it was released.**
+
+Seen since the release. On Dec 27, 2026, the 0.11.3 download replaced 0.11.2 on a MacBook Air and on a Mac mini, both with macOS 27.3.1, and macOS kept what it had allowed 0.11.2. On the Mac mini it changed the device in the middle of the track that was playing, which 0.11.4 mends.
+
+- **A skip changed the device no more often than it should.** One listener made 26 skips on the Mac mini between 3:52 and 8:43 PM that day, to tracks at 44.1, 96 and 192 kHz. By Core Audio's log the device was changed after ten of them, beginning 0.03 to 0.06 seconds after the skip and so ahead of the track. After one of the ten there was a second change, 1.5 seconds after the skip. That is the one described above, for a track that Music leaves alone. RateCue reported the device at the format it is meant to have for each of the 26 tracks.
+- **A track that Music leaves alone had its own bit depth,** four times out of four in an hour and a half with the option on. The FAQ has [what was seen of the option](FAQ.md#has-anyone-seen-the-24-bit-option-work).
+- **Not seen yet:** a pause that Music makes for an error of its own, and the pairing window with its twelve digits.
 
 ## [0.11.2] - 2026-12-27
 
@@ -86,7 +98,7 @@ What you switch acts at once, in the middle of a track too. A device that answer
 - **`menu-status` and the MCP adapter no longer say now and then that RateCue is not running while it is.** They ask macOS whether the process that wrote the snapshot is RateCue, and macOS's list of running applications leaves a program out for a moment that runs all the while. On the Mac where this was looked at, on Dec 27, 2026, it left RateCue out of one look in about 2,200. A script that asks every second, such as the README's, then took RateCue for closed. Such a look is checked at the kernel now, as RateCue has long done for Music.
 - **An automatic reading of Music's panel is no longer broken off by such a look.** With **Automatically Read Music Panel (Beta)** on, RateCue asks the same list for Music at every step of a reading. One look that missed it ended the reading with "Music's Now Playing view is unavailable.", and between the opening and the closing it left Music's Lossless panel open. The kernel is asked now, here and in the look after a write of **Auto Switch Sample Rate**. A click on **Monitor Apple Music** and the `playback` command go by the Music that RateCue follows already.
 
-All of this is checked by tests. **None of it had been seen in the running app when it was released.** Seen since: on Dec 27, 2026, **At Least 24 Bits When Music Changes the Level** was turned on 11 seconds into a 16-bit track. The device went to 24 bits in the same second, with 0.12 seconds of silence by Core Audio's log.
+All of this is checked by tests. **None of it had been seen in the running app when it was released.** Seen since: on Dec 27, 2026, **At Least 24 Bits When Music Changes the Level** was turned on 11 seconds into a 16-bit track that Music played at 49%. The device went to 24 bits in the same second, with 0.12 seconds of silence by Core Audio's log. Turned off in the middle of another 16-bit track, it gave the device 16 bits again in the same second, with as short a silence.
 
 ## [0.11.1] - 2026-12-27
 

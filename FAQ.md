@@ -66,13 +66,13 @@ How much louder it gets depends on how far Music had turned it down. By arithmet
 **So look at the menu bar before you put a song next while a station plays. If a violet ↓ stands after the format, turn your amplifier down first.** RateCue shows the arrow only while one of its switching options is on.
 
 - **In Music's own window nothing asks you first.** RateCue learns of the song from Music's log, when the music is louder already, and it changes nothing in Music.
-- **A remote can ask.** RateCue tells other programs the level, so an app can warn you before it puts the song next. RateCue Remote is being given such a question as this is written, on Dec 27, 2026.
+- **A remote can ask.** RateCue tells other programs the level, so an app can warn you before it puts the song next. RateCue Remote's app for Android asks from version 0.3.2 on.
 
-It was seen twice, in Music's log of Dec 26, 2026, on a Mac mini with macOS 27.3.1 and Music 1.7.3: 4.7 dB for a track at 58%, which a listener heard, and 2.7 dB for one at 73%. Nobody has put a song next at 32%. What happens with Sound Check turned on in Music's settings is not known either.
+It was seen three times, in Music's log on a Mac mini with macOS 27.3.1 and Music 1.7.3. The track that was playing went to 100% each time: from 58% and from 73% on Dec 26, 2026, and from 71% on Dec 27. That is 4.7, 2.7 and 3.0 dB. A listener heard the first. Nobody has put a song next at 32%, or in a pause. What happens with Sound Check turned on in Music's settings is not known either.
 
 ### Why does the station start loud after the song I put next?
 
-For the same reason, the other way round. When your song ends the station goes on, and Music turns its tracks down again. It was late with the first of them both times this was seen, on Dec 26, 2026. The track began at full level, and dropped by 5.0 dB after 0.6 seconds the one time and by 5.5 dB after 1.4 seconds the other. The station's later tracks had their level before they were heard.
+For the same reason, the other way round. When your song ends the station goes on, and Music turns its tracks down again. It was late with the first of them all three times this was seen, on Dec 26 and 27, 2026. The track began at full level, and dropped by 5.0 dB after 0.6 seconds, by 5.5 dB after 1.4 seconds, and by 7.0 dB after 0.4 seconds. The station's later tracks had their level before they were heard.
 
 If you turned your amplifier down for the song you put next, leave it down until the station's next track has begun.
 

@@ -1436,13 +1436,23 @@ The session log then has `Switching to 44.1 kHz / 16-bit from decoder evidence,
 as the option was changed…`. The rules are tested with made-up tracks
 ([`ListenersChoiceTests.swift`](Tests/RateCueTests/ListenersChoiceTests.swift)).
 
-One such click has been seen in the running app, with 0.11.2 on Dec 27, 2026. The
-24-bit option was turned on at 12:19:35 PM, 11 seconds into a 44.1 kHz / 16-bit
-track that Music played at 49%, and the session log has that line, for 24 bits,
-in the same second. By Core Audio's log the device was told to change at
-12:19:35.879, stopped at 35.889 and ran again at 36.011: 0.12 seconds of silence.
-`deviceMatch` was `onPurpose` by 12:19:36.253. The option turned off, the other two
-turned on, and a click while Music is paused have not been seen there yet.
+Three such clicks have been seen in the running app, all of them on the 24-bit
+option, with 0.11.2 on Dec 27, 2026, and each inside a 44.1 kHz / 16-bit track:
+
+- **Turned on** at 12:19:35 PM, 11 seconds into a track that Music played at 49%.
+  The session log has that line, for 24 bits, in the same second. By Core Audio's
+  log the device was told to change at 12:19:35.879, stopped at 35.889 and ran
+  again at 36.011: 0.12 seconds of silence. `deviceMatch` was `onPurpose` by
+  12:19:36.253.
+- **Turned off** at 12:58:38 PM, with the device at 24 bits, 237 seconds into a
+  track that Music played at 100%. The session log has the line for 16 bits. The
+  device was told to change at 12:58:38.561, stopped at 38.577 and ran again at
+  38.700: 0.12 seconds of silence. `deviceMatch` was `matches` by 12:58:39.508.
+- **Turned on again** at about 1:21:38 PM, in a track that Music played at 100%.
+  The device stayed at 16 bits, as it is meant to for such a track.
+
+The other two options turned on, and a click while Music is paused, have not been
+seen there yet.
 
 **Opened in the middle of a track.** On Dec 27, 2026, RateCue was updated from
 0.11.2 to 0.11.3 while a station's 16-bit track played at 52%, with the 24-bit
@@ -1469,8 +1479,10 @@ things were wrong, and both are mended:
   anew and logs no level with that: four times out of four on Dec 27.
 
 The rules are tested with that evening's formats
-([`OpenedInATrackTests.swift`](Tests/RateCueTests/OpenedInATrackTests.swift)). It
-has not been seen in the running app.
+([`OpenedInATrackTests.swift`](Tests/RateCueTests/OpenedInATrackTests.swift)). The
+case has not come up in the running app yet. 0.11.4 was opened in the middle of a
+track on the same Mac, at 8:59 PM that day, and left the device alone. But that
+track was at 24 bits itself, as the device was, so there was nothing to set.
 
 **Deadlines.** A decoder candidate must be written within two seconds of the
 decoder report that began the format, and half a second of RateCue seeing it;
@@ -3095,7 +3107,7 @@ Music can even out the loudness of tracks, which it calls Sound Check. It gives 
 
 **No setting is known that stops it for a station.** Apple's guide lists the options of [Music's Playback settings](https://support.apple.com/guide/music/playback-settings-musdf855a1b/1.7/mac/27). One of them is for loudness, Sound Check, and all it says of that is "Play all music and music videos at the same volume." Stations are not mentioned. Read on Dec 26, 2026, in the guide for macOS 27.
 
-**The evidence.** From the log of that Mac mini, with a Schiit Eitr 2, all on Dec 26, 2026:
+**The evidence.** From the log of that Mac mini, with a Schiit Eitr 2, on Dec 26, 2026, and for the last two lines on Dec 27:
 
 | What was played | What the log had |
 | --- | --- |
@@ -3104,8 +3116,10 @@ Music can even out the loudness of tracks, which it calls Sound Check. It gives 
 | A track put next from a handset while the station played | The level of the track that was playing went from 0.579 to 1, which is 4.7 dB up, 0.4 seconds after `queue> inserting 1 items after`. The listener heard it |
 | Seven minutes later, a track put next by hand in Music's own window | From 0.729 to 1, which is 2.7 dB up |
 | The station's first track after each of the two | It began at 1 and was turned down inside the track: once 0.6 seconds in, by 5.0 dB, and once 1.4 seconds in, by 5.5 dB |
+| A track put next from a remote while the station played, on Dec 27 at 9:01 PM | From 0.708 to 1, which is 3.0 dB up, 0.76 seconds after the command |
+| The station's first track after it, at 9:09 PM | It began at 1 and was turned down to 0.447, by 7.0 dB, 0.36 seconds in |
 
-What else could have done it was looked at and was not there. Music's volume stood at 100. Its crossfade, AutoMix and equalizer were off. In those minutes the device neither stopped nor changed its format. And it is not the work of RateCue Remote, which put the first of the two tracks next, since a track put next by hand did the same.
+What else could have done it on Dec 26 was looked at and was not there. Music's volume stood at 100. Its crossfade, AutoMix and equalizer were off. In those minutes the device neither stopped nor changed its format. And it is not the work of RateCue Remote, which put the first of the two tracks next, since a track put next by hand did the same.
 
 **Why Music does it.** For Sound Check, Apple says so itself, in [Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf), its public brief for mastering engineers. The level is there "to prevent jarring volume changes while a device is shuffling songs" (page 5). The same page says that it can go by the album and not by the song, so that an album keeps the differences in volume that it was made with, and that a track mastered loud can sound weaker when it is played at a lower volume.
 
@@ -3186,13 +3200,13 @@ Whether or not RateCue switches, the session log has a line when Music begins to
 
 1. In Music's settings, under **Playback**, see that **Sound Check** is off, and whether there is an option for stations now.
 2. Play a station, and read the level in each of about five tracks. On Dec 26, 2026, most were not at 100. A single track at 100 says little, since a track can be that loud by itself.
-3. While the station plays, put a track next. The track that is playing went to 100 in the same second.
+3. Turn the amplifier down. Then put a track next while the station plays. The track that is playing went to 100 within a second, which was up to 4.7 dB louder.
 4. Play an album, and then a playlist. Each track was at 100.
 5. Let an album run out with Autoplay on, and read the level of what follows. Nobody has yet.
 
 Where the format is confirmed and `soundCheckLevel` is missing, Music writes the record in another way than it did, or not at all. The tests named below have the records as they were.
 
-**What has been checked, and what has not.** The records are in the tests as Music logged them ([`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift)), with the change of rate, the change inside a track and the file player's item. Music's log from 6:34 PM to 7:43 PM on Dec 26, 2026, with 66 levels and the reports of 19 items, was put through the tracker. Every item had its level when it was reported, and every change came when a separate reading of the log has it. `decoder-status` from this build gave 97 for a track that was playing that evening. The records of a pause of 85 seconds on Dec 27, 2026, are in the tests too, and what goes for a paused track has tests of its own ([`PausedTrackTests.swift`](Tests/RateCueTests/PausedTrackTests.swift)). Not checked:
+**What has been checked, and what has not.** The records are in the tests as Music logged them ([`MusicLevelTests.swift`](Tests/RateCueTests/MusicLevelTests.swift)), with the change of rate, the change inside a track and the file player's item. Music's log from 6:34 PM to 7:43 PM on Dec 26, 2026, with 66 levels and the reports of 19 items, was put through the tracker. Every item had its level when it was reported, and every change came when a separate reading of the log has it. `decoder-status` from this build gave 97 for a track that was playing that evening. On Dec 27, 2026, `menu-status` of 0.11.4 had the level of four tracks in a row as Music's log has it, and the change inside each of two of them. The records of a pause of 85 seconds on Dec 27, 2026, are in the tests too, and what goes for a paused track has tests of its own ([`PausedTrackTests.swift`](Tests/RateCueTests/PausedTrackTests.swift)). Not checked:
 
 - The running app: 0.11.0 showed the arrow on Dec 26, 2026, at the left of the item. After the format it has not been seen on a screen, nor have the line in the menu, the text for the pointer and the explanation.
 - The level that `menu-status` gives in a pause, in the running app. And what a track put next does to the level of a paused one: the test for that has a made-up record.
@@ -3287,9 +3301,9 @@ The two distances count as they are shown, with one decimal. Music's peaks lie 1
 "$ratecue" decoder-status
 ```
 
-**What has been checked, and what has not.** The record above is in the tests as Music logged it, with that of its album ([`TrackMasterTests.swift`](Tests/RateCueTests/TrackMasterTests.swift)). `decoder-status` from this build gave a track that was playing that afternoon the same three numbers as a separate reading of the log. Not checked:
+**What has been checked, and what has not.** The record above is in the tests as Music logged it, with that of its album ([`TrackMasterTests.swift`](Tests/RateCueTests/TrackMasterTests.swift)). `decoder-status` from this build gave a track that was playing that afternoon the same three numbers as a separate reading of the log. So did `menu-status` of 0.11.4 for each of the first four tracks after it was installed on a Mac mini on Dec 27, 2026. One of them was at −9.0 LUFS, with a true peak of −0.72, and Music turned it down to 45%. Not checked:
 
-- The running app: the line in the menu, its explanation and the fields in `menu-status`.
+- The running app: the line in the menu and its explanation, on a screen.
 - The numbers themselves, against a measurement of a track.
 - An item Music's file player plays, a Dolby Atmos mix, and a track of the listener's own: whether Music has the numbers for those.
 - Another Mac, and any macOS but 27.3.1. Where Music does not log this record there is no line.
