@@ -466,11 +466,11 @@ extension RateCueApp {
                 // A write that completed is logged once the next track settles it.
                 if self.predictedSwitchRecord?.timing.isPending == false { self.logPredictedSwitchTiming() }
             }
-            if outcome.disposition == .submitted, outcome.warning == nil {
+            if outcome.disposition == .submitted, outcome.warning == nil,
+               let device = outcome.readback.flatMap({ PreparedDevice(before: preferred, readback: $0) }) {
                 self.predictiveSwitch = PredictiveSwitch(
                     lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
-                    previousRate: previousRate, previousDepth: preferred.physicalFormat?.bitDepth,
-                    summary: request.summary, onCommand: command != nil,
+                    device: device, summary: request.summary, onCommand: command != nil,
                     filePlayerEnd: end.flatMap { $0.fromFilePlayer ? $0.finish : nil }
                 )
                 if let wait, self.stepUpSettled != wait.lifecycle { self.stepUpWait = wait }
@@ -484,19 +484,36 @@ extension RateCueApp {
         return true
     }
 
-    /// Settles a predicted write: the predicted item began, another track took over, or the current
-    /// track kept playing and the device goes back to what it was.
+    /// Settles a predicted write: the predicted item began, another track took over, another device was
+    /// chosen, or the current track kept playing and the device goes back to what it was.
     func resolvePredictiveSwitch() {
         notePredictedDecoderReport()
         guard let pending = predictiveSwitch, midiSetupSwitchTask == nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        guard settings.midiSetupSwitcher, automation else {
-            predictiveSwitch = nil
+        let resolution = pending.resolution(
+            switching: settings.midiSetupSwitcher && automation,
+            report: decoderTracker.firstReport(of: pending.lifecycle),
+            sample: previous, chosenUID: preferredUID, now: now
+        )
+        guard resolution != .standing else { return }
+        predictiveSwitch = nil
+        switch resolution {
+        case .standing:
+            return
+        case .cancelled:
             settlePredictedSwitch("cancelled")
             return
-        }
-        if let report = decoderTracker.firstReport(of: pending.lifecycle) {
-            predictiveSwitch = nil
+        case .superseded:
+            settlePredictedSwitch("superseded")
+            return
+        case .otherDevice:
+            settlePredictedSwitch("cancelled")
+            if stepUpWait?.lifecycle == pending.lifecycle { stepUpWait = nil }
+            // What the decoder said of the track that plays was kept from the device while this stood.
+            appliedDecoderEvidence = nil
+            appendLog("MIDI Setup Switcher: another output device was chosen; the one prepared for the next track is left as it is")
+            return
+        case let .began(report):
             preparedLifecycle = pending.lifecycle
             let offset = Int(((now - max(0, Date().timeIntervalSince(report.at)) - pending.firedAt) * 1_000).rounded())
             let reported = FormatText.format(rate: report.rate, depth: report.depth)
@@ -508,27 +525,20 @@ extension RateCueApp {
                 settlePredictedSwitch(predictedOutcome(of: report, for: timing))
             }
             return
+        case .giveBack, .leave:
+            settlePredictedSwitch("trackChangeDidNotHappen")
+            if stepUpWait?.lifecycle == pending.lifecycle { stepUpWait = nil }
         }
-        guard let sample = previous, let playback = sample.playback, playback.state == .playing,
-              let trackID = playback.trackID else { return }
-        guard trackID == pending.endingTrackID else {
-            // Another track is showing; its own decoder report decides what the device needs.
-            predictiveSwitch = nil
-            settlePredictedSwitch("superseded")
+        guard let pid = previousMusicPID, let sample = previous,
+              let preferred = sample.preferredOutput(uid: preferredUID) else { return }
+        guard resolution == .giveBack else {
+            midiSetupStatus = "The predicted track change did not happen. The device is at \(deviceFormatText(preferred)), "
+                + "which was not set by RateCue, and is left so."
+            appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
             return
         }
-        // To the end the write was made by: the file player's, when that is not Music's own.
-        let left = (pending.filePlayerEnd ?? playback.finish).flatMap { finish in playback.position.map { finish - $0 } }
-        guard PreparedChange.isNotComing(
-            onCommand: pending.onCommand, firedAt: pending.firedAt, boundary: pending.boundary,
-            lookedAt: sample.at, left: left, now: now
-        ) else { return }
-        predictiveSwitch = nil
-        settlePredictedSwitch("trackChangeDidNotHappen")
-        if stepUpWait?.lifecycle == pending.lifecycle { stepUpWait = nil }
-        guard let pid = previousMusicPID, let preferred = sample.preferredOutput(uid: preferredUID) else { return }
         let candidate = MIDISetupSwitchCandidate(
-            epoch: epoch, trackID: trackID, rate: pending.previousRate, depth: pending.previousDepth,
+            epoch: epoch, trackID: pending.endingTrackID, rate: pending.device.rateBefore, depth: pending.device.depthBefore,
             source: .prebuffer, playbackBoundary: now, observedAt: now, endpoint: preferred.endpoint
         )
         // The track is played to its end after all. A device that was only given more bits for it keeps them.

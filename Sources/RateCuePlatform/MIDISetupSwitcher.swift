@@ -671,9 +671,14 @@ public enum MIDISetupSwitcher {
             write: { request, device, pid in
                 var request = request
                 // Every guard has passed. Music stops here and starts again once the device has answered.
-                if let hold, hold.pause() {
-                    pausedAt = now()
-                    request.musicHeld = true
+                if let hold {
+                    if hold.pause() {
+                        pausedAt = now()
+                        request.musicHeld = true
+                    }
+                    // The pause waits for the end of the track, for up to half a second. What was turned off
+                    // meanwhile, or another device chosen, is not written over.
+                    guard !Task.isCancelled, stillEnabled() else { return nil }
                 }
                 started = now()
                 defer { returned = now() }
@@ -699,7 +704,8 @@ public enum MIDISetupSwitcher {
         musicPID: pid_t,
         settings: RateCueSettings,
         observe: () -> PlaybackSample,
-        write: (MIDISetupSwitchRequest, OutputDevice, pid_t) -> OSStatus,
+        /// Nil when nothing was written, because RateCue was told meanwhile to set the device no more.
+        write: (MIDISetupSwitchRequest, OutputDevice, pid_t) -> OSStatus?,
         read: (OutputDevice) -> RateReadback,
         now: () -> TimeInterval,
         sleep: (TimeInterval) -> Void,
@@ -730,15 +736,17 @@ public enum MIDISetupSwitcher {
             !Task.isCancelled && stillEnabled()
         }
 
-        guard enabled() else {
-            return Outcome(disposition: .failed, readback: nil,
-                           warning: "MIDI Setup Switcher settings changed before the write.", verifiedSample: nil)
-        }
+        let settingsChanged = Outcome(
+            disposition: .failed, readback: nil,
+            warning: "MIDI Setup Switcher settings changed before the write.", verifiedSample: nil
+        )
+        guard enabled() else { return settingsChanged }
         guard now() < request.deadline, valid(observe()), enabled(), now() < request.deadline else {
             return Outcome(disposition: .failed, readback: nil,
                            warning: "Playback changed or the switch deadline expired.", verifiedSample: nil)
         }
-        let disposition = AudioHardware.writeDisposition(write(request, device, musicPID))
+        guard let status = write(request, device, musicPID) else { return settingsChanged }
+        let disposition = AudioHardware.writeDisposition(status)
         guard disposition == .submitted else {
             return Outcome(disposition: disposition, readback: nil,
                            warning: disposition == .failed ? "Core Audio rejected the format write." : nil,

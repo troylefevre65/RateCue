@@ -16,7 +16,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 - **Two MCP tools left out what they did not know.** `ratecue_get_streamwatch_status` and `ratecue_streamwatch_control` say in their output schema that every field is there. For a StreamWatch service that is not installed or does not run they gave no process number, and some more were missing. An assistant's host that checks an answer against the schema refuses such an answer whole. Those fields are null now, as they are in the other tools.
 
-These two are checked by tests, one of which holds an answer of each of the 14 tools to the schema that the tool gives out. **Neither has been seen in the running app.**
+- **A device you switched off or away from is no longer written to at the last moment.** With **Pause Music While the Device Switches** on, the pause waits for the end of the track, for up to 0.45 s. When MIDI Setup Switcher was turned off in that time, or another device chosen, RateCue wrote the format all the same. It now asks once more after the pause, writes nothing, and starts Music again.
+- **A track change that does not come gives nothing back to the wrong device.** RateCue sets the device ahead of the next track, and back when that track does not come. If another output device was chosen in between, it gave that one the format the first had had. And a format that you had set by hand meanwhile, in Audio MIDI Setup, was written over. Now only the device that RateCue set is set back, and only while it still has what RateCue wrote.
+
+The last two were found by reading the code on Dec 28, 2026, and nobody has reported either. All four are checked by tests. One of them holds an answer of each of the 14 tools to the schema that the tool gives out. **None has been seen in the running app.**
 
 ## [0.11.4] - 2026-12-27
 
