@@ -72,7 +72,7 @@ struct MusicVolumeTests {
     @Test func restingOnTheMenuLineSaysWhyFullScaleMatters() {
         let hover = MusicVolume.toolTip
         #expect(hover.hasPrefix("A digital volume control turns music down by making every sample smaller."))
-        #expect(hover.contains("They may then need more precision than the recording's bit depth, so the quietest detail can be lost"))
+        #expect(hover.contains("The smaller samples may need more precision than the recording's bit depth, so the quietest detail can be lost"))
         #expect(hover.contains("closer to the DAC's own noise"))
         #expect(hover.contains("At full scale, 100%, Music's control leaves the samples alone"))
         // It is the reason and the remedy, at a length a tooltip can carry, and it promises nothing more.

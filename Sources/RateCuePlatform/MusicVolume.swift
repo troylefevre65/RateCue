@@ -55,9 +55,9 @@ public enum MusicVolume {
 
     /// What the menu line shows when the pointer rests on it: why full scale matters to the sound.
     public static let toolTip = "A digital volume control turns music down by making every sample smaller. "
-        + "They may then need more precision than the recording's bit depth, so the quietest detail can be lost, "
-        + "and the music sits closer to the DAC's own noise. At full scale, 100%, Music's control leaves the "
-        + "samples alone, so set the listening level on your DAC or amplifier."
+        + "The smaller samples may need more precision than the recording's bit depth, so the quietest detail can "
+        + "be lost, and the music sits closer to the DAC's own noise. At full scale, 100%, Music's control leaves "
+        + "the samples alone, so set the listening level on your DAC or amplifier."
 
     /// What the menu line explains. Nil at full scale, when the volume is not known, and while RateCue
     /// only shows the format.
