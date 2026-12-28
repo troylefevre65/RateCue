@@ -86,7 +86,7 @@ RateCue menu app
   └─ answers requests (distributed notification + one response file) ◀─ CLI, RateCueMCP
 ```
 
-- **Music.** RateCue reads Music with Apple Events addressed to its process ID. It sends a playback command only when a client asks for one (the `playback` command, the MCP control tool) or during a fixture trial.
+- **Music.** RateCue reads Music with Apple Events addressed to its process ID. It sends a playback command when a client asks for one (the `playback` command, the MCP control tool), during a fixture trial, and with **Pause Music While the Device Switches** on: a pause just before a track ends, as a rule a move to that track's end, and a play once the device has changed. At no other time.
 - **The unified log.** While **Monitor Apple Music** is on, the app keeps one `/usr/bin/log stream --style ndjson` child with a fixed predicate. Bounded `log show` reads fill gaps.
 - **Core Audio.** Property reads and listeners on the system, device, stream and process objects. Three properties are ever written: two set a device's format, behind the guards in [Writing a format](#writing-a-format), and one chooses the device for alerts and sound effects ([Keep Alerts Off the Output Device](#keep-alerts-off-the-output-device)). RateCue does no audio input or output.
 - **The snapshot.** The app writes `menu-status.json` atomically. `menu-status`, the MCP helper and [StreamWatch](https://github.com/troylefevre65/StreamWatch) read it.
