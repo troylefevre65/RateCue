@@ -105,7 +105,7 @@ public struct PlaybackSample: Sendable {
     /// item skipped to has started, so what it last reported stands in for asking it again. The devices
     /// and the route are read from Core Audio as they are now.
     public static func collectForSkipWrite(pid: pid_t, lastPlayback: Playback) -> PlaybackSample {
-        let at = ProcessInfo.processInfo.systemUptime
+        let at = CoreAudioCalls.current.uptime()
         let route = lastPlayback.state == .playing ? AudioHardware.confirmedMusicOutputs(pid: pid) : nil
         return PlaybackSample(
             outputs: AudioHardware.outputs(), playback: lastPlayback, format: nil, route: route, message: "", at: at

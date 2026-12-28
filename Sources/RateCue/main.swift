@@ -25,32 +25,6 @@ struct QualificationSnapshot: Encodable {
     let autoSwitchEnabled: Bool
 }
 
-/// One switch target per playback epoch: a different target in the same epoch may still be written.
-struct MIDISetupAttempt: Equatable {
-    let epoch: Epoch
-    let rate: Int
-    let depth: Int?
-}
-
-struct AppliedDecoderEvidence: Equatable {
-    let context: DepthContext
-    let lifecycle: String
-    let report: DecoderLifecycleTracker.Stamp
-}
-
-/// The timing of the last predicted write, published in the snapshot until the next one replaces it.
-struct PredictedSwitchRecord {
-    var timing: MenuDiagnosticsSnapshot.PredictedSwitch
-    /// The queue item the write was made for, to find its decoder report.
-    let lifecycle: String
-    /// The decision, on the uptime clock the switcher stamps its write and readback with.
-    let decidedUptime: TimeInterval
-}
-
-private enum TrackChangeHold {
-    case none, holding, released
-}
-
 @MainActor
 final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let defaults = UserDefaults.standard
@@ -156,7 +130,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var trackStarts = TrackStartHistory()
     var rateDetectionMilliseconds: Int?
     var depthDetectionMilliseconds: Int?
-    private var observationHold = TransientPlaybackObservationHold()
+    var observationHold = TransientPlaybackObservationHold()
     let developerController = StreamWatchDeveloper()
     var developerStatus: StreamWatchDeveloper.Snapshot?
     var developerStatusTask: Task<Void, Never>?
@@ -229,7 +203,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var logHelperAskedAt: TimeInterval?
     var logHelperWatchTask: Task<Void, Never>?
     var appliedDecoderEvidence: AppliedDecoderEvidence?
-    private var lastPlayingTrackID: String?
+    var lastPlayingTrackID: String?
     var resumedAt: Date?
     /// The first sight of the track now showing, when it followed another while music played: the
     /// look that showed it and how the two tracks stood. Nil once playback has changed in any other way.
@@ -249,7 +223,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// decoder. Nil when Music stepped up.
     var stepUpReleasedAt: TimeInterval?
     /// How long the last sample of playing music took to collect.
-    private var sampleCost: TimeInterval = 0.14
+    var sampleCost: TimeInterval = 0.14
     var predictedSwitchRecord: PredictedSwitchRecord?
     var stepBack = StepBackWatch()
     var transportCommands = TransportCommandWatch()
@@ -324,7 +298,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // A write that holds Music times its pause by Music's position, and reads Music again
                 // before it moves the track to its end. Music answers one question at a time, so it is
                 // asked nothing else until that write is done.
-                if self.midiSetupSwitchHoldsPlayback, self.midiSetupSwitchTask != nil {
+                if self.isHoldingMusic {
                     await self.audioRefresh.wait(since: version, milliseconds: 100)
                     continue
                 }
@@ -347,48 +321,26 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         logProbeWake = max(20, Int((delay * 1_000).rounded(.up)))
                     }
                 }
-                var interval = if self.model.state == .aligning {
+                let interval = if self.model.state == .aligning {
                     50
                 } else if let logProbeWake {
                     logProbeWake
-                } else if self.previous?.playback?.state == .playing {
-                    300
                 } else {
-                    self.automation && self.previous?.playback != nil ? 500 : 1_000
+                    self.regularLookInterval
                 }
-                // Around a track boundary Music's scripting interface lags its decoder: look again quickly
-                // while a new item has begun that no track has claimed, or a predicted write is due or pending.
-                if self.automation, self.previous?.playback?.state == .playing {
-                    if self.trackChangeHoldSince != nil
-                        || self.decoderTracker.hasUnclaimedStart(since: Date().addingTimeInterval(-2)) {
-                        interval = min(interval, 40)
+                switch self.pace(regular: interval) {
+                case let .decide(delay):
+                    // The write is decided on the sample in hand, at the moment it is due.
+                    await self.audioRefresh.wait(since: version, milliseconds: delay, exact: true)
+                    guard !Task.isCancelled, self.audioRefresh.version == version else { continue }
+                    self.considerPredictiveSwitch()
+                    // The write's own check reads Music next. The next sample waits for it.
+                    if self.isSwitching {
+                        await self.audioRefresh.wait(since: version, milliseconds: 120)
                     }
-                    if self.predictiveSwitch != nil { interval = min(interval, 100) }
-                    if let wake = self.predictiveWakeAt, let sample = self.previous {
-                        let now = ProcessInfo.processInfo.systemUptime
-                        func milliseconds(until time: TimeInterval) -> Int { Int(((time - now) * 1_000).rounded(.up)) }
-                        switch PredictiveSwitchApproach.plan(
-                            wake: wake, sampleAt: sample.at, sampleCost: self.sampleCost
-                        ) {
-                        case let .decide(at):
-                            let delay = max(1, milliseconds(until: at))
-                            // A shorter wait that is due for another reason keeps its turn.
-                            guard delay <= max(interval, 320) else { break }
-                            // The write is decided on the sample in hand, at the moment it is due.
-                            await self.audioRefresh.wait(since: version, milliseconds: delay, exact: true)
-                            guard !Task.isCancelled, self.audioRefresh.version == version else { continue }
-                            self.considerPredictiveSwitch()
-                            // The write's own check reads Music next. The next sample waits for it.
-                            if self.midiSetupSwitchTask != nil {
-                                await self.audioRefresh.wait(since: version, milliseconds: 120)
-                            }
-                            continue
-                        case let .sample(by):
-                            interval = min(interval, max(15, milliseconds(until: by)))
-                        }
-                    }
+                case let .look(delay):
+                    await self.audioRefresh.wait(since: version, milliseconds: delay)
                 }
-                await self.audioRefresh.wait(since: version, milliseconds: interval)
             }
         }
     }
@@ -414,36 +366,46 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         audioChanges.stop()
     }
 
-    /// Music can restart the position before its scripting interface shows the next track. While a decoder
-    /// report says another item just began, wait briefly for the track to change instead of treating the
-    /// sample as a replay of the old one. A track that really did replay is accepted once the wait ends.
-    private func trackChangeHold(_ observed: PlaybackSample, pid: pid_t?, at now: TimeInterval) -> TrackChangeHold {
-        guard pid != nil, pid == previousMusicPID,
-              let old = previous?.playback, old.state == .playing,
-              let new = observed.playback, new.state == .playing,
-              let trackID = new.trackID, old.trackID == trackID,
-              let oldPosition = old.position, let newPosition = new.position,
-              oldPosition - newPosition > 0.5, newPosition >= 0 else {
-            trackChangeHoldSince = nil
-            return .none
-        }
-        if let since = trackChangeHoldSince {
-            guard now - since >= 1.5 else { return .holding }
-            trackChangeHoldSince = nil
-            return .released
-        }
-        guard newPosition < 1.5, decoderTracker.hasUnclaimedStart(since: Date().addingTimeInterval(-3)) else {
-            return .none
-        }
-        trackChangeHoldSince = now
-        return .holding
-    }
-
     /// Music's process now, nil when Music does not run. A look that misses it for a moment goes by the process found before.
     func resolveMusicPID() -> pid_t? {
         musicProcess.resolve(
             lookup: NSRunningApplication.runningApplications(withBundleIdentifier: musicBundleID).first?.processIdentifier
         )
+    }
+
+    /// For `takeLook`: Music gives another rate for the track, so what a panel read said is no longer of it.
+    func trackRateChanged() {
+        automaticPanelTask?.cancel()
+        automaticPanelAttemptEpoch = nil
+        automaticPanelRetryAt = nil
+        automaticPanelStatus = nil
+        panelSnapshot = nil
+    }
+
+    /// For `takeLook`: the device and the Music process whose changes are listened for.
+    func follow(device preferred: OutputDevice?, musicPID pid: pid_t?) {
+        audioChanges.update(preferred: preferred, musicPID: pid)
+    }
+
+    /// For `takeLook`: a new epoch is about to begin.
+    func epochWillChange() {
+        automaticPanelTask?.cancel()
+        automaticPanelStatus = nil
+        panelSnapshot = nil
+        writeWarning = nil
+    }
+
+    /// For `takeLook`: a new epoch has begun with `sample`. `before` is the sample of the look before.
+    func epochBegan(_ sample: PlaybackSample, before: PlaybackSample?, deviceChosen: Bool) {
+        panelBoundary.note(sample, before: before, deviceChosen: deviceChosen)
+        trace(.epoch, epoch: epoch)
+        logEvidenceBackfilledEpoch = nil
+        logEvidenceFailures = 0
+        logEvidenceAttempts = 0
+        nextLogEvidenceProbeAt = playbackBoundary + MusicLogProbeTiming.firstProbeDelay
+        logEvidenceStatus = "Waiting for current-track decoder evidence…"
+        rateDetectionMilliseconds = nil
+        depthDetectionMilliseconds = nil
     }
 
     private func tick() async {
@@ -477,32 +439,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         keepAlertsOffOutput(observedSample, alerts: alertsDevice)
-        let holdPlayback = observationHold.retainPrevious(
-            observedPlaybackAvailable: observedSample.playback != nil,
-            sameProcess: pid != nil && pid == previousMusicPID,
-            previousWasPlaying: previous?.playback?.state == .playing
-        )
-        let changeHold: TrackChangeHold = holdPlayback
-            ? .none : trackChangeHold(observedSample, pid: pid, at: sampleAvailableAt)
-        // RateCue itself pauses Music for a moment around a held write. That is not a change of playback.
-        let switchHold = midiSetupSwitchHoldsPlayback && midiSetupSwitchTask != nil
-            && pid != nil && pid == previousMusicPID
-            && previous?.playback?.state == .playing && observedSample.playback?.state == .paused
-        let sample: PlaybackSample
-        if holdPlayback, let previous {
-            appendLog("Holding current playback through transient Music observation failure")
-            sample = previous
-        } else if switchHold, let previous {
-            sample = previous
-        } else if changeHold == .holding, let previous {
-            sample = previous
-        } else {
-            sample = observedSample
-        }
-        // Said once for a run of such looks, so that a Music that goes on not answering does not fill the log.
-        if observedSample.rateKept, previous?.rateKept != true {
-            appendLog("Music left the track's sample rate unanswered in one look; kept the rate it gave before")
-        }
+        let look = reading(of: observedSample, pid: pid, at: sampleAvailableAt)
+        let sample = look.sample
         if let pid, pid != decoderProcessID {
             // Lifecycle tags are local to one Music process. A lookup that merely failed is not a new process.
             if decoderProcessID != nil {
@@ -519,95 +457,11 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         // Before the evidence is applied below: a label read back can confirm a report in this pass.
         restoreDecoderLabels()
-        if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {
-            if previous?.playback?.state != .playing {
-                // Music logs the format again when a track resumes; a different track is matched by its start.
-                resumedAt = lastPlayingTrackID == nil || lastPlayingTrackID == trackID ? Date() : nil
-            } else if lastPlayingTrackID != trackID {
-                resumedAt = nil
-            }
-            lastPlayingTrackID = trackID
-        }
-        let formatChanged = previous?.format != sample.format
-        let repeatOrSeek = if changeHold == .released {
-            true
-        } else if let old = previous?.playback?.position, let new = sample.playback?.position {
-            old - new > 0.5 && new >= 0 && new < 1
-        } else { false }
-        let playbackChanged = previous?.playback?.trackID != sample.playback?.trackID
-            || previous?.playback?.state != sample.playback?.state
-            || previous?.playback?.reportedRate != sample.playback?.reportedRate
-            || previousMusicPID != pid || formatChanged || repeatOrSeek
-        if changeHold != .holding {
-            logPlaybackAnchor.observe(
-                sample.playback, at: Date(),
-                restarted: repeatOrSeek || previousMusicPID != pid
-            )
-            if sample.playback?.state == .playing, let trackID = sample.playback?.trackID,
-               let startedAt = logPlaybackAnchor.startedAt(for: trackID) {
-                trackStarts.note(trackID: trackID, startedAt: startedAt)
-            }
-        }
-        if previous?.playback?.reportedRate != sample.playback?.reportedRate {
-            automaticPanelTask?.cancel()
-            automaticPanelAttemptEpoch = nil
-            automaticPanelRetryAt = nil
-            automaticPanelStatus = nil
-            panelSnapshot = nil
-        }
-        let preferred = sample.preferredOutput(uid: preferredUID)
-        audioChanges.update(preferred: preferred, musicPID: pid)
-        let deviceChosen = previousDevice?.objectID != preferred?.objectID || previousDevice?.uid != preferred?.uid
-            || appliedPreferenceGeneration != generation
-        let routeChanged = previous?.route != sample.route || deviceChosen
-        if playbackChanged || routeChanged || previous == nil {
-            // A predicted write is meant to span the track change; everything else is tied to its epoch.
-            if !midiSetupSwitchIsPredictive {
-                midiSetupSwitchTask?.cancel()
-                midiSetupSwitchTask = nil
-                midiSetupStatus = nil
-            }
-            midiSetupAttempt = nil
-            automaticPanelTask?.cancel()
-            automaticPanelStatus = nil
-            panelSnapshot = nil
-            writeWarning = nil
-            let trackChanged = if let old = previous?.playback?.trackID, let new = sample.playback?.trackID {
-                old != new
-            } else { false }
-            trackArrival = nil
-            if trackChanged, let before = previous, before.playback?.state == .playing,
-               sample.playback?.state == .playing {
-                let timing = TrackChangeTiming(
-                    remainingBefore: TrackChangeTiming.remaining(
-                        position: before.playback?.position, finish: before.playback?.finish,
-                        sampleAge: sample.at - before.at
-                    ),
-                    positionNow: sample.playback?.position, sinceLastSample: sample.at - before.at,
-                    positionBefore: TrackChangeTiming.carried(
-                        position: before.playback?.position, sampleAge: sample.at - before.at
-                    )
-                )
-                appendLog(timing.logLine)
-                // How the track came to be showing decides how soon the item Music prepared for it is taken.
-                if let trackID = sample.playback?.trackID { trackArrival = (trackID, sample.at, timing) }
-            }
-            playbackBoundary = sample.at
-            panelBoundary.note(sample, before: previous, deviceChosen: deviceChosen)
-            epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))
-            trace(.epoch, epoch: epoch)
-            logEvidenceBackfilledEpoch = nil
-            logEvidenceFailures = 0
-            logEvidenceAttempts = 0
-            nextLogEvidenceProbeAt = playbackBoundary + MusicLogProbeTiming.firstProbeDelay
-            logEvidenceStatus = "Waiting for current-track decoder evidence…"
-            rateDetectionMilliseconds = nil
-            depthDetectionMilliseconds = nil
-        }
+        let preferred = takeLook(look, pid: pid, preferencesChanged: appliedPreferenceGeneration != generation)
         traceSample(
             observedSample, availableAt: sampleAvailableAt,
-            disposition: holdPlayback || switchHold || changeHold == .holding ? .retainedPrevious : .used,
-            trackChanged: !holdPlayback && !switchHold && changeHold != .holding && previous?.playback?.trackID != nil
+            disposition: look.keepsTheOneBefore ? .retainedPrevious : .used,
+            trackChanged: !look.keepsTheOneBefore && previous?.playback?.trackID != nil
                 && sample.playback?.trackID != nil && previous?.playback?.trackID != sample.playback?.trackID,
             processChanged: pid != previousMusicPID
         )
@@ -620,15 +474,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
            sample.playback?.reportedRate != nil {
             rateDetectionMilliseconds = max(0, Int(((now - playbackBoundary) * 1_000).rounded()))
         }
-        // Decoder evidence first: a report that already arrived should reach the display and the switcher
-        // in the same pass that first sees its track. Not in a pass whose look came back with nothing:
-        // Music gives no answer while it changes the track it shows, and a report that arrived
-        // meanwhile would be given to the track seen before.
-        resolveStepUpWait()
-        if !holdPlayback { applyDecoderEvidence() }
-        applyFilePlayerEvidence()
-        resolvePredictiveSwitch()
-        considerPredictiveSwitch()
+        weighEvidence(lookHadAnswer: !look.isUnanswered)
         let evidence = sample.format.map { [Evidence(epoch: epoch, source: .musicMetadata, at: sample.at, format: $0)] } ?? []
         let resolution = Confidence.resolve(evidence, epoch: epoch, since: playbackBoundary, now: now)
         let routeConfirmed = preferred.map { sample.route == [$0.objectID] } ?? false
@@ -757,24 +603,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 automaticPanelStatus = nil
                 if next.monitorMusic != automation { panelSnapshot = nil }
             }
-            if next.stopsSwitch(comparedTo: settings) {
-                midiSetupSwitchTask?.cancel()
-                midiSetupSwitchTask = nil
-                midiSetupSwitchIsPredictive = false
-                predictiveSwitch = nil
-                settlePredictedSwitch("cancelled")
-            }
-            if next.weighsTrackAgain(comparedTo: settings) {
-                midiSetupAttempt = nil
-                midiSetupStatus = nil
-                midiSetupWritten = nil
-                depthRoom = DepthRoom()
-                predictiveAttemptLifecycle = nil
-                predictiveWakeAt = nil
-                stepUpWait = nil
-                // Let the current evidence be weighed again under the new options.
-                appliedDecoderEvidence = nil
-            }
+            optionsChange(to: next)
             if !settingsRead {
                 // The device is as the run before left it. With the option off, what that one kept is let go.
                 let kept = next.midiSetupSwitcher && next.givesDepthRoom ? DepthRoom.Given.kept(in: defaults) : nil
@@ -883,16 +712,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             context: context, rateHz: sample?.playback?.reportedRate, now: now
         )
         return correlated
-    }
-
-    func depthContext(for sample: PlaybackSample?) -> DepthContext? {
-        guard let trackID = sample?.playback?.trackID else { return nil }
-        let routeID = sample?.route?.map(String.init).joined(separator: ",")
-            ?? sample?.preferredOutput(uid: preferredUID)?.endpoint
-            ?? previousDevice?.endpoint
-            ?? "unconfirmed"
-        guard !routeID.isEmpty else { return nil }
-        return DepthContext(epoch: epoch, trackID: trackID, routeID: routeID)
     }
 
     func updateButton() {

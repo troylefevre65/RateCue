@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import RateCuePolicy
+
+/// Whether a look that shows the track start over is taken as that.
+public enum TrackChangeHold {
+    case none, holding, released
+}
+
+/// What a look is taken as: the sample to go on with, which is the one before where the look says nothing new.
+public struct LookReading {
+    public let sample: PlaybackSample
+    /// Music gave no answer.
+    public let isUnanswered: Bool
+    /// Music stands still because RateCue paused it for a write.
+    public let isHeldBySwitch: Bool
+    public let changeHold: TrackChangeHold
+
+    /// True when `sample` is the one before.
+    public var keepsTheOneBefore: Bool { isUnanswered || isHeldBySwitch || changeHold == .holding }
+}
+
+/// What the wait until the next look at Music ends with.
+public enum LookPace: Equatable, Sendable {
+    /// A look, after so many milliseconds.
+    case look(afterMilliseconds: Int)
+    /// A predicted write that is due before the next look: it is decided then, on the sample in hand.
+    case decide(afterMilliseconds: Int)
+}
+
+// What each look at Music and the device means for the MIDI Setup Switcher: whether playback or the route
+// changed, which begins a new epoch and gives up a write made for the old one, the order in which the
+// evidence is then weighed, and when to look again. And what a changed option means for it.
+extension SwitcherHost {
+    /// RateCue itself pauses Music for a moment around a held write. That is not a change of playback.
+    func isHeldBySwitch(_ observed: PlaybackSample, pid: pid_t?) -> Bool {
+        midiSetupSwitchHoldsPlayback && isSwitching
+            && pid != nil && pid == previousMusicPID
+            && previous?.playback?.state == .playing && observed.playback?.state == .paused
+    }
+
+    /// Music can restart the position before its scripting interface shows the next track. While a decoder
+    /// report says another item just began, wait briefly for the track to change instead of treating the
+    /// sample as a replay of the old one. A track that really did replay is accepted once the wait ends.
+    func trackChangeHold(_ observed: PlaybackSample, pid: pid_t?, at now: TimeInterval) -> TrackChangeHold {
+        guard pid != nil, pid == previousMusicPID,
+              let old = previous?.playback, old.state == .playing,
+              let new = observed.playback, new.state == .playing,
+              let trackID = new.trackID, old.trackID == trackID,
+              let oldPosition = old.position, let newPosition = new.position,
+              oldPosition - newPosition > 0.5, newPosition >= 0 else {
+            trackChangeHoldSince = nil
+            return .none
+        }
+        if let since = trackChangeHoldSince {
+            guard now - since >= 1.5 else { return .holding }
+            trackChangeHoldSince = nil
+            return .released
+        }
+        guard newPosition < 1.5, decoderTracker.hasUnclaimedStart(since: wallClock.addingTimeInterval(-3)) else {
+            return .none
+        }
+        trackChangeHoldSince = now
+        return .holding
+    }
+
+    /// What a look that came back at `now` is taken as.
+    public func reading(of observed: PlaybackSample, pid: pid_t?, at now: TimeInterval) -> LookReading {
+        let holdPlayback = observationHold.retainPrevious(
+            observedPlaybackAvailable: observed.playback != nil,
+            sameProcess: pid != nil && pid == previousMusicPID,
+            previousWasPlaying: previous?.playback?.state == .playing
+        )
+        let changeHold: TrackChangeHold = holdPlayback
+            ? .none : trackChangeHold(observed, pid: pid, at: now)
+        // RateCue itself pauses Music for a moment around a held write. That is not a change of playback.
+        let switchHold = isHeldBySwitch(observed, pid: pid)
+        let sample: PlaybackSample
+        if holdPlayback, let previous {
+            appendLog("Holding current playback through transient Music observation failure")
+            sample = previous
+        } else if switchHold, let previous {
+            sample = previous
+        } else if changeHold == .holding, let previous {
+            sample = previous
+        } else {
+            sample = observed
+        }
+        // Said once for a run of such looks, so that a Music that goes on not answering does not fill the log.
+        if observed.rateKept, previous?.rateKept != true {
+            appendLog("Music left the track's sample rate unanswered in one look; kept the rate it gave before")
+        }
+        return LookReading(
+            sample: sample, isUnanswered: holdPlayback, isHeldBySwitch: switchHold, changeHold: changeHold
+        )
+    }
+
+    /// Takes the sample a look ends with, before it becomes `previous`, and gives the chosen device as it is in
+    /// that sample. `preferencesChanged` is true for the first look after the options were changed.
+    public func takeLook(_ look: LookReading, pid: pid_t?, preferencesChanged: Bool) -> OutputDevice? {
+        let sample = look.sample
+        if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {
+            if previous?.playback?.state != .playing {
+                // Music logs the format again when a track resumes; a different track is matched by its start.
+                resumedAt = lastPlayingTrackID == nil || lastPlayingTrackID == trackID ? wallClock : nil
+            } else if lastPlayingTrackID != trackID {
+                resumedAt = nil
+            }
+            lastPlayingTrackID = trackID
+        }
+        let formatChanged = previous?.format != sample.format
+        let repeatOrSeek = if look.changeHold == .released {
+            true
+        } else if let old = previous?.playback?.position, let new = sample.playback?.position {
+            old - new > 0.5 && new >= 0 && new < 1
+        } else { false }
+        let playbackChanged = previous?.playback?.trackID != sample.playback?.trackID
+            || previous?.playback?.state != sample.playback?.state
+            || previous?.playback?.reportedRate != sample.playback?.reportedRate
+            || previousMusicPID != pid || formatChanged || repeatOrSeek
+        if look.changeHold != .holding {
+            logPlaybackAnchor.observe(
+                sample.playback, at: wallClock,
+                restarted: repeatOrSeek || previousMusicPID != pid
+            )
+            if sample.playback?.state == .playing, let trackID = sample.playback?.trackID,
+               let startedAt = logPlaybackAnchor.startedAt(for: trackID) {
+                trackStarts.note(trackID: trackID, startedAt: startedAt)
+            }
+        }
+        if previous?.playback?.reportedRate != sample.playback?.reportedRate {
+            trackRateChanged()
+        }
+        let preferred = sample.preferredOutput(uid: preferredUID)
+        follow(device: preferred, musicPID: pid)
+        let deviceChosen = previousDevice?.objectID != preferred?.objectID || previousDevice?.uid != preferred?.uid
+            || preferencesChanged
+        let routeChanged = previous?.route != sample.route || deviceChosen
+        if playbackChanged || routeChanged || previous == nil {
+            // A predicted write is meant to span the track change; everything else is tied to its epoch.
+            if !midiSetupSwitchIsPredictive {
+                cancelSwitch()
+                midiSetupStatus = nil
+            }
+            midiSetupAttempt = nil
+            epochWillChange()
+            let trackChanged = if let old = previous?.playback?.trackID, let new = sample.playback?.trackID {
+                old != new
+            } else { false }
+            trackArrival = nil
+            if trackChanged, let before = previous, before.playback?.state == .playing,
+               sample.playback?.state == .playing {
+                let timing = TrackChangeTiming(
+                    remainingBefore: TrackChangeTiming.remaining(
+                        position: before.playback?.position, finish: before.playback?.finish,
+                        sampleAge: sample.at - before.at
+                    ),
+                    positionNow: sample.playback?.position, sinceLastSample: sample.at - before.at,
+                    positionBefore: TrackChangeTiming.carried(
+                        position: before.playback?.position, sampleAge: sample.at - before.at
+                    )
+                )
+                appendLog(timing.logLine)
+                // How the track came to be showing decides how soon the item Music prepared for it is taken.
+                if let trackID = sample.playback?.trackID { trackArrival = (trackID, sample.at, timing) }
+            }
+            playbackBoundary = sample.at
+            epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))
+            epochBegan(sample, before: previous, deviceChosen: deviceChosen)
+        }
+        return preferred
+    }
+
+    /// Decoder evidence first: a report that already arrived should reach the display and the switcher
+    /// in the same pass that first sees its track. Not in a pass whose look came back with nothing:
+    /// Music gives no answer while it changes the track it shows, and a report that arrived
+    /// meanwhile would be given to the track seen before.
+    public func weighEvidence(lookHadAnswer: Bool) {
+        resolveStepUpWait()
+        if lookHadAnswer { applyDecoderEvidence() }
+        applyFilePlayerEvidence()
+        resolvePredictiveSwitch()
+        considerPredictiveSwitch()
+    }
+
+    // MARK: When to look again
+
+    /// While a write holds Music, Music is asked nothing else: it answers one question at a time, and the
+    /// write times its pause by the answers.
+    public var isHoldingMusic: Bool { midiSetupSwitchHoldsPlayback && isSwitching }
+
+    /// The milliseconds between two looks while nothing asks for one sooner.
+    public var regularLookInterval: Int {
+        previous?.playback?.state == .playing ? 300 : automation && previous?.playback != nil ? 500 : 1_000
+    }
+
+    /// When to look next, `regular` milliseconds from now or sooner.
+    public func pace(regular: Int) -> LookPace {
+        var interval = regular
+        // Around a track boundary Music's scripting interface lags its decoder: look again quickly
+        // while a new item has begun that no track has claimed, or a predicted write is due or pending.
+        if automation, previous?.playback?.state == .playing {
+            if trackChangeHoldSince != nil
+                || decoderTracker.hasUnclaimedStart(since: wallClock.addingTimeInterval(-2)) {
+                interval = min(interval, 40)
+            }
+            if predictiveSwitch != nil { interval = min(interval, 100) }
+            if let wake = predictiveWakeAt, let sample = previous {
+                let now = uptime
+                func milliseconds(until time: TimeInterval) -> Int { Int(((time - now) * 1_000).rounded(.up)) }
+                switch PredictiveSwitchApproach.plan(wake: wake, sampleAt: sample.at, sampleCost: sampleCost) {
+                case let .decide(at):
+                    let delay = max(1, milliseconds(until: at))
+                    // A shorter wait that is due for another reason keeps its turn.
+                    guard delay <= max(interval, 320) else { break }
+                    return .decide(afterMilliseconds: delay)
+                case let .sample(by):
+                    interval = min(interval, max(15, milliseconds(until: by)))
+                }
+            }
+        }
+        return .look(afterMilliseconds: interval)
+    }
+
+    // MARK: The options
+
+    /// Called before `next` takes the place of `settings`: a write in flight or standing that the listener has
+    /// switched off is given up, and the track that plays is weighed again where the device can be given
+    /// something else for it.
+    public func optionsChange(to next: RateCueSettings) {
+        if next.stopsSwitch(comparedTo: settings) {
+            cancelSwitch()
+            midiSetupSwitchIsPredictive = false
+            predictiveSwitch = nil
+            settlePredictedSwitch("cancelled")
+        }
+        if next.weighsTrackAgain(comparedTo: settings) {
+            midiSetupAttempt = nil
+            midiSetupStatus = nil
+            midiSetupWritten = nil
+            depthRoom = DepthRoom()
+            predictiveAttemptLifecycle = nil
+            predictiveWakeAt = nil
+            stepUpWait = nil
+            // Let the current evidence be weighed again under the new options.
+            appliedDecoderEvidence = nil
+        }
+    }
+}

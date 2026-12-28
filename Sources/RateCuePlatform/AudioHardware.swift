@@ -184,7 +184,7 @@ public enum AudioHardware {
         var size = UInt32(MemoryLayout<T>.size)
         let status = withUnsafeMutableBytes(of: &value) { buffer in
             guard let ptr = buffer.baseAddress else { return OSStatus(kAudioHardwareBadPropertySizeError) }
-            return AudioObjectGetPropertyData(id, &property, 0, nil, &size, ptr)
+            return CoreAudioCalls.current.getData(id, &property, &size, ptr)
         }
         return status == noErr && size == MemoryLayout<T>.size
     }
@@ -200,13 +200,13 @@ public enum AudioHardware {
     ) -> [T]? {
         var property = address(selector, scope: scope)
         var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(id, &property, 0, nil, &size) == noErr,
+        guard CoreAudioCalls.current.getDataSize(id, &property, &size) == noErr,
               size % UInt32(MemoryLayout<T>.stride) == 0 else { return nil }
         if size == 0 { return [] }
         var items = [T](repeating: zero, count: Int(size) / MemoryLayout<T>.stride)
         let status = items.withUnsafeMutableBytes { buffer in
             guard let ptr = buffer.baseAddress else { return OSStatus(kAudioHardwareBadPropertySizeError) }
-            return AudioObjectGetPropertyData(id, &property, 0, nil, &size, ptr)
+            return CoreAudioCalls.current.getData(id, &property, &size, ptr)
         }
         let count = Int(size) / MemoryLayout<T>.stride
         guard status == noErr, size % UInt32(MemoryLayout<T>.stride) == 0, count <= items.count else { return nil }
@@ -247,7 +247,7 @@ public enum AudioHardware {
 
     /// The device's nominal rate and its output stream's physical bit depth, read from the same device identity.
     static func readFormat(on device: OutputDevice) -> RateReadback {
-        let at = ProcessInfo.processInfo.systemUptime
+        let at = CoreAudioCalls.current.uptime()
         guard string(device.objectID, kAudioDevicePropertyDeviceUID) == device.uid else {
             return RateReadback(rate: nil, at: at)
         }
@@ -269,7 +269,7 @@ public enum AudioHardware {
             _ = read(id, kAudioDevicePropertyTransportType, into: &transport)
             var property = address(kAudioDevicePropertyNominalSampleRate, scope: kAudioObjectPropertyScopeGlobal)
             var writable: DarwinBoolean = false
-            let settable = AudioObjectIsPropertySettable(id, &property, &writable) == noErr && writable.boolValue
+            let settable = CoreAudioCalls.current.isSettable(id, &property, &writable) == noErr && writable.boolValue
             let ranges = array(id, kAudioDevicePropertyAvailableNominalSampleRates, zero: AudioValueRange())?
                 .compactMap { range -> ClosedRange<Double>? in
                     guard range.mMinimum.isFinite, range.mMaximum.isFinite, range.mMinimum > 0,
@@ -282,7 +282,7 @@ public enum AudioHardware {
             if let stream {
                 var formatProperty = address(kAudioStreamPropertyPhysicalFormat, scope: kAudioObjectPropertyScopeGlobal)
                 var formatWritable: DarwinBoolean = false
-                formatSettable = AudioObjectIsPropertySettable(stream, &formatProperty, &formatWritable) == noErr
+                formatSettable = CoreAudioCalls.current.isSettable(stream, &formatProperty, &formatWritable) == noErr
                     && formatWritable.boolValue
             }
             return OutputDevice(objectID: id, uid: uid, name: name, transport: transport, nominalRate: nominalRate(id),
@@ -310,9 +310,7 @@ public enum AudioHardware {
         }
         var property = address(kAudioHardwarePropertyDefaultSystemOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
         var target = device.objectID
-        return AudioObjectSetPropertyData(
-            system, &property, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &target
-        )
+        return CoreAudioCalls.current.setData(system, &property, UInt32(MemoryLayout<AudioObjectID>.size), &target)
     }
 
     static func musicProcessObjects(pid: pid_t) -> [AudioObjectID]? {
@@ -364,13 +362,13 @@ public enum AudioHardware {
               string(device.objectID, kAudioDevicePropertyDeviceUID) == device.uid,
               device.isWiredExternal, device.supports(rate) else { return kAudioHardwareIllegalOperationError }
         guard let current = nominalRate(device.objectID), current == device.nominalRate,
-              ProcessInfo.processInfo.systemUptime < deadline else {
+              CoreAudioCalls.current.uptime() < deadline else {
             return kAudioHardwareBadDeviceError
         }
         if current == rate { return kAudioHardwareUnsupportedOperationError }
         var property = address(kAudioDevicePropertyNominalSampleRate, scope: kAudioObjectPropertyScopeGlobal)
         var target = Double(rate)
-        return AudioObjectSetPropertyData(device.objectID, &property, 0, nil, UInt32(MemoryLayout<Double>.size), &target)
+        return CoreAudioCalls.current.setData(device.objectID, &property, UInt32(MemoryLayout<Double>.size), &target)
     }
 
     /// Writes one advertised physical format to the device's single output stream, which sets the bit depth and
@@ -388,7 +386,7 @@ public enum AudioHardware {
         }
         guard let currentRate = nominalRate(device.objectID), currentRate == device.nominalRate,
               let current = physicalFormat(stream), current == device.physicalFormat,
-              ProcessInfo.processInfo.systemUptime < deadline else {
+              CoreAudioCalls.current.uptime() < deadline else {
             return kAudioHardwareBadDeviceError
         }
         if currentRate == plan.rate, current.rate == plan.rate, current.bitDepth == plan.bitDepth {
@@ -396,8 +394,8 @@ public enum AudioHardware {
         }
         var property = address(kAudioStreamPropertyPhysicalFormat, scope: kAudioObjectPropertyScopeGlobal)
         var target = plan.option.description(rate: plan.rate)
-        return AudioObjectSetPropertyData(
-            stream, &property, 0, nil, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &target
+        return CoreAudioCalls.current.setData(
+            stream, &property, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &target
         )
     }
 
