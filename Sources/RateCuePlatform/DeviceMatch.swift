@@ -50,7 +50,7 @@ public struct DeviceMatch: Equatable, Sendable {
         } ?? true
         guard deviceRate != rate || !depthMatches else {
             answer = .matches
-            text = "Device matches the track format"
+            text = Self.words(track: display.format.depth, device: device.physicalFormat?.bitDepth)
             return
         }
         let format = FormatText.format(rate: deviceRate, depth: device.physicalFormat?.bitDepth)
@@ -62,5 +62,15 @@ public struct DeviceMatch: Equatable, Sendable {
         case .room: "Device is at \(format), with room for Music's changes of level; track is \(track)"
         case nil: "Device is at \(format); track is \(track)"
         }
+    }
+
+    /// What is said of a device at the track's sample rate that RateCue has nothing to change on. Only one with the
+    /// track's own bit depth has the track's format. Another can be all that the device offers, or the
+    /// listener's choice with Match Bit Depth off, and up to 0.11.4 it was said to match all the same: for a 24-bit
+    /// track on a device with 16 bits, that was not so. A lossy track has no bit depth to have.
+    private static func words(track: Int?, device: Int?) -> String {
+        guard let track, track != device else { return "Device matches the track format" }
+        guard let device else { return "Device has the track's sample rate; its bit depth is not known" }
+        return "Device has the track's sample rate, with \(device) bits for the track's \(track)"
     }
 }

@@ -57,7 +57,7 @@ public enum MusicVolume {
     public static let toolTip = "A digital volume control turns music down by making every sample smaller. "
         + "The smaller samples may need more precision than the recording's bit depth, so the quietest detail can "
         + "be lost, and the music sits closer to the DAC's own noise. At full scale, 100%, Music's control leaves "
-        + "the samples alone, so set the listening level on your DAC or amplifier."
+        + "the samples alone. That is louder: turn your DAC or amplifier down first, and set the level there."
 
     /// What the menu line explains. Nil at full scale, when the volume is not known, and while RateCue
     /// only shows the format.
@@ -68,7 +68,7 @@ public enum MusicVolume {
 
             Why full scale matters: the smaller samples may need more precision than the recording's bit depth. On a device set to that depth the quietest detail can be lost, and the music sits closer to the DAC's own noise. Only at full scale does this control leave the samples alone. \(DepthRoom.explanation)
 
-            Set the slider in Music's window to full and set the listening level on your DAC or amplifier. RateCue does not change Music's volume.
+            Before you change it, pause the music and turn your DAC or amplifier down: full scale is louder, and it is so at once. Then set the slider in Music's window to full, play, and set the listening level on your DAC or amplifier. If nothing after Music has a volume control of its own, leave the slider where the music is comfortable. RateCue does not change Music's volume.
             """)
     }
 

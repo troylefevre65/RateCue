@@ -2,7 +2,7 @@
 
 This is the technical companion to the [README](README.md). The README says what RateCue shows and how to use it. This page says how it works: which interfaces it reads, how a format comes to be shown as confirmed, exactly what it writes to an audio device and when, and how to build, script and extend it.
 
-It describes the 0.11.4 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
+It describes the 0.11.5 development preview. The measurements are from one Mac (macOS 27.2), one DAC and one listener's catalog. Those for the log helper, Dolby Atmos and Music's two players, all added in 0.8.0, are from a MacBook Air (macOS 27.2.1) playing through its own speakers, and say so. They are observations, not a qualification, and nothing here establishes bit-perfect playback: see [What RateCue does not claim](#what-ratecue-does-not-claim).
 
 Commands on this page use the CLI inside a locally built bundle. For an installed copy, use `/Applications/RateCue.app/Contents/MacOS/RateCue` instead.
 
@@ -2601,7 +2601,7 @@ This is what RateCue is there to confirm. The menu says it on its **Status** lin
 
 | `deviceMatch` | What it means | `deviceMatchText`, for example |
 | --- | --- | --- |
-| `matches` | The device has the track's sample rate and, with **Match Bit Depth** on, its bit depth. Where the device does not offer that depth, the one the switcher would choose counts. | `Device matches the track format` |
+| `matches` | The device has the track's sample rate and, with **Match Bit Depth** on, its bit depth. Where the device does not offer that depth, the one the switcher would choose counts: there is nothing to change. The words then give both depths. | `Device matches the track format`, or `Device has the track's sample rate, with 16 bits for the track's 24` |
 | `onPurpose` | It has another format, and RateCue holds it there or leaves it there. | `Device was left at 96 kHz / 24-bit; Music dropped the track to 44.1 kHz / lossy` |
 | `differs` | It has another format, and nothing RateCue does accounts for it. | `Device is at 44.1 kHz / 24-bit; track is 44.1 kHz / 16-bit` |
 
