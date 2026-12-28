@@ -260,6 +260,7 @@ extension RateCueApp {
                 append("Agent Model", line: .agentModel, to: developer).submenu = agentModelMenu()
                 append("Check Model Endpoint", action: #selector(checkDeveloperModel), to: developer)
                 append("Open StreamWatch Report", action: #selector(openDeveloperReport), to: developer)
+                append("Open the Week's Masters", action: #selector(openDeveloperMasters), to: developer)
                 append("Copy Developer Status", action: #selector(copyDeveloperStatus), to: developer)
                 append("Refresh Status", action: #selector(refreshDeveloperStatusNow), to: developer)
             } else {

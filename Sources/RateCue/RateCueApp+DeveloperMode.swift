@@ -181,6 +181,14 @@ extension RateCueApp {
         }
     }
 
+    @objc func openDeveloperMasters() {
+        guard settings.developerMode else { return }
+        let page = developerController.masters()
+        if !page.available || !NSWorkspace.shared.open(URL(fileURLWithPath: page.path)) {
+            alert("The page of the week's masters is not there yet", detail: StreamWatchDeveloper.noMastersYet)
+        }
+    }
+
     @objc func copyDeveloperStatus() {
         guard settings.developerMode else { return }
         let value = developerStatus

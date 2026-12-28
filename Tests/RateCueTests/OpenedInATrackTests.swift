@@ -149,6 +149,10 @@ struct OpenedInATrackTests {
         // Seen again after a look that found nothing, a track is one met in the middle.
         run.look(1_012, "A", at: 60)
         #expect(run.boundary.at == 952)
+        // A position below zero, which Music has not been seen to give, puts no beginning after the look.
+        run.look(1_020, nil)
+        run.look(1_022, "B", at: -3)
+        #expect(run.boundary.at == 1_022)
     }
 
     // MARK: - The room for Music's changes of level, from one run to the next

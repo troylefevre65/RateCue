@@ -272,6 +272,28 @@ struct InterfaceParityTests {
         #expect(developer.report().path == "/tmp/elsewhere.md")
     }
 
+    /// The page names what was played. So a command and the menu lead to it, and what a program can ask for does not.
+    @Test func mastersCommandSaysWhereThePageIsAndNoProgramIsToldOfIt() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("ratecue-masters-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(
+            at: home.appendingPathComponent("streamwatch"), withIntermediateDirectories: true
+        )
+        let developer = StreamWatchDeveloper(homeDirectory: home, userID: 501, runner: { _ in
+            .init(status: 1, stdout: "", stderr: "")
+        })
+        let missing = developer.masters()
+        #expect(missing.path == home.appendingPathComponent("streamwatch/masters.html").path)
+        #expect(!missing.available)
+        #expect(missing.ageSeconds == nil)
+
+        try "<!DOCTYPE html>".write(to: URL(fileURLWithPath: missing.path), atomically: true, encoding: .utf8)
+        #expect(developer.masters().available)
+        #expect(!developer.report().available)
+        let status = try #require(String(data: JSONEncoder().encode(developer.snapshot(check: .skip)), encoding: .utf8))
+        #expect(!status.contains("masters"))
+    }
+
     // MARK: - The MCP helper
 
     private func snapshot(

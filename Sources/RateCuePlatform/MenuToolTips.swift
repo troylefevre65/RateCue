@@ -102,6 +102,9 @@ public enum MenuToolTips {
         "checkDeveloperModel": "Asks the model's endpoint whether it answers and offers the model, and says what "
             + "it found.",
         "openDeveloperReport": "Opens the report the StreamWatch agent last wrote.",
+        "openDeveloperMasters": "Opens StreamWatch's page of the last seven days: which tracks were mastered "
+            + "loudest, which most dynamically, and what Music turned them to. It names the tracks, and is on "
+            + "this Mac alone.",
         "copyDeveloperStatus": "Copies the state of the StreamWatch services to the clipboard, as JSON.",
         "refreshDeveloperStatusNow": "Reads the state of the StreamWatch services again, and says what it found.",
 
