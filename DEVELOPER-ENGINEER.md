@@ -2531,7 +2531,7 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `config show`, `config set ...` | Read or change RateCue preferences, not the system output route. `--auto-read-panel` sets the beta panel option, which the menu has too. `--help` says what each option does. |
 | `config set --midi-setup-switcher on\|off` | Enable the separate beta Core Audio format switcher for current RateCue decoder/panel candidates. Turned on, it acts at once, for the track that plays. |
 | `config set --midi-match-bit-depth on\|off` | Let that switcher also set the output stream's bit depth (default on). Turned on, it acts at once, for the track that plays. |
-| `config set --midi-depth-room on\|off` | With `--midi-match-bit-depth` on: give the device at least 24 bits for a track Music turns down or up, to reduce the risk of losing precision (default off). A change acts at once, for the track that plays. See **Room for Music's changes of level** under [MIDI Setup Switcher](#midi-setup-switcher). |
+| `config set --midi-depth-room on\|off` | With `--midi-match-bit-depth` on: give the device at least 24 bits when available for a track Music turns down or up, to reduce the risk of losing precision (default off). A change acts at once, for the track that plays. See **Room for Music's changes of level** under [MIDI Setup Switcher](#midi-setup-switcher). |
 | `config set --midi-switch-ahead off\|<0...1000>` | Beta: write the next track's buffered format this many milliseconds before the predicted track end (default off). |
 | `config set --midi-switch-pause on\|off` | Beta: pause Music a tenth of a second before the track ends for that write, wherever `--midi-switch-ahead` is set, and start it at the next track once the device has changed (default off). |
 | `config set --midi-switch-step-up on\|off` | Beta: when Music starts a track in a lesser stream than the best it listed, set the device for the best one at the start of the track (default off). |
@@ -3045,7 +3045,7 @@ Music has a volume control of its own: the slider in its window, which its scrip
 
 **Why full scale.** A digital volume control multiplies every sample by a number below one. This is what the menu line and its explanation tell the listener, and it is arithmetic, not a measurement made here:
 
-- The products are rounded to the device's bit depth, and what is smaller than the last bit is gone. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none, and **Match Bit Depth** sets the device to the track's depth. An option that is off by default gives the device at least 24 bits while the volume is below 100: **Room for Music's changes of level**, under [MIDI Setup Switcher](#midi-setup-switcher).
+- The products have to fit the device's bit depth, and what is smaller than its last bit can be lost. How much that costs depends on the room the device's format leaves below the track. A 16-bit track sent to a device set to 24 bits has eight bits of room. Sent to a device set to 16 bits it has none, and **Match Bit Depth** sets the device to the track's depth. An option that is off by default gives the device at least 24 bits while the volume is below 100: **Room for Music's changes of level**, under [MIDI Setup Switcher](#midi-setup-switcher).
 - The DAC's own noise does not go down with the music, so the music sits closer to it.
 - Whatever the room, the samples are no longer the ones Music decoded.
 

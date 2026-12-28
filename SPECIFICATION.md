@@ -84,7 +84,7 @@ This ranking supersedes any earlier detection-tier order for decisions. Collecti
 
 Bit-perfect verification requires an independent digital comparison at the target link against trusted reference PCM for the same rendition. Channel order and sample values must match after accounting for fixed offset and lossless container differences. Rate and lock checks cannot rule out volume scaling, mixing, DSP, or truncation. A passing comparison for a known local asset qualifies only that tested path and asset; it does not establish integrity for an unrelated Apple Music session. Do not display **Bit Perfect** without session-level proof.
 
-Tell the reason for an option apart from what was observed, wherever the app or the documents explain one. A level read from Music's log and a device's format read back are observations. What follows from them for the samples is arithmetic, and is called that. What an option may save is a reason, in words such as *may* and *to reduce the risk of*. Neither is a finding without a capture at the device.
+Keep the reason for something apart from what was observed, in the app and in the documents. State as fact what was read, such as a level in Music's log or a format read back from the device, and what was measured, with how. Say of the rest that it is worked out, and call arithmetic that. A text about an option says what the option is for, in words such as *may* and *to reduce the risk of*. It does not say that something is lost without the option or saved by it, unless that was captured at the device.
 
 ## 5. Privacy and clean-room boundaries
 

@@ -177,7 +177,7 @@ struct DepthRoomTests {
             + "Switcher that is off by default, selects at least 24-bit output for such a track when available, to "
             + "reduce the risk of losing precision. The device is then not at the track's own bit depth.")
         let help = RateCueCLI.usage.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        #expect(help.contains("give the device at least 24 bits for a track Music turns down or up, to reduce the risk of losing precision."))
+        #expect(help.contains("give the device at least 24 bits when available for a track Music turns down or up, to reduce the risk of losing precision."))
         for text in [toolTip, DepthRoom.explanation, help] { #expect(!text.contains("rounded away")) }
     }
 
