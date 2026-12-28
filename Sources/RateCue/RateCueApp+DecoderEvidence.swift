@@ -34,24 +34,10 @@ extension RateCueApp {
     }
 
     func resetDecoderTracking() {
-        decoderTracker = DecoderLifecycleTracker()
-        decoderEvidenceMemo = nil
-        trackStarts = TrackStartHistory()
+        forgetEvidence()
         decoderHistoryRead = false
         resetKeptLabels()
-        filePlayerTracker = FilePlayerTracker()
-        filePlayerLogged = nil
-        levelTracker = MusicLevelTracker()
         pausedTrack = PausedTrack()
-        musicErrorPause = MusicErrorPause()
-        appliedDecoderEvidence = nil
-        predictiveSwitch = nil
-        settlePredictedSwitch("cancelled")
-        preparedLifecycle = nil
-        predictiveAttemptLifecycle = nil
-        predictiveWakeAt = nil
-        trackChangeHoldSince = nil
-        trackArrival = nil
     }
 
     private func decoderFeedChanged(_ state: MusicDecoderFeed.State) {
@@ -76,73 +62,12 @@ extension RateCueApp {
 
     private func receiveDecoderEvents(_ events: [MusicDecoderEvent]) {
         guard automation, decoderFeed != nil else { return }
-        var look = false
-        // A further record of a start already noted. It asks for a look only when none is under way.
-        var follow = false
-        var skip: (at: Date, origin: TransportCommandWatch.Origin)?
-        var level = false
-        var stands = false
-        for event in events {
-            // Music paused by itself. That says nothing about a format either: it is said in the session
-            // log and in `menu-status`, and RateCue does nothing about it.
-            if musicErrorPause.take(event) {
-                appendLog("Music paused by itself: its log gives an error as the reason")
-                stands = true
-                continue
-            }
-            if levelTracker.ingest(event) { level = true }
-            // The level of a channel says nothing about a format, and starts nothing. Nor does the loudness
-            // of the track it is for.
-            if event.kind == .levelSet || event.kind == .loudnessInfo { continue }
-            // An item has started. A write that is holding Music at a track's end is told, so that it
-            // does not move Music when its pause came after that end.
-            if event.kind == .reported || event.kind == .fileReported {
-                heldSwitchItemStarted?.withLock { $0 = true }
-            }
-            let taken = decoderTracker.ingest(event)
-            // A file player report is that player's audible boundary, or comes some ten seconds
-            // ahead of it for an item that follows another of that player's: look at Music now.
-            if filePlayerTracker.ingest(event) { look = true }
-            if event.kind == .skipRequested || event.kind == .backRequested {
-                look = true
-                // Music logs a command made in its window twice. The second record is the same command:
-                // it starts nothing, and for a step back it tells the watch where Music is going.
-                if let origin = transportCommands.origin(of: event) {
-                    if event.kind == .skipRequested { skip = (event.at, origin) } else { stepBackOrigin = origin }
-                }
-            }
-            let backAt = stepBack.note(
-                event, taken: taken, age: Date().timeIntervalSince(event.at),
-                now: ProcessInfo.processInfo.systemUptime
-            )
-            if let backAt { considerBackSwitch(queued: event, requestedAt: backAt, origin: stepBackOrigin) }
-            switch event.kind {
-            case .queued, .queuedLossy:
-                // The stream Music selects for the item a skip or a step back led to. When Music has
-                // already reported that queue entry, the format can be shown now and not when the new
-                // item reports, up to a second on. A look under way began before Music had got this
-                // far and can come back with nothing, since Music changes the track it shows at about
-                // this moment. So this asks for a look whether or not one is under way.
-                if decoderTracker.isItemGoneTo(event.lifecycle) { look = true }
-            case .skipRequested, .backRequested: break
-            // The file player's records, which `filePlayerTracker` took above.
-            case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled: break
-            // How Music chose the item's stream. The tracker keeps it; it starts nothing.
-            case .streamChosen: break
-            // Taken above.
-            case .levelSet, .loudnessInfo, .pausedForError: break
-            // Video items order rendering every few seconds; the tracker sets those records aside.
-            case .prebuffered, .prebufferedLossy, .orderedRendering, .reported:
-                // The item Music holds ready behind the one playing starts nothing by reporting.
-                guard taken, !decoderTracker.isPreparedItem(event.lifecycle) else { break }
-                if itemStarts.isFirstRecord(of: event.lifecycle, at: event.at) { look = true } else { follow = true }
-            }
-        }
-        if let skip { considerSkipSwitch(requestedAt: skip.at, origin: skip.origin) }
+        let taken = takeDecoderEvents(events)
+        var look = taken.look
         // A level can change in the middle of a track, with nothing else to bring the display up to date.
-        if level, currentMusicLevel != musicLevel || currentTrackMaster != trackMaster { updateButton() }
+        if taken.level, currentMusicLevel != musicLevel || currentTrackMaster != trackMaster { updateButton() }
         // Written at once, for whoever waits for it, and Music looked at.
-        if stands {
+        if taken.stands {
             look = true
             updateButton()
         }
@@ -151,7 +76,7 @@ extension RateCueApp {
         // already be the track these records are about, and the look asked for here follows it at
         // once. A look that began after the first record of a start is still good when the rest of
         // them arrive.
-        if look || (follow && !samplingMusic) { audioRefresh.nudge() }
+        if look || (taken.follow && !samplingMusic) { audioRefresh.nudge() }
     }
 
     /// macOS refused the live stream because this account is not an administrator. The read of the
@@ -185,59 +110,6 @@ extension RateCueApp {
                     + (decoderFeedUsesHelper ? ", through the log helper" : "")
         case let .retrying(reason): "unavailable (\(reason))"
         }
-    }
-
-    private func estimatedStart(of playback: Playback, trackID: String) -> Date {
-        let elapsed = max(0, playback.position ?? ProcessInfo.processInfo.systemUptime - playbackBoundary)
-        return logPlaybackAnchor.startedAt(for: trackID) ?? Date().addingTimeInterval(-elapsed)
-    }
-
-    /// The decoder evidence for the track now showing, if the tracker holds any.
-    private func currentDecoderEvidence() -> (trackID: String, reportedRate: Int, evidence: DecoderLifecycleTracker.Evidence)? {
-        guard automation, let sample = previous, let playback = sample.playback, playback.state == .playing,
-              let trackID = playback.trackID, let reportedRate = playback.reportedRate else { return nil }
-        let key = DecoderEvidenceMemo.Key(
-            revision: decoderTracker.revision, sampleAt: sample.at, trackID: trackID, reportedRate: reportedRate,
-            resumedAt: resumedAt, previousStart: trackStarts.previousStart
-        )
-        if let memo = decoderEvidenceMemo, memo.key == key {
-            return memo.evidence.map { (trackID, reportedRate, $0) }
-        }
-        let evidence = decoderEvidence(for: sample, playback: playback, trackID: trackID)
-        decoderEvidenceMemo = DecoderEvidenceMemo(key: key, evidence: evidence)
-        return evidence.map { (trackID, reportedRate, $0) }
-    }
-
-    private func decoderEvidence(
-        for sample: PlaybackSample, playback: Playback, trackID: String
-    ) -> DecoderLifecycleTracker.Evidence? {
-        // Music can show a track while it is still buffering it: the position stays at zero and the report
-        // comes when the audio starts. The current position then places the start better than the anchor.
-        let observedAt = Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - sample.at))
-        let arrival = trackArrival.flatMap { $0.trackID == trackID ? $0 : nil }
-        // In the look that first shows a track, Music can still give the position of the one before.
-        // That says nothing of this track, and would put its start minutes back.
-        let positionIsOfTrackBefore = arrival.map { $0.sampleAt == sample.at && $0.timing.positionIsOfTrackBefore } ?? false
-        let position = positionIsOfTrackBefore ? nil : playback.position
-        let byPosition = position.map { observedAt.addingTimeInterval(-max(0, $0)) }
-        let shownSince = estimatedStart(of: playback, trackID: trackID)
-        let starts = [shownSince] + (byPosition.map { [$0] } ?? [])
-        if let reported = starts.lazy.compactMap({
-            self.decoderTracker.evidence(trackID: trackID, estimatedStart: $0, resumedAt: self.resumedAt, now: Date())
-        }).first { return reported }
-        // A track that follows the one before without a command begins with no report: Music reported
-        // its item ahead, on its other player. That item is taken only once Music's own position says
-        // the track is under way, so that a track started by hand has had time to report its own, and
-        // by the start that position gives: the first sight of a track can come before its audio. A
-        // track seen to follow the end of the one before was not started by hand, and is not waited for.
-        let followedEnd = arrival?.timing.followedTheEnd ?? false
-        guard let start = DecoderLifecycleTracker.preparedItemStart(
-            position: position, observedAt: observedAt, shownSince: shownSince, followedEnd: followedEnd
-        ) else { return nil }
-        return decoderTracker.evidence(
-            trackID: trackID, estimatedStart: start, resumedAt: resumedAt, now: Date(),
-            prepared: .init(previousStart: trackStarts.previousStart, followedEnd: followedEnd)
-        )
     }
 
     /// The report shown as confirmed: it agrees with the variant Music buffered and with Music's track rate.
@@ -280,58 +152,6 @@ extension RateCueApp {
     func unconfirmedDecoderReport() -> UnconfirmedDecoderReport? {
         guard let (trackID, reportedRate, evidence) = currentDecoderEvidence() else { return nil }
         return UnconfirmedDecoderReport(trackID: trackID, trackRate: reportedRate, evidence: evidence)
-    }
-
-    /// Publishes Music's decoder report for the track now showing as soon as the tracker holds it.
-    func applyDecoderEvidence() {
-        guard let (trackID, reportedRate, evidence) = currentDecoderEvidence(),
-              let context = depthContext(for: previous) else { return }
-        // An item is recorded as the track's only by a look that began after Music logged it starting:
-        // a look that was under way then may have come back with the track before.
-        let lookBegan = previous.map { Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - $0.at)) }
-        let startLogged = itemStarts.startLogged(of: evidence.lifecycle)
-        if evidence.attributable,
-           lookBegan.map({ evidence.mayBeRecorded(byLookBegunAt: $0, startLogged: startLogged) }) ?? false {
-            decoderTracker.attribute(
-                evidence.lifecycle, to: trackID, heardSince: evidence.preparedAhead ? evidence.since : nil
-            )
-        }
-        let applied = AppliedDecoderEvidence(context: context, lifecycle: evidence.lifecycle, report: evidence.report)
-        guard applied != appliedDecoderEvidence else { return }
-        guard evidence.agrees(withTrackRate: reportedRate) else {
-            // Music can show the rate of a rendition it is still buffering; its report follows.
-            logEvidenceStatus = "Decoder reports \(evidence.report.rate) Hz; Music's track rate is \(reportedRate) Hz."
-            return
-        }
-        // Music's track rate vouches for an item once, when the item is confirmed for the track.
-        let followsItem = evidence.report.rate != reportedRate
-        if !followsItem, evidence.corroborated {
-            decoderTracker.noteRateAgreement(evidence.lifecycle, trackID: trackID)
-        }
-        appliedDecoderEvidence = applied
-        logEvidenceBackfilledEpoch = epoch
-        let now = ProcessInfo.processInfo.systemUptime
-        let time = evidence.report.at.formatted(date: .omitted, time: .standard)
-            + (followsItem ? "; Music's track rate reads \(reportedRate) Hz" : "")
-        if let depth = evidence.report.depth, let candidate = DepthCandidate(rawValue: depth) {
-            depthCorrelation.observe(
-                DepthObservation(
-                    context: context, at: now, source: .decoderLog, candidate: candidate,
-                    strength: .direct, persistsForContext: true
-                )
-            )
-        }
-        logEvidenceStatus = evidence.statusText(time: time)
-        // The report time, not the moment Music's scripting interface caught up, bounds a switch. So
-        // does the end of a wait for a stream Music set aside: the device was kept at that stream's
-        // format until then.
-        var boundary = now - max(0, Date().timeIntervalSince(evidence.since))
-        if stepUpSettled == evidence.lifecycle, let released = stepUpReleasedAt { boundary = max(boundary, released) }
-        considerMIDISetupSwitch(
-            rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
-            boundary: boundary, trackID: trackID, observedSample: previous, trackRate: reportedRate,
-            lifecycle: evidence.lifecycle, streamDropped: evidence.droppedFrom != nil
-        )
     }
 
     /// Reads the log around the track start for records the live stream did not deliver: the app or the
@@ -481,53 +301,6 @@ extension RateCueApp {
         }
     }
 
-    /// The file player's report for the track now showing, if the tracker holds one. The report is tied
-    /// to the track by its time, as a decoder report is.
-    private func currentFilePlayerEvidence() -> (trackID: String, evidence: FilePlayerTracker.Evidence)? {
-        guard automation, let sample = previous, let playback = sample.playback, playback.state == .playing,
-              let trackID = playback.trackID else { return nil }
-        let observedAt = Date().addingTimeInterval(-max(0, ProcessInfo.processInfo.systemUptime - sample.at))
-        let starts = [estimatedStart(of: playback, trackID: trackID)]
-            + (playback.position.map { [observedAt.addingTimeInterval(-max(0, $0))] } ?? [])
-        guard let evidence = starts.lazy.compactMap({
-            self.filePlayerTracker.evidence(trackID: trackID, estimatedStart: $0)
-        }).first else { return nil }
-        return (trackID, evidence)
-    }
-
-    /// What the display shows from Music's file player: its report for a track Music's scripting
-    /// interface gives no rate for. A track with a rate is shown from that rate, as it was before.
-    var currentFilePlayerCue: FilePlayerCue? {
-        guard previous?.playback?.reportedRate == nil,
-              let (trackID, evidence) = currentFilePlayerEvidence() else { return nil }
-        return FilePlayerCue(trackID: trackID, codec: evidence.codec, rate: evidence.rate)
-    }
-
-    /// Where the track now showing ends, for a write made ahead of the next one: the end Music's file
-    /// player scheduled for it, when that player is playing it, and Music's own `finish` otherwise.
-    /// See `PredictedTrackEnd`.
-    func predictedTrackEnd(musicFinish: Double) -> PredictedTrackEnd {
-        PredictedTrackEnd(
-            musicFinish: musicFinish, filePlayer: currentFilePlayerEvidence()?.evidence,
-            streamReportedAt: decoderTracker.latestReportAt
-        )
-    }
-
-    /// Records the file player's report as the current track's, so that it stays the track's across a
-    /// pause, a seek and a restart. When the report is what the display shows, the session log says so
-    /// once. Nothing here gives MIDI Setup Switcher a format: what reaches it from the file player is
-    /// the end scheduled for the item, through `predictedTrackEnd(musicFinish:)`.
-    func applyFilePlayerEvidence() {
-        guard let (trackID, evidence) = currentFilePlayerEvidence() else { return }
-        if evidence.attributable { filePlayerTracker.attribute(evidence.lifecycle, to: trackID) }
-        guard let cue = currentFilePlayerCue else { return }
-        logEvidenceStatus = "None: Music plays this track with its file player, which logs no decoder report."
-        let line = "File player: \(cue.statusText)"
-        guard filePlayerLogged != "\(trackID)|\(line)" else { return }
-        filePlayerLogged = "\(trackID)|\(line)"
-        appendLog(line)
-    }
-
     /// Reads the log once around the start of a track Music gives no rate for, when the tracker holds
     /// no file player report for it: RateCue or the stream started after the report was written, or
     /// the stream dropped it. A stream has its rate within a pass or two, so this is not sent for one.
@@ -553,11 +326,6 @@ extension RateCueApp {
         }
     }
 
-    /// The level Music plays the current track at: that of the item its decoder reported for the track,
-    /// or its file player. Nil while nothing plays, when Music's log did not say, and when Music's track
-    /// rate does not agree with the report, which may then be another track's.
-    var currentMusicLevel: Double? { currentLevelledItem.flatMap { levelTracker.level(of: $0) } }
-
     /// How the current track was mastered. Nil where its level would be not known either.
     var currentTrackMaster: TrackMaster? { currentLevelledItem.flatMap { levelTracker.master(of: $0) } }
 
@@ -567,37 +335,5 @@ extension RateCueApp {
         pausedTrack.item(for: previous?.playback).flatMap { levelTracker.level(paused: $0) }
     }
 
-    /// Music's tag for the item that the decoder or the file player reported for the current track.
-    var currentLevelledItem: String? {
-        guard let (_, reportedRate, evidence) = currentDecoderEvidence() else {
-            return currentFilePlayerEvidence()?.evidence.lifecycle
-        }
-        return evidence.agrees(withTrackRate: reportedRate) ? evidence.lifecycle : nil
-    }
-
-    /// The level Music has set for the item that follows on the audio queue playing now. `end` is when the
-    /// track playing is expected to end.
-    func followingMusicLevel(endingAt end: TimeInterval) -> Double? {
-        currentDecoderEvidence().flatMap { _, _, evidence in
-            levelTracker.level(
-                following: evidence.lifecycle,
-                endingAt: Date().addingTimeInterval(end - ProcessInfo.processInfo.systemUptime)
-            )
-        }
-    }
 }
 
-/// The decoder evidence worked out for one sample of Music and one state of the tracker.
-struct DecoderEvidenceMemo {
-    struct Key: Equatable {
-        let revision: UInt64
-        let sampleAt: TimeInterval
-        let trackID: String
-        let reportedRate: Int
-        let resumedAt: Date?
-        let previousStart: Date?
-    }
-
-    let key: Key
-    let evidence: DecoderLifecycleTracker.Evidence?
-}

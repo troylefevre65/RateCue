@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import CoreAudio
+import Foundation
+import Testing
+@testable import RateCuePlatform
+
+/// What RateCue does, and what it says, when a made-up device does not do as it is told, is gone, or is not
+/// RateCue's to set.
+@MainActor
+struct VirtualDACFaultTests {
+    private func track(_ id: String, _ rate: Int, _ depth: Int?, length: TimeInterval = 30) -> VirtualTrack {
+        VirtualTrack(id: id, rate: rate, depth: depth, length: length)
+    }
+
+    private var twoTracks: [VirtualTrack] { [track("one", 44_100, 16), track("two", 96_000, 24)] }
+
+    private func summary(_ writes: [VirtualHardware.Write]) -> [String] {
+        writes.map { "\($0.uid) \($0.kind.rawValue) \($0.rate)/\($0.depth.map(String.init) ?? "–")" }
+    }
+
+    /// A case of two tracks on profile A, with something wrong from the middle of the first one on.
+    private func bench(
+        _ profile: DeviceProfile = .a, options: (inout RateCueSettings) -> Void = { _ in }, _ fault: (Bench) -> Void
+    ) -> Bench {
+        let bench = Bench(profile, at: .init(rate: 44_100, depth: 16), tracks: twoTracks, options: options)
+        bench.start()
+        bench.run(10)
+        fault(bench)
+        _ = bench.runTo("two", and: 8)
+        return bench
+    }
+
+    // MARK: The write itself
+
+    /// A write that was taken is no confirmation: the device has to be found at the format.
+    @Test func aWriteThatDoesNothingIsNotConfirmed() {
+        let bench = bench { $0.device?.faults.ignoresWrites = true }
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.writes.last?.status == noErr)
+        #expect(bench.lastWords == "MIDI Setup Switcher: Device format was not confirmed within the MIDI switch deadline.")
+        #expect(!bench.said("Device set to 96 kHz"))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    @Test func aRefusedWriteIsSaidToBeRefused() {
+        let bench = bench { $0.device?.faults.refuses = kAudioHardwareIllegalOperationError }
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.lastWords == "MIDI Setup Switcher: Core Audio rejected the format write.")
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// The device goes to a format of its own choosing.
+    @Test func aDeviceThatGoesElsewhereIsNotConfirmed() {
+        let bench = bench { $0.device?.faults.goesTo = .init(rate: 48_000, depth: 24) }
+        #expect(bench.format == .init(rate: 48_000, depth: 24))
+        #expect(!bench.said("Device set to 96 kHz"))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// A device whose format cannot be read is not written to: RateCue would not know what it changes.
+    @Test func aDeviceThatGivesNoFormatIsLeft() {
+        let bench = bench { $0.device?.faults.givesNoFormat = true }
+        #expect(bench.writes == [])
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// The device is gone in the middle of its own change.
+    @Test func aDeviceThatGoesDuringTheWriteIsNotConfirmed() {
+        let bench = bench { $0.device?.faults.goesAfterWrite = 0.05 }
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(!bench.said("Device set to 96 kHz"))
+        #expect(bench.hardware.device(Bench.dac) == nil)
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// 0.57 s without an answer from Core Audio, as was measured of a device after a change of rate.
+    @Test(arguments: [DeviceProfile.slowAnswer, .b, .silent, .c, .perRate])
+    func aSlowOrSilentDeviceIsFollowedAllTheSame(_ profile: DeviceProfile) {
+        let bench = bench(profile) { _ in }
+        #expect(bench.isAligned)
+        #expect(bench.format?.rate == 96_000)
+        bench.finish()
+        #expect(bench.writes.filter { $0.rate == 96_000 }.count == 1)
+        #expect(bench.problems == [])
+    }
+
+    // MARK: What is not RateCue's to set
+
+    /// A screen with sound, a device with one rate, and one whose rate cannot be set are left alone.
+    @Test(arguments: [DeviceProfile.monitor, .fixedRate])
+    func aDeviceThatIsNotToBeSetIsNot(_ profile: DeviceProfile) {
+        let bench = Bench(profile, at: .init(rate: 48_000, depth: 24), tracks: twoTracks)
+        bench.start()
+        #expect(bench.runTo("two", and: 8))
+        #expect(bench.writes == [])
+        #expect(bench.format == .init(rate: 48_000, depth: 24))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// Another program plays to the same device: its music would be broken into.
+    @Test func aDeviceAnotherProgramPlaysToIsLeft() {
+        let bench = bench { $0.hardware.otherProgramPlaysTo = Bench.dac }
+        #expect(bench.writes == [])
+        #expect(bench.format == .init(rate: 44_100, depth: 16))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// Music plays to the Mac's speakers while the DAC is the device chosen.
+    @Test func aDeviceMusicDoesNotPlayToIsLeft() {
+        let bench = bench { $0.hardware.route(to: "speakers") }
+        #expect(bench.writes == [])
+        #expect(bench.format == .init(rate: 44_100, depth: 16))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// 24 bits are there only in eight channels, without mixing, or as numbers with a point: the device stays at
+    /// 16 bits, in its two channels, and is given the rate.
+    @Test func neitherChannelsNorTheMixingModeAreChangedForADepth() {
+        let bench = bench(.otherModes) { _ in }
+        #expect(summary(bench.writes) == ["dac format 96000/16"])
+        #expect(bench.writes.allSatisfy { $0.channels == 2 && $0.isMixable == true })
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// Where the depth cannot be set, or the device has several streams, only the rate is.
+    @Test(arguments: [DeviceProfile.rateOnly, .c])
+    func theRateAloneIsSetWhereTheDepthCannotBe(_ profile: DeviceProfile) {
+        let bench = bench(profile) { _ in }
+        #expect(summary(bench.writes) == ["dac rate 96000/–"])
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    // MARK: A device that goes and comes back
+
+    /// Taken away and connected again, with the number it had or with another. It is the same device by its
+    /// identity, and the next track sets it.
+    @Test(arguments: [true, false])
+    func aDeviceThatComesBackIsFollowedAgain(withItsNumber: Bool) {
+        let bench = bench { bench in
+            let id = bench.device?.id
+            bench.hardware.disconnect(Bench.dac)
+            bench.run(3)
+            bench.hardware.add(.a, uid: Bench.dac, format: .init(rate: 44_100, depth: 16), objectID: withItsNumber ? id : nil)
+            bench.hardware.route(to: Bench.dac)
+        }
+        #expect(bench.format == .init(rate: 96_000, depth: 24))
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// Another device with the number that the one chosen had: it is not the one chosen, and is left alone.
+    @Test func anotherDeviceWithTheSameNumberIsLeft() {
+        let bench = bench { bench in
+            let id = bench.device?.id
+            bench.hardware.disconnect(Bench.dac)
+            bench.hardware.add(.a, uid: "stranger", format: .init(rate: 44_100, depth: 16), objectID: id)
+            bench.hardware.route(to: "stranger")
+        }
+        #expect(bench.writes == [])
+        #expect(bench.hardware.device("stranger")?.format == .init(rate: 44_100, depth: 16))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+}

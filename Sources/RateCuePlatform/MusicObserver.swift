@@ -452,26 +452,33 @@ public enum MusicObserver {
 
     /// Moves a Music that RateCue paused near a track's end to that end, when Music shows that it holds
     /// the track there: see `TrackEndHold`. `pausedAt` is when the pause was sent.
-    static func settleTrackEnd(_ target: TrackEndHold.Target, pausedAt: TimeInterval, pid: pid_t) -> TrackEndHold.Report {
+    static func settleTrackEnd(
+        _ target: TrackEndHold.Target, pausedAt: TimeInterval, player: MIDISetupSwitcher.PlaybackHold.Player
+    ) -> TrackEndHold.Report {
         TrackEndHold.settle(
             finish: target.finish, trackID: target.trackID, movesToEnd: target.movesToEnd, pausedAt: pausedAt,
             nextItemStarted: target.nextItemStarted,
+            state: player.state, trackID: player.trackID, position: player.position, move: player.move,
+            now: player.now, sleep: player.sleep
+        )
+    }
+
+    /// Music, as a hold asks it and tells it. One Apple Event for each.
+    static func player(pid: pid_t) -> MIDISetupSwitcher.PlaybackHold.Player {
+        .init(
             state: { try playbackState(pid: pid) },
             trackID: { try get(property("pPIS", in: property("pTrk")), pid: pid).stringValue },
             position: { try playerPosition(pid: pid) },
+            pause: { try send(.pause, pid: pid) },
+            play: { try send(.play, pid: pid) },
             move: { try setPlayerPosition($0, pid: pid) },
             now: { ProcessInfo.processInfo.systemUptime }, sleep: Thread.sleep(forTimeInterval:)
         )
     }
 
     /// Starts Music again after RateCue paused it for a device switch. Returns whether Music is playing.
-    public static func resumeAfterHold(pid: pid_t) -> Bool {
-        resumeAfterHold(
-            state: { try playbackState(pid: pid) },
-            position: { try playerPosition(pid: pid) },
-            play: { try send(.play, pid: pid) },
-            sleep: Thread.sleep(forTimeInterval:)
-        )
+    static func resumeAfterHold(_ player: MIDISetupSwitcher.PlaybackHold.Player) -> Bool {
+        resumeAfterHold(state: player.state, position: player.position, play: player.play, sleep: player.sleep)
     }
 
     /// Music answers `player state` from a value that trails its player. After a pause that landed on a

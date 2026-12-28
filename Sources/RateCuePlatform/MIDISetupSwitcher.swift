@@ -557,6 +557,25 @@ public enum MIDISetupSwitcher {
         /// is moved to the track's end before it is started again, unless the target says it is not
         /// to be moved: see `TrackEndHold`.
         public static func music(pid: pid_t, device: OutputDevice, trackEnd: TrackEndHold.Target? = nil) -> PlaybackHold {
+            holding(MusicObserver.player(pid: pid), pid: pid, device: device, trackEnd: trackEnd)
+        }
+
+        /// What a hold asks of Music and tells it, and the clock it goes by. In the program this is Music
+        /// itself: `MusicObserver.player`. A test has a Music of its own.
+        struct Player {
+            let state: () throws -> Playback.State
+            let trackID: () throws -> String?
+            let position: () throws -> Double
+            let pause: () throws -> Void
+            let play: () throws -> Void
+            let move: (Double) throws -> Void
+            let now: () -> TimeInterval
+            let sleep: (TimeInterval) -> Void
+        }
+
+        static func holding(
+            _ player: Player, pid: pid_t, device: OutputDevice, trackEnd: TrackEndHold.Target? = nil
+        ) -> PlaybackHold {
             final class Progress {
                 var pausedAt: TimeInterval?
                 var report: TrackEndHold.Report?
@@ -568,26 +587,25 @@ public enum MIDISetupSwitcher {
                     guard AudioHardware.musicHasExclusiveOutput(pid: pid, deviceID: device.objectID) else { return false }
                     if let trackEnd {
                         _ = TrackEndHold.approach(
-                            finish: trackEnd.finish, position: { try MusicObserver.playerPosition(pid: pid) },
-                            now: { ProcessInfo.processInfo.systemUptime }, sleep: Thread.sleep(forTimeInterval:)
+                            finish: trackEnd.finish, position: player.position, now: player.now, sleep: player.sleep
                         )
                     }
                     do {
-                        let sentAt = ProcessInfo.processInfo.systemUptime
-                        try MusicObserver.send(.pause, pid: pid)
+                        let sentAt = player.now()
+                        try player.pause()
                         progress.pausedAt = sentAt
                         return true
                     } catch {
                         // Music may have paused without answering in time. Do not leave it that way.
-                        _ = MusicObserver.resumeAfterHold(pid: pid)
+                        _ = MusicObserver.resumeAfterHold(player)
                         return false
                     }
                 },
                 resume: {
                     if let trackEnd, let pausedAt = progress.pausedAt {
-                        progress.report = MusicObserver.settleTrackEnd(trackEnd, pausedAt: pausedAt, pid: pid)
+                        progress.report = MusicObserver.settleTrackEnd(trackEnd, pausedAt: pausedAt, player: player)
                     }
-                    return MusicObserver.resumeAfterHold(pid: pid)
+                    return MusicObserver.resumeAfterHold(player)
                 },
                 report: { progress.report }
             )
