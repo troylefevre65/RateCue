@@ -159,6 +159,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var filePlayerTracker = FilePlayerTracker()
     /// The level Music gives each item it plays.
     var levelTracker = MusicLevelTracker()
+    /// The item of the current track, kept while Music is paused in it.
+    var pausedTrack = PausedTrack()
     /// Since when Music has stood still by itself, for an error of its own.
     var musicErrorPause = MusicErrorPause()
     /// What the session log last said about a file player report, so each is logged once.
@@ -1153,6 +1155,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func noteMusicLevel() {
         trackMaster = currentTrackMaster
         musicLevel = currentMusicLevel
+        pausedTrack.note(previous?.playback, item: currentLevelledItem)
         guard let musicLevel else { return }
         if let line = MusicLevel.logLine(from: musicLevelLogged, to: musicLevel) { appendLog(line) }
         musicLevelLogged = musicLevel

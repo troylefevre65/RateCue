@@ -313,6 +313,14 @@ public struct MusicLevelTracker: Sendable {
         return levels.last { $0.channel == channel }?.scale
     }
 
+    /// The level of an item that Music is paused in, and goes on with. When somebody pauses, Music gives the
+    /// item another audio queue, with a level beside it, and plays on from that one: in each of four pauses on
+    /// Dec 27, 2026, 0.2 to 0.4 seconds after it was told to pause. In two of them its channel was a new one.
+    /// The item is reported on it only when it plays again, so until then `level(of:)` goes by the queue before.
+    public func level(paused lifecycle: String) -> Double? {
+        level(prepared: lifecycle) ?? level(of: lifecycle)
+    }
+
     /// How the item was mastered, by what Music held of it when it gave the item its first level. Nil when
     /// that was not seen.
     public func master(of lifecycle: String) -> TrackMaster? {

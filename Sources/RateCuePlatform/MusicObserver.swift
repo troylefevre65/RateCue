@@ -14,9 +14,14 @@ public struct Playback: Sendable {
     public let reportedRate: Int?
     /// The position at which Music stops playing this track, in seconds.
     public let finish: Double?
+    /// The track Music is paused in, named as `trackID` names one that plays. `trackID` itself is nil in a
+    /// pause: no format is shown, and no device set, for a track that does not play. Only the level Music has
+    /// for the track is looked up by this (`PausedTrack`). Nil too where Music gave no answer.
+    public let pausedIn: String?
 
     public init(
-        state: State, trackID: String?, position: Double?, file: URL?, reportedRate: Int?, finish: Double? = nil
+        state: State, trackID: String?, position: Double?, file: URL?, reportedRate: Int?, finish: Double? = nil,
+        pausedIn: String? = nil
     ) {
         self.state = state
         self.trackID = trackID
@@ -24,6 +29,7 @@ public struct Playback: Sendable {
         self.file = file
         self.reportedRate = reportedRate
         self.finish = finish
+        self.pausedIn = pausedIn
     }
 
     /// This playback with the sample rate Music gave for the same track in the look before, when this
@@ -104,7 +110,13 @@ public enum MusicObserver {
 
     public static func observe(pid: pid_t, readLocation: Bool, includeRateEstimate: Bool = false) throws -> Playback {
         let state = try playbackState(pid: pid)
-        guard state == .playing else { return Playback(state: state, trackID: nil, position: nil, file: nil, reportedRate: nil) }
+        guard state == .playing else {
+            // The track of a pause is only needed by the monitoring app, like the stop time below.
+            return Playback(
+                state: state, trackID: nil, position: nil, file: nil, reportedRate: nil,
+                pausedIn: state == .paused && includeRateEstimate ? currentTrackID(pid: pid) : nil
+            )
+        }
         let track = try property("pTrk")
         let persistentID = try property("pPIS", in: track)
         let id = try get(persistentID, pid: pid).stringValue
@@ -130,6 +142,14 @@ public enum MusicObserver {
             throw MusicObservationError.changedDuringRead
         }
         return Playback(state: .playing, trackID: id, position: position, file: file, reportedRate: rate, finish: finish)
+    }
+
+    /// The persistent ID of Music's current track. One Apple Event. Nil when Music has no such track, as when it
+    /// has let go of one it could not play, and when it gave no answer.
+    private static func currentTrackID(pid: pid_t) -> String? {
+        guard let track = try? property("pTrk"),
+              let id = try? get(property("pPIS", in: track), pid: pid).stringValue, !id.isEmpty else { return nil }
+        return id
     }
 
     /// Music's description of the current track's file, such as "AAC audio file". Three Apple Events, meant

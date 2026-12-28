@@ -48,7 +48,33 @@ If Sound Check is on in Music's settings, under **Playback**, turn it off. Music
 
 Most likely to spare you the volume control. A station mixes tracks from many albums, and albums are mastered at very different loudness. Apple gives that reason for Sound Check in its [brief for mastering engineers](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf): it is there "to prevent jarring volume changes while a device is shuffling songs". Apple does not say why a station gets it with the setting off.
 
-One side effect can be heard. When you put a track next while a station plays, Music stops evening out at once, and the track that is playing can get louder in the middle.
+It has a side effect that you can hear, and at a high volume it can be a loud one: see the next question.
+
+### Why did the music get louder when I put a song next?
+
+Because Music stopped holding the track down. A song you put next ends the evening out of a station's tracks at once, and for the track that is playing too. That track goes to full level in the middle.
+
+How much louder it gets depends on how far Music had turned it down. By arithmetic:
+
+| The menu says Music turns the track down to | A song put next makes it louder by |
+| --- | --- |
+| 75% | 2.5 dB |
+| 58% | 4.7 dB |
+| 45% | 6.9 dB |
+| 32%, the lowest seen | 9.9 dB |
+
+**So look at the menu bar before you put a song next while a station plays. If a violet ↓ stands after the format, turn your amplifier down first.** RateCue shows the arrow only while one of its switching options is on.
+
+- **In Music's own window nothing asks you first.** RateCue learns of the song from Music's log, when the music is louder already, and it changes nothing in Music.
+- **A remote can ask.** RateCue tells other programs the level, so an app can warn you before it puts the song next. RateCue Remote is being given such a question as this is written, on Dec 27, 2026.
+
+It was seen twice, in Music's log of Dec 26, 2026, on a Mac mini with macOS 27.3.1 and Music 1.7.3: 4.7 dB for a track at 58%, which a listener heard, and 2.7 dB for one at 73%. Nobody has put a song next at 32%. What happens with Sound Check turned on in Music's settings is not known either.
+
+### Why does the station start loud after the song I put next?
+
+For the same reason, the other way round. When your song ends the station goes on, and Music turns its tracks down again. It was late with the first of them both times this was seen, on Dec 26, 2026. The track began at full level, and dropped by 5.0 dB after 0.6 seconds the one time and by 5.5 dB after 1.4 seconds the other. The station's later tracks had their level before they were heard.
+
+If you turned your amplifier down for the song you put next, leave it down until the station's next track has begun.
 
 ### Does it hurt the sound when Music turns a track down?
 

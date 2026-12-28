@@ -42,6 +42,7 @@ extension RateCueApp {
         filePlayerTracker = FilePlayerTracker()
         filePlayerLogged = nil
         levelTracker = MusicLevelTracker()
+        pausedTrack = PausedTrack()
         musicErrorPause = MusicErrorPause()
         appliedDecoderEvidence = nil
         predictiveSwitch = nil
@@ -560,8 +561,14 @@ extension RateCueApp {
     /// How the current track was mastered. Nil where its level would be not known either.
     var currentTrackMaster: TrackMaster? { currentLevelledItem.flatMap { levelTracker.master(of: $0) } }
 
+    /// The level Music has for the track it is paused in. The menu shows none in a pause: this is for
+    /// `menu-status` and Copy Diagnostics. Nil while a track plays, and where its level was not known.
+    var pausedMusicLevel: Double? {
+        pausedTrack.item(for: previous?.playback).flatMap { levelTracker.level(paused: $0) }
+    }
+
     /// Music's tag for the item that the decoder or the file player reported for the current track.
-    private var currentLevelledItem: String? {
+    var currentLevelledItem: String? {
         guard let (_, reportedRate, evidence) = currentDecoderEvidence() else {
             return currentFilePlayerEvidence()?.evidence.lifecycle
         }
