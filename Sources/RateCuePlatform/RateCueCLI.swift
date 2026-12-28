@@ -208,6 +208,20 @@ public enum RateCueCLI {
             }
         }
 
+        /// How loud an item is on average and in its loudest three seconds, in LUFS, and its highest peak in
+        /// dB from full scale, as Music holds them.
+        struct Master: Encodable {
+            let loudness: Double
+            let loudestPassage: Double?
+            let truePeak: Double?
+
+            init(_ master: TrackMaster) {
+                loudness = master.loudness
+                loudestPassage = master.loudestPassage
+                truePeak = master.truePeak
+            }
+        }
+
         struct Format: Encodable {
             let lifecycle: String
             let rateHz: Int
@@ -219,6 +233,9 @@ public enum RateCueCLI {
             /// leaves them alone. Absent when that record was not in the window, or is not among those
             /// an older log helper keeps.
             let soundCheckLevel: Int?
+            /// How the item was mastered: absent when that record was not in the window, or is not among
+            /// those an older log helper keeps.
+            let master: Master?
             let at: Date
             let since: Date?
             /// Absent when Music set nothing aside for the item, and once it has chosen again.
@@ -255,6 +272,7 @@ public enum RateCueCLI {
             let scheduledEndSeconds: Double?
             /// As for a decoder report.
             let soundCheckLevel: Int?
+            let master: Master?
             let at: Date
         }
 
@@ -568,7 +586,9 @@ public enum RateCueCLI {
                             lifecycle.lastReport.map {
                                 .init(lifecycle: lifecycle.tag, rateHz: $0.rate, bitDepth: $0.depth,
                                       dolbyAtmos: lifecycle.reportsDolbyAtmos,
-                                      soundCheckLevel: MusicLevel.percent(levels.level(of: lifecycle.tag)), at: $0.at,
+                                      soundCheckLevel: MusicLevel.percent(levels.level(of: lifecycle.tag)),
+                                      master: levels.master(of: lifecycle.tag).map(DecoderStatus.Master.init),
+                                      at: $0.at,
                                       since: lifecycle.formatSince,
                                       setAside: tracker.setAside(for: lifecycle.tag).map(DecoderStatus.SetAside.init))
                             }
@@ -585,7 +605,8 @@ public enum RateCueCLI {
                         latestFilePlayerReport: filePlayer.latest.map {
                             .init(lifecycle: $0.lifecycle, codec: $0.codec, rateHz: $0.rate,
                                   lossy: AudioCodecCode.isLossy($0.codec), scheduledEndSeconds: $0.mediaEnd,
-                                  soundCheckLevel: MusicLevel.percent(levels.level(of: $0.lifecycle)), at: $0.at)
+                                  soundCheckLevel: MusicLevel.percent(levels.level(of: $0.lifecycle)),
+                                  master: levels.master(of: $0.lifecycle).map(DecoderStatus.Master.init), at: $0.at)
                         }
                     ),
                     dateEncodingStrategy: .iso8601

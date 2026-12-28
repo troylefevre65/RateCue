@@ -4,6 +4,25 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+RateCue calls out the loudness war, and says what Music's changes of level cost in bits. To open it in the middle of a track no longer changes the device. **An account that reads through the log helper** installs it once more for the first of these.
+
+### Added
+
+- **The menu says how the track was mastered,** in a line under **Track Format**. A track can be made louder than it comes out by itself, by pressing its peaks down and bringing up the rest. What that takes is not in the file, and no sample rate and no bit depth gives it back. Music has the loudness and the highest peak of each track in its log. By these the line is one of three:
+  - **Loudness War: −6.0 LUFS, Peaks Only 6.8 dB Above Its Average…** for a track at −9 LUFS or louder. A station's track that loud is turned down to 45% or less by Music.
+  - **Dynamic Master: −17.3 LUFS, Peaks 16.9 dB Above Its Average…** for one whose peaks stand 14 dB or more above its average, and 8 dB or more above its loudest three seconds.
+  - **Mastered at −12.8 LUFS, Peaks 11.8 dB Above Its Average…** for any other.
+  - **Choose the line** for what it means and what a loud master costs. The tooltip of the menu bar item names the first two. The menu bar itself is as it was, and so are the format, its color and the device.
+  - **Of 86 tracks** that one listener heard on the afternoon of Dec 27, 2026, nine were the first and 23 the second.
+- **The line for a track that Music turns down says what that costs:** **↓ Music Turns This Track Down to 32%: 14.3 of 16 Bits Get Through…**. Every 6 dB down is one bit of the device's. With the device at 24 bits a 16-bit track has room for all of its own, and then nothing is said of bits.
+- **For scripts:** `menu-status` and `ratecue_get_format` have `masterLoudness`, `masterLoudestPassage`, `masterTruePeak` and `bitsKept`. The last is there whenever RateCue knows it, 16 for a 16-bit track that loses nothing. `decoder-status` has `master` for the latest item of either player, and its `parserVersion` is 16. RateCue Remote's helper can take them from there.
+
+### Fixed
+
+- **Opening RateCue in the middle of a track no longer changes the device.** 0.11.2 set out to leave such a track alone, and 0.11.3 broke into one as it was installed on Dec 27, 2026. With **At Least 24 Bits When Music Changes the Level** on, the device had 24 bits for a 16-bit track. Three seconds after it was opened, RateCue read the track's 16 bits from Music's panel and gave the device those, with 0.11 seconds of silence. A panel reading counts from the track's own beginning now, and not from the moment RateCue is opened. And RateCue remembers from one run to the next that it gave the device those bits. The next track is set as always.
+
+All of this is checked by tests, with Music's own record of the loudest of those 86 tracks among them. **None of it has been seen in the running app yet.**
+
 ## [0.11.3] - 2026-12-27
 
 A skip sets the device once, and in time. With the 24-bit option on, a track that Music leaves alone has its own bit depth. What pairs with RateCue Remote's helper is called a remote, and twelve digits pair it with nothing left to compare. And `menu-status` says when Music has paused for an error of its own. The update from 0.11.2 keeps the signature. **An account that reads through the log helper** installs it once more for that last one, and all else works without it. The build number goes from 39 to 40.

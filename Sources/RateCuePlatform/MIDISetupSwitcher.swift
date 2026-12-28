@@ -34,6 +34,38 @@ public enum MIDISetupEvidenceSource: String, Sendable, Codable {
     }
 }
 
+/// From when a reading of Music's panel counts for the device. Such a reading has no time of its own, so it
+/// counts from the look that first showed the track, or from the one that found another device or route.
+///
+/// A track that was playing already when RateCue was opened is another matter. It began before that look, by as
+/// much as Music's position says, and to open RateCue is no reason to break into it. Without this a reading
+/// made seconds after RateCue was opened had the device changed in the middle of the track, as on Dec 27, 2026.
+public struct PanelBoundary: Equatable, Sendable {
+    public private(set) var at: TimeInterval = 0
+    /// The track that was playing when RateCue saw none before it.
+    private var met: String?
+    /// The devices Music played to when it was last seen to play to any.
+    private var route: [UInt32]?
+
+    public init() {}
+
+    /// Takes a look that begins something new: another track, a pause or its end, another rate, another device.
+    /// `deviceChosen` is true when the look found another device chosen, or connected, than the one before.
+    ///
+    /// Where Music plays to is known only while it plays. So a look that finds it playing again after a pause has
+    /// a route where the one before had none, and that is no other route.
+    public mutating func note(_ look: PlaybackSample, before: PlaybackSample?, deviceChosen: Bool) {
+        let playback = look.playback
+        if playback?.trackID != met {
+            met = before?.playback?.trackID == nil && playback?.state == .playing ? playback?.trackID : nil
+        }
+        // Another device in the middle of a track is the listener's own act: the track is then one like any other.
+        if before != nil, deviceChosen || (route != nil && look.route != nil && look.route != route) { met = nil }
+        route = look.route ?? route
+        at = look.at - (met == nil ? 0 : max(0, playback?.position ?? 0))
+    }
+}
+
 public struct MIDISetupSwitchCandidate: Sendable {
     public let epoch: Epoch
     /// The track the evidence describes; for a prediction, the track that is ending.
@@ -412,7 +444,8 @@ public struct StepBackWatch: Sendable {
             // known to be going to the item before. Video items order rendering every few seconds, and
             // the tracker sets those records aside.
             if taken, !goesToItemBefore { requestedAt = nil }
-        case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet, .pausedForError:
+        case .fileReported, .filePipelineCreated, .audioQueueBuilt, .fileEndScheduled, .streamChosen, .levelSet,
+             .loudnessInfo, .pausedForError:
             // The file player's records, the audio queue behind either player, Music's record of how
             // it chose a stream, which it logs a millisecond before the selection itself, and the level
             // of a channel. A step back is followed through the streaming player's own records, as it

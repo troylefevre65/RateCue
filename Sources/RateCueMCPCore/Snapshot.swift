@@ -168,6 +168,12 @@ public enum FormatOutput {
               (s.otherRateSwitchers ?? []).allSatisfy(OtherRateSwitchers.knownNames.contains),
               s.musicVolume.map({ MusicVolume.reading($0) != nil }) ?? true,
               s.soundCheckLevel.map({ MusicLevel.percentRange.contains($0) }) ?? true,
+              // No more bits get through than the track has.
+              s.bitsKept.map({ kept in s.displayBitDepth.map { (0...Double($0)).contains(kept) } ?? false }) ?? true,
+              s.masterLoudness.map(TrackMaster.loudnessRange.contains)
+                  ?? (s.masterTruePeak == nil && s.masterLoudestPassage == nil),
+              s.masterLoudestPassage.map(TrackMaster.passageRange.contains) ?? true,
+              s.masterTruePeak.map(TrackMaster.truePeakRange.contains) ?? true,
               s.keptStreamLabels.map({
                   (1...DecoderLifecycleTracker.capacity).contains($0.items)
                       && MenuDiagnosticsSnapshot.KeptStreamLabels.uses.contains($0.use)
@@ -240,6 +246,10 @@ public enum FormatOutput {
             "alertsOnOutputDevice": s.alertsOnOutputDevice as Any? ?? null,
             "musicVolume": s.musicVolume as Any? ?? null,
             "soundCheckLevel": s.soundCheckLevel as Any? ?? null,
+            "bitsKept": s.bitsKept as Any? ?? null,
+            "masterLoudness": s.masterLoudness as Any? ?? null,
+            "masterLoudestPassage": s.masterLoudestPassage as Any? ?? null,
+            "masterTruePeak": s.masterTruePeak as Any? ?? null,
             "switchesDevice": s.switchesDevice as Any? ?? null,
             "labelFromEarlierRun": s.labelFromEarlierRun as Any? ?? null,
             "keptStreamLabels": s.keptStreamLabels.map {
@@ -316,6 +326,19 @@ public enum FormatOutput {
             "soundCheckLevel": [
                 "type": ["integer", "null"], "minimum": MusicLevel.percentRange.lowerBound,
                 "maximum": MusicLevel.percentRange.upperBound
+            ],
+            "bitsKept": ["type": ["number", "null"], "minimum": 0],
+            "masterLoudness": [
+                "type": ["number", "null"], "minimum": TrackMaster.loudnessRange.lowerBound,
+                "exclusiveMaximum": TrackMaster.loudnessRange.upperBound
+            ],
+            "masterLoudestPassage": [
+                "type": ["number", "null"], "minimum": TrackMaster.passageRange.lowerBound,
+                "maximum": TrackMaster.passageRange.upperBound
+            ],
+            "masterTruePeak": [
+                "type": ["number", "null"], "minimum": TrackMaster.truePeakRange.lowerBound,
+                "maximum": TrackMaster.truePeakRange.upperBound
             ],
             "switchesDevice": ["type": ["boolean", "null"]],
             "labelFromEarlierRun": ["type": ["boolean", "null"]],

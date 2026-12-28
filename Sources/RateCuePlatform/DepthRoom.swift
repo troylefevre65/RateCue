@@ -41,15 +41,31 @@ public struct DepthRoom: Equatable, Sendable {
     /// alone from some moment on, as it does once a track is put next.
     private var changedItem: String?
     /// The format in which the device was given the room.
-    private var given: Given?
+    public private(set) var given: Given?
 
-    private struct Given: Equatable, Sendable {
+    /// RateCue keeps this for its next run, which finds the device as this one left it. A device that is still
+    /// at that format has the room, and a track that is playing then is not broken into to take it back.
+    public struct Given: Codable, Equatable, Sendable {
         let device: String
         let rate: Int
         let bitDepth: Int
+
+        private static let key = "midiSetupDepthRoomGiven"
+
+        public static func kept(in defaults: UserDefaults) -> Given? {
+            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Given.self, from: $0) }
+        }
+
+        public static func keep(_ given: Given?, in defaults: UserDefaults) {
+            guard let data = given.flatMap({ try? JSONEncoder().encode($0) }) else {
+                return defaults.removeObject(forKey: key)
+            }
+            defaults.set(data, forKey: key)
+        }
     }
 
-    public init() {}
+    /// `given` is what the run before kept.
+    public init(given: Given? = nil) { self.given = given }
 
     /// What the explanations of Music's level and of its volume say of it.
     static let explanation = "\(optionTitle), an option under MIDI Setup Switcher that is off by default, gives the "

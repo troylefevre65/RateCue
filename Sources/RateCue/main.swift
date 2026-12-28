@@ -96,6 +96,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// plays or Music's log did not say. The session log goes by the last one known.
     private(set) var musicLevel: Double?
     private var musicLevelLogged: Double?
+    /// How the current track was mastered: see `TrackMaster`. Nil when nothing plays or Music's log did not
+    /// say.
+    private(set) var trackMaster: TrackMaster?
     /// What Keep Alerts Off the Output Device found on the last pass.
     var alertsDecision = AlertsOutput.Decision.leave(.alertsDeviceUnknown)
     /// The name of the device macOS plays alerts and sound effects through.
@@ -120,6 +123,8 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var model = AlignmentMachine()
     var epoch = Epoch(playback: 0, route: 0)
     var playbackBoundary: TimeInterval = 0
+    /// The same for a reading of Music's panel, but for a track that was playing already when RateCue was opened.
+    var panelBoundary = PanelBoundary()
     var previous: PlaybackSample?
     var previousDevice: OutputDevice?
     var previousMusicPID: pid_t?
@@ -200,8 +205,11 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var midiSetupStatus: String?
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)?
-    /// Whether the device has room for what Music does to the level of its tracks.
-    var depthRoom = DepthRoom()
+    /// Whether the device has room for what Music does to the level of its tracks. What it was given is kept for
+    /// the next run.
+    var depthRoom = DepthRoom() {
+        didSet { if depthRoom.given != oldValue.given { DepthRoom.Given.keep(depthRoom.given, in: defaults) } }
+    }
     /// The listener's last change of an option that says what the device is given, until that is done.
     var listenersChoice = ListenersChoice()
     /// True once the options have been read. What is read first is how they stand, and no change of them.
@@ -563,8 +571,9 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let preferred = sample.preferredOutput(uid: preferredUID)
         audioChanges.update(preferred: preferred, musicPID: pid)
-        let routeChanged = previous?.route != sample.route || previousDevice?.objectID != preferred?.objectID
-            || previousDevice?.uid != preferred?.uid || appliedPreferenceGeneration != generation
+        let deviceChosen = previousDevice?.objectID != preferred?.objectID || previousDevice?.uid != preferred?.uid
+            || appliedPreferenceGeneration != generation
+        let routeChanged = previous?.route != sample.route || deviceChosen
         if playbackChanged || routeChanged || previous == nil {
             // A predicted write is meant to span the track change; everything else is tied to its epoch.
             if !midiSetupSwitchIsPredictive {
@@ -598,6 +607,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let trackID = sample.playback?.trackID { trackArrival = (trackID, sample.at, timing) }
             }
             playbackBoundary = sample.at
+            panelBoundary.note(sample, before: previous, deviceChosen: deviceChosen)
             epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))
             trace(.epoch, epoch: epoch)
             logEvidenceBackfilledEpoch = nil
@@ -779,6 +789,12 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Let the current evidence be weighed again under the new options.
                 appliedDecoderEvidence = nil
             }
+            if !settingsRead {
+                // The device is as the run before left it. With the option off, what that one kept is let go.
+                let kept = next.midiSetupSwitcher && next.givesDepthRoom ? DepthRoom.Given.kept(in: defaults) : nil
+                depthRoom = DepthRoom(given: kept)
+                if kept == nil { DepthRoom.Given.keep(nil, in: defaults) }
+            }
             listenersChoice.take(from: settingsRead ? settings : nil, to: next)
             settingsRead = true
             if next.developerMode != settings.developerMode {
@@ -953,6 +969,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             + (OtherRateSwitchers.warning(for: otherSwitchers, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
             + (MusicVolume.warning(for: musicVolume, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
             + (MusicLevel.warning(for: musicLevel, rateCueSwitches: rateCueSwitches).map { " • \($0.title)" } ?? "")
+            + (trackMaster.map { $0.kind == .other ? "" : " • \($0.explanation.title)" } ?? "")
         button.setAccessibilityLabel(
             panelPrompt.map { "RateCue: \($0). \(display.certainty.rawValue)." }
                 ?? display.spokenLabel(
@@ -1134,6 +1151,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// says when Music begins or stops changing it. A level that is not known has no line, so a pause
     /// and a change of track have none.
     private func noteMusicLevel() {
+        trackMaster = currentTrackMaster
         musicLevel = currentMusicLevel
         guard let musicLevel else { return }
         if let line = MusicLevel.logLine(from: musicLevelLogged, to: musicLevel) { appendLog(line) }
@@ -1141,8 +1159,23 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showMusicLevelWarning() {
-        guard let warning = MusicLevel.warning(for: musicLevel, rateCueSwitches: rateCueSwitches) else { return }
+        guard let warning = MusicLevel.warning(
+            for: musicLevel, rateCueSwitches: rateCueSwitches, bits: levelBits(formatDisplay(), sample: previous)
+        ) else { return }
         alert(warning.title, detail: warning.detail)
+    }
+
+    /// How many of the track's bits get through to the device, as Music's level leaves them.
+    func levelBits(_ display: FormatDisplay, sample: PlaybackSample?) -> LevelBits? {
+        LevelBits(
+            level: musicLevel, volume: musicVolume, track: display.format.depth,
+            device: previousDevice?.physicalFormat?.bitDepth, match: deviceMatch(display, sample: sample)?.answer
+        )
+    }
+
+    @objc func showTrackMaster() {
+        guard let explanation = trackMaster?.explanation else { return }
+        alert(explanation.title, detail: explanation.detail)
     }
 
     @objc func quit() { NSApp.terminate(self) }

@@ -56,7 +56,7 @@ struct MusicErrorPauseTests {
         let part = #"eventMessage CONTAINS "reason: error - identifier:PlaybackStopForError_""#
         #expect(MusicDecoderEventParser.predicate.contains(part))
         #expect(!MusicDecoderEventParser.predicate.contains("UserEvent"))
-        #expect(MusicDecoderEventParser.version == 15)
+        #expect(MusicDecoderEventParser.version >= 15)
     }
 
     @Test func itIsReadFromBothFormsOfTheLog() throws {

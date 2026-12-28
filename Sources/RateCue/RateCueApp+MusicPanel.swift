@@ -366,7 +366,7 @@ extension RateCueApp {
                     to: panel, decoderReport: report, waitingForStepUp: wait != nil
                 ) {
                     considerMIDISetupSwitch(
-                        rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: playbackBoundary,
+                        rate: reading.rate, depth: reading.bitDepth, source: .panel, boundary: panelBoundary.at,
                         trackID: trackID, observedSample: previous
                     )
                 } else if let wait {

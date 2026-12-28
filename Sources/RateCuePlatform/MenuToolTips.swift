@@ -15,6 +15,7 @@ public enum MenuToolTips {
             + "set to do the same, and each can undo the other's change. Choose this line for what to do.",
         "showMusicVolumeWarning": MusicVolume.toolTip,
         "showMusicLevelWarning": MusicLevel.toolTip,
+        "showTrackMaster": TrackMaster.toolTip,
         "showDolbyAtmosNote": DolbyAtmosNote.toolTip,
         "showLogAccessOptions": MusicLogAccess.toolTip,
         "showLogHelper": MusicLogHelper.menuToolTip,
