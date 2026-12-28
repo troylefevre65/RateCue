@@ -61,6 +61,7 @@ public enum MenuCommands {
         "removeDeveloperModel": "developer model remove <name>",
         "checkDeveloperModel": "developer model check",
         "openDeveloperReport": "developer report [--open]",
+        "openDeveloperMasters": "developer masters [--open]",
         "copyDeveloperStatus": "developer status",
         "refreshDeveloperStatusNow": "developer status",
         // RateCue Remote's helper

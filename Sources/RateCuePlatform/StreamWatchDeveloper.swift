@@ -108,6 +108,9 @@ public struct StreamWatchDeveloper: Sendable {
         return homeDirectory.appendingPathComponent("streamwatch/report.md")
     }
 
+    /// The page the collector makes of how the week's tracks were mastered, from the version after 0.4.0 on.
+    public var mastersURL: URL { homeDirectory.appendingPathComponent("streamwatch/masters.html") }
+
     public func snapshot(checkLLM: Bool = false) -> Snapshot {
         snapshot(check: checkLLM ? .full : .skip)
     }

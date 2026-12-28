@@ -325,6 +325,7 @@ not an access control.
 | StreamWatch services/model status | `developer status` | `ratecue_get_streamwatch_status` (Developer Mode required) |
 | Check the model endpoint | `developer model check` | `ratecue_get_streamwatch_status` asks an endpoint on this Mac or the local network, never a hosted one |
 | StreamWatch report | `developer report [--open]` | `ratecue_get_streamwatch_status` (whether it exists, and its age) |
+| StreamWatch's page of the week's masters | `developer masters [--open]` | CLI and menu only: it names what was played |
 | Start, stop or restart collector/agent | `developer control` | `ratecue_streamwatch_control` (Developer Mode and control opt-in required) |
 | Choose, add, edit or remove the StreamWatch agent's model | `developer model list`, `use`, `add`, `edit`, `models`, `remove` | CLI and menu only: endpoints and API keys. Status reports where the model runs (`thisMac`, `localNetwork`, `internet`), never its host or key. |
 | RateCue Remote's helper: whether it runs, and its paired remotes | `remote status`, `remote handsets` | CLI and menu only: the names of the remotes |

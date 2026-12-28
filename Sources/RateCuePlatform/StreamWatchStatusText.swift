@@ -99,8 +99,8 @@ extension StreamWatchDeveloper.Snapshot {
     }
 }
 
-/// Where the StreamWatch report is, for **Open StreamWatch Report** and `developer report`.
-public struct StreamWatchReport: Codable, Equatable, Sendable {
+/// Where something is that StreamWatch wrote to be read: its report, or its page of the week's masters.
+public struct StreamWatchPage: Codable, Equatable, Sendable {
     public let path: String
     public let available: Bool
     public let ageSeconds: Int?
@@ -113,12 +113,22 @@ public struct StreamWatchReport: Codable, Equatable, Sendable {
 }
 
 extension StreamWatchDeveloper {
-    /// The report file, whether it can be read, and how old it is. Reads nothing else.
-    public func report() -> StreamWatchReport {
-        let url = reportURL
+    /// What stands in for the page of the week's masters while there is none, in the menu's alert and in the command.
+    public static let noMastersYet = "StreamWatch after 0.4.0 writes the page, within a minute of the first track "
+        + "whose master RateCue knows."
+
+    /// The agent's report, for **Open StreamWatch Report** and `developer report`.
+    public func report() -> StreamWatchPage { page(at: reportURL) }
+
+    /// The page of how the week's tracks were mastered, for **Open the Week's Masters** and `developer masters`.
+    /// It names what was played, so only the listener gets to it: the MCP helper has nothing of it.
+    public func masters() -> StreamWatchPage { page(at: mastersURL) }
+
+    /// The file, whether it can be read, and how old it is. Reads nothing else.
+    private func page(at url: URL) -> StreamWatchPage {
         let readable = FileManager.default.isReadableFile(atPath: url.path)
         let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-        return StreamWatchReport(
+        return StreamWatchPage(
             path: url.path, available: readable,
             ageSeconds: readable ? modified.map { max(0, Int(Date().timeIntervalSince($0))) } : nil
         )

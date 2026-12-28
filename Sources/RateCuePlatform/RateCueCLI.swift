@@ -79,6 +79,8 @@ public enum RateCueCLI {
                                                     Control one user LaunchAgent after Developer Mode is on.
       developer report [--open]                    Say where the StreamWatch report is, whether it can be read
                                                     and how old it is. --open opens it.
+      developer masters [--open]                   The same for StreamWatch's page of the week's masters: which
+                                                    tracks were mastered loudest, and which most dynamically.
       developer model check                        Ask the endpoint in use whether it answers and offers the
                                                     model. Exit code 0 means ready.
       developer model list                         List the models saved for the StreamWatch agent.
@@ -509,7 +511,7 @@ public enum RateCueCLI {
                 try remoteCommand(Array(args.dropFirst()))
             case "developer":
                 let usage = "Use developer status | control <collector|agent> <start|stop|restart> | report [--open] | "
-                    + "model <list|check|add|edit|use|models|remove>."
+                    + "masters [--open] | model <list|check|add|edit|use|models|remove>."
                 let settings = try store.read()
                 guard settings.developerMode else {
                     throw CommandError(
@@ -530,14 +532,17 @@ public enum RateCueCLI {
                         throw CommandError(usage)
                     }
                     try printJSON(developer.control(service: service, command: control))
-                case ("report", 2), ("report", 3):
+                case ("report", 2), ("report", 3), ("masters", 2), ("masters", 3):
                     guard args.count == 2 || args[2] == "--open" else { throw CommandError(usage) }
-                    let report = developer.report()
-                    try printJSON(report)
+                    let masters = args[1] == "masters"
+                    let page = masters ? developer.masters() : developer.report()
+                    try printJSON(page)
                     if args.count == 3 {
-                        guard report.available, NSWorkspace.shared.open(URL(fileURLWithPath: report.path)) else {
+                        guard page.available, NSWorkspace.shared.open(URL(fileURLWithPath: page.path)) else {
                             throw CommandError(
-                                "The StreamWatch report could not be opened. It may not have been written yet.",
+                                masters
+                                    ? "The page of the week's masters could not be opened. " + StreamWatchDeveloper.noMastersYet
+                                    : "The StreamWatch report could not be opened. It may not have been written yet.",
                                 exitCode: 1
                             )
                         }

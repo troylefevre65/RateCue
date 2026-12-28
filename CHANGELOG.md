@@ -15,6 +15,7 @@ RateCue calls out the loudness war, and says what Music's changes of level cost 
   - **Choose the line** for what it means and what a loud master costs. The tooltip of the menu bar item names the first two. The menu bar itself is as it was, and so are the format, its color and the device.
   - **Of 86 tracks** that one listener heard on the afternoon of Dec 27, 2026, nine were the first and 23 the second.
 - **The line for a track that Music turns down says what that costs:** **↓ Music Turns This Track Down to 32%: 14.3 of 16 Bits Get Through…**. Every 6 dB down is one bit of the device's. With the device at 24 bits a 16-bit track has room for all of its own, and then nothing is said of bits.
+- **The week's masters, by name:** **Advanced Diagnostics → Developer Mode → Open the Week's Masters** opens a page that StreamWatch makes after 0.4.0. It has the loudest masters of the last seven days and the most dynamic ones, with what Music turned each of them to. `developer masters --open` does the same. The page names what was played, so it stays on the Mac that plays, and the MCP tools say nothing of it.
 - **For scripts:** `menu-status` and `ratecue_get_format` have `masterLoudness`, `masterLoudestPassage`, `masterTruePeak` and `bitsKept`. The last is there whenever RateCue knows it, 16 for a 16-bit track that loses nothing. `decoder-status` has `master` for the latest item of either player, and its `parserVersion` is 16. RateCue Remote's helper can take them from there.
 
 ### Fixed
