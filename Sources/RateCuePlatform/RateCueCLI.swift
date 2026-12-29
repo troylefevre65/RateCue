@@ -94,7 +94,8 @@ public enum RateCueCLI {
       developer model edit <name> [options]        Change a saved model: --name <new-name>, --url, --model,
                                                     --disable-thinking, --cycle-pause, --key-stdin, --clear-key,
                                                     --anthropic-login, --allow-internet. The model in use is
-                                                    applied to the agent again.
+                                                    applied to the agent again. A saved key stays with its
+                                                    host: --url to another host removes it.
       developer model use <name> [--allow-internet]
                                                     Point the agent at a saved model and restart it.
       developer model models <name>                List the models that endpoint offers.
@@ -962,16 +963,26 @@ public enum RateCueCLI {
             do { try edited.validate() } catch { throw CommandError(error.localizedDescription) }
             try requireConsent(edited, options)
             var key = StreamWatchModels.KeyChange.keep
+            // A saved key belongs to the host it was saved for. It is never carried to another one, as in Edit Model.
+            let before = models.state()
+            var leftBehind = false
             if options["--key-stdin"] != nil {
                 let line = readKey()?.trimmingCharacters(in: .whitespaces) ?? ""
                 guard !line.isEmpty else { throw CommandError("No API key arrived on standard input.") }
                 key = .set(line)
             } else if options["--clear-key"] != nil || options["--anthropic-login"] != nil {
                 key = .clear
+            } else if !edited.isAtTheHost(of: existing) {
+                key = .clear
+                leftBehind = before.keyed.contains(existing.id)
             }
             // Which model is in use is read from the agent's settings, so it is asked before they differ.
-            let inUse = models.state().activeID == existing.id
+            let inUse = before.activeID == existing.id
             do { try models.save(edited, key: key) } catch { throw CommandError(error.localizedDescription, exitCode: 1) }
+            if leftBehind {
+                print("The saved API key was removed: \(edited.name) is at another host now. "
+                    + "Save one for it with 'developer model edit \"\(edited.name)\" --key-stdin'.")
+            }
             guard inUse else {
                 print("Saved \(edited.name).")
                 break
