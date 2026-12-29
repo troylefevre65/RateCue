@@ -35,13 +35,15 @@ public struct AppliedDecoderEvidence: Equatable {
     }
 }
 
-/// A write that was given up with its track after it had gone out, as at a skip in a track's first moments. The
-/// device still comes to its format, and the track that plays may have been weighed before that.
+/// A write that went out and was no longer waited for as the device came to its format: it was given up with its track, as at
+/// a skip in a track's first moments, or its deadline was over. The track that plays may have been weighed before that.
 public struct LateWrite: Equatable {
     let device: String
     let rate: Int
     let depth: Int?
     let givenUpAt: TimeInterval
+    /// For one made ahead of a change of tracks: what stands from the moment on when the device is at that format.
+    var ahead: PredictiveSwitch?
 
     /// How long the device is watched for it. The decoder's report of a track counts no longer.
     static let patience: TimeInterval = 2

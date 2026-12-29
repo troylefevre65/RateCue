@@ -392,6 +392,8 @@ struct OnePlayerSkipTests {
         #expect(given([])?.lifecycle == next)
         #expect(given(Self.skip("10:01:30.000"))?.lifecycle == next)
         #expect(given(Self.skip("10:02:56.900"))?.lifecycle == next)
+        // The same when the later one comes soon after the order: Music was not going to the item then.
+        #expect(given(Self.skip("10:01:30.000"), ordered: "10:03:08.000")?.lifecycle == next)
         // Nor does one just before the order, when the item has not been heard for longer than an item Music goes to needs.
         #expect(given(Self.skip("10:02:59.500"))?.lifecycle == next)
         #expect(given(Self.skip("10:03:06.500"), ordered: "10:03:06.900")?.lifecycle == next)
