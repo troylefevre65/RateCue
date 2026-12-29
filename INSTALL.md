@@ -14,7 +14,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 Play something. The menu bar shows the format, for example `44.1 kHz / 24-bit`. It is green when Music's own decoder has confirmed it, and amber with `≈` while it is still an estimate, which usually lasts a second or two after a track starts.
 
-**If every track of Apple Music reads `lossy`,** lossless is off in Music. Turn on **Lossless audio** in Music's settings, under **Playback**: [Apple's page](https://support.apple.com/118295) shows where. RateCue changes no setting of Music's.
+**If every track of Apple Music reads `lossy`,** look at Music's settings, under **Playback**. **Lossless audio** has to be on, and **Streaming** at one of the two lossless choices, not at **High Quality**: [Apple's manual](https://support.apple.com/guide/music/playback-settings-musdf855a1b/mac) names them. A slow connection can leave you with `lossy` too. RateCue changes no setting of Music's.
 
 ## Let your DAC follow the music (optional)
 
