@@ -39,6 +39,32 @@ extension SwitcherHost {
             && previous?.playback?.state == .playing && observed.playback?.state == .paused
     }
 
+    /// While a device goes to another format, Music plays to no device for a moment. It was 0.09 to 0.71 seconds with a
+    /// USB DAC on Dec 28, 2026, and Music can have its device back well before the new format is there. That is no other
+    /// route, and no reason to give up the write that has brought it about.
+    ///
+    /// Not in a look that shows something new. The write is given up then, and the next one is weighed by where Music
+    /// plays to: it cannot be made while that is nowhere.
+    private func lostRouteToSwitch(_ observed: PlaybackSample, pid: pid_t?, _ changeHold: TrackChangeHold) -> Bool {
+        isSwitching && observed.route == nil && !playbackChanged(observed, pid: pid, changeHold)
+    }
+
+    /// The track plays from its beginning again: its position has gone back there, or the wait for another track has
+    /// ended with none.
+    private func hasBegunAgain(_ sample: PlaybackSample, _ changeHold: TrackChangeHold) -> Bool {
+        if changeHold == .released { return true }
+        guard let old = previous?.playback?.position, let new = sample.playback?.position else { return false }
+        return old - new > 0.5 && new >= 0 && new < 1
+    }
+
+    /// Whether a look shows other playback than the one before.
+    private func playbackChanged(_ sample: PlaybackSample, pid: pid_t?, _ changeHold: TrackChangeHold) -> Bool {
+        previous?.playback?.trackID != sample.playback?.trackID
+            || previous?.playback?.state != sample.playback?.state
+            || previous?.playback?.reportedRate != sample.playback?.reportedRate
+            || previousMusicPID != pid || previous?.format != sample.format || hasBegunAgain(sample, changeHold)
+    }
+
     /// Music can restart the position before its scripting interface shows the next track. While a decoder
     /// report says another item just began, wait briefly for the track to change instead of treating the
     /// sample as a replay of the old one. A track that really did replay is accepted once the wait ends.
@@ -85,6 +111,8 @@ extension SwitcherHost {
             sample = previous
         } else if changeHold == .holding, let previous {
             sample = previous
+        } else if let route = previous?.route, lostRouteToSwitch(observed, pid: pid, changeHold) {
+            sample = observed.with(route: route)
         } else {
             sample = observed
         }
@@ -112,20 +140,12 @@ extension SwitcherHost {
             }
             lastPlayingTrackID = trackID
         }
-        let formatChanged = previous?.format != sample.format
-        let repeatOrSeek = if look.changeHold == .released {
-            true
-        } else if let old = previous?.playback?.position, let new = sample.playback?.position {
-            old - new > 0.5 && new >= 0 && new < 1
-        } else { false }
-        let playbackChanged = previous?.playback?.trackID != sample.playback?.trackID
-            || previous?.playback?.state != sample.playback?.state
-            || previous?.playback?.reportedRate != sample.playback?.reportedRate
-            || previousMusicPID != pid || formatChanged || repeatOrSeek
+        let hasBegunAgain = hasBegunAgain(sample, look.changeHold)
+        let playbackChanged = playbackChanged(sample, pid: pid, look.changeHold)
         if look.changeHold != .holding {
             logPlaybackAnchor.observe(
                 sample.playback, at: wallClock,
-                restarted: repeatOrSeek || previousMusicPID != pid
+                restarted: hasBegunAgain || previousMusicPID != pid
             )
             if sample.playback?.state == .playing, let trackID = sample.playback?.trackID,
                let startedAt = logPlaybackAnchor.startedAt(for: trackID) {

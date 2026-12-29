@@ -156,6 +156,9 @@ extension SwitcherHost {
                 if let wait, self.stepUpSettled != wait.lifecycle { self.stepUpWait = wait }
             } else {
                 self.midiSetupStatus = outcome.warning ?? "Switch did not complete."
+                // Nothing was written: just then Music gave no answer, or played to no device. The track is weighed again,
+                // for as long as a write may still be made for it.
+                if outcome.writeStartedAt == nil, self.midiSetupAttempt == attempt { self.midiSetupAttempt = nil }
                 if let wait {
                     // The device did not take that format. The decoder's report is followed from here,
                     // and is not held to this attempt.

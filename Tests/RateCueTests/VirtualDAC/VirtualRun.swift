@@ -289,8 +289,13 @@ enum VirtualRun {
                 add(.left)
                 continue
             }
-            // The device may be at the format of the next one some time before that is heard.
-            guard after - Bench.ahead(of: profile) > end, end <= ended, bench.isHeard(from: begun.at, to: end),
+            // The device may be at the format of the next one some time before that is heard: from a skip on, however long Music
+            // takes to go there.
+            let isLeft = steps.contains { step in
+                Self.commands.contains(step.deed) && step.at > begun.at && step.at <= end
+                    && !bench.music.ignoredSkips.contains { $0.at == step.at }
+            }
+            guard after - Bench.ahead(of: profile) > end, !isLeft, end <= ended, bench.isHeard(from: begun.at, to: end),
                   !near.contains(where: { $0.deed == .setByHand }) else {
                 add(.overtaken)
                 continue
@@ -530,7 +535,7 @@ enum VirtualRun {
 
     /// What RateCue says when it has not set the device in time.
     private static let explained = [
-        "Switch deadline passed", "was not confirmed within the MIDI switch deadline", "Playback changed or the switch deadline expired",
+        "Switch deadline passed", "was not confirmed within the MIDI switch deadline",
         "Playback, route or device format changed after readback", "Playback continuity was not confirmed", "Could not restore"
     ]
 

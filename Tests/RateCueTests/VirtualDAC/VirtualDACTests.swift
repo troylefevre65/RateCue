@@ -41,6 +41,54 @@ struct VirtualDACTests {
         #expect(bench.problems == [])
     }
 
+    /// As a device begins to go to another format Core Audio takes Music off it, and Music can have it back long before the
+    /// format is there. The write that brought this about goes on, and is the only one for the track. By the step, for the
+    /// looks that fall into that time. Nil: Music is off until the change is over.
+    @Test(arguments: [(DeviceProfile.a, 0.3), (.perRate, 0.3), (.slowAnswer, 0.7)], [0.05, 0.1, 0.2, nil])
+    func aDeviceThatMusicIsTakenOffIsSetOnce(_ device: (profile: DeviceProfile, takes: TimeInterval), offFor: TimeInterval?) async {
+        let profile = device.profile.named("\(device.profile.name), \(device.takes) s") { $0.changeTime = device.takes }
+        var again: [Int] = [], unsaid: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 300, by: 20) {
+            let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), track("two", 96_000, 24)])
+            bench.hardware.musicIsOffFor = offFor
+            bench.start()
+            bench.run(12 + Double(milliseconds) / 1_000)
+            bench.tell { $0.skip() }
+            #expect(bench.runTo("two", and: 5))
+            #expect(bench.isAligned)
+            bench.finish()
+            if summary(bench.writes).map({ $0.split(separator: " ").last }) != ["96000/24"] { again.append(milliseconds) }
+            if bench.lastWords != "MIDI Setup Switcher: Device set to 96 kHz / 24-bit." { unsaid.append(milliseconds) }
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(again == [], "the milliseconds by which the skip was moved, where the device was written to more than once")
+        #expect(unsaid == [], "the same, where RateCue does not say that it has set the device")
+        #expect(problems == [])
+    }
+
+    /// The same with one track alone, which is started by hand: no other one comes after it to put the device right. Music
+    /// answers at once here, so that a look or two fall into the change.
+    @Test(arguments: [(DeviceProfile.a, 0.3), (.perRate, 0.3), (.slowAnswer, 0.7)], [0.05, 0.1, 0.2, nil])
+    func oneTrackAloneSetsItsDeviceOnce(_ device: (profile: DeviceProfile, takes: TimeInterval), offFor: TimeInterval?) async {
+        let profile = device.profile.named("\(device.profile.name), \(device.takes) s") { $0.changeTime = device.takes }
+        var again: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 300, by: 20) {
+            let bench = Bench(profile, at: .init(rate: 96_000, depth: 24), tracks: [track("one", 44_100, 24)])
+            bench.hardware.musicIsOffFor = offFor
+            bench.music.timing.answerTakes = 0.01
+            bench.start(after: 1 + Double(milliseconds) / 1_000)
+            bench.run(5)
+            #expect(bench.isAligned)
+            bench.finish()
+            if summary(bench.writes).map({ $0.split(separator: " ").last }) != ["44100/24"] { again.append(milliseconds) }
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(again == [], "the milliseconds by which the start was moved, where the device was not written to once")
+        #expect(problems == [])
+    }
+
     /// The same rate and another depth is one write as well, and an album in one format is none.
     @Test func theDepthAloneIsFollowed() {
         let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [

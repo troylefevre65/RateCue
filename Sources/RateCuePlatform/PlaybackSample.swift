@@ -26,6 +26,14 @@ public struct PlaybackSample: Sendable {
         return matches.count == 1 ? matches.first : nil
     }
 
+    /// The same look, with the route given.
+    func with(route: [UInt32]?) -> PlaybackSample {
+        PlaybackSample(
+            outputs: outputs, playback: playback, format: format, route: route, message: message, at: at, rateKept: rateKept,
+            refused: refused
+        )
+    }
+
     public static func collect(
         pid: pid_t?, automation: Bool, folder: URL?, checkPermission: Bool = false, includeRateEstimate: Bool = false,
         keepingRateOf before: Playback? = nil

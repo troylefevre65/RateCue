@@ -122,6 +122,33 @@ struct VirtualDACFaultTests {
         #expect(bench.problems == [])
     }
 
+    /// Just before a write RateCue asks once more what Music plays, and to which device. Where Music gives no answer then, or
+    /// plays to no device, nothing is written. It is no reason to leave the device for the whole track. By the step, for the
+    /// moment at which that begins.
+    @Test(arguments: [true, false], [0.05, 0.2, 0.6])
+    func aWriteThatWasNotMadeIsMadeALittleLater(isWithoutADevice: Bool, for seconds: TimeInterval) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 400, by: 20) {
+            let bench = Bench(.a, at: .init(rate: 96_000, depth: 24), tracks: [track("one", 44_100, 24)])
+            bench.start()
+            bench.run(Double(milliseconds) / 1_000)
+            if isWithoutADevice {
+                bench.hardware.givesNoRoute = true
+            } else {
+                bench.music.answersNothingUntil = bench.clock.now + seconds
+            }
+            bench.run(seconds)
+            bench.hardware.givesNoRoute = false
+            bench.run(5)
+            bench.finish()
+            if summary(bench.writes) != ["dac format 44100/24"] || !bench.isAligned { wrong.append(milliseconds) }
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds into the track, where the device was not set once")
+        #expect(problems == [])
+    }
+
     // MARK: What is not RateCue's to set
 
     /// A screen with sound, a device with one rate, and one whose rate cannot be set are left alone.
@@ -154,9 +181,41 @@ struct VirtualDACFaultTests {
         #expect(bench.problems == [])
     }
 
-    /// Core Audio does not say where Music plays to: nothing is written on a guess.
+    /// Music is sent to another output while RateCue sets the device, at once or with a moment in between in which it plays to
+    /// none. The device that it has left is not written to from then on, and the other one, which was not chosen, never.
+    @Test(arguments: [0, 0.03, 0.1])
+    func aDeviceThatMusicLeavesIsNotWrittenTo(after seconds: TimeInterval) async {
+        var late: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 700, by: 20) {
+            let bench = Bench(.a, at: .init(rate: 96_000, depth: 24), tracks: [track("one", 44_100, 24)])
+            bench.hardware.add(.perRate, uid: "second", format: .init(rate: 96_000, depth: 24))
+            bench.start()
+            bench.run(Double(milliseconds) / 1_000)
+            let leftAt = bench.clock.now
+            bench.hardware.givesNoRoute = true
+            bench.hardware.musicOutputChanged()
+            bench.run(seconds)
+            bench.hardware.givesNoRoute = false
+            bench.hardware.route(to: "second")
+            bench.run(5)
+            bench.finish()
+            if bench.writes.contains(where: { $0.at > leftAt || $0.uid != Bench.dac }) { late.append(milliseconds) }
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(late == [], "the milliseconds into the track at which Music left, where a device was written to after that")
+        #expect(problems == [])
+    }
+
+    /// Core Audio does not say where Music plays to: nothing is written on a guess, and RateCue knows at its next look that it
+    /// does not know. Only while it writes does it hold on to the device for a moment.
     @Test func aRouteThatIsNotKnownWritesNothing() {
-        let bench = bench { $0.hardware.givesNoRoute = true }
+        let bench = bench {
+            $0.hardware.givesNoRoute = true
+            $0.run(1)
+            #expect($0.host.previous?.playback?.trackID == "one")
+            #expect($0.host.previous?.route == nil)
+        }
         #expect(bench.writes == [])
         #expect(bench.format == .init(rate: 44_100, depth: 16))
         bench.finish()

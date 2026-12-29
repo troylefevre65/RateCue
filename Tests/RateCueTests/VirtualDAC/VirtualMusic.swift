@@ -121,8 +121,10 @@ final class VirtualMusic: @unchecked Sendable {
     }
     private var silentSince = 0.0
     private var answersNothing: Bool {
-        isSilent && !(timing.answersMeanwhile?.contains(clock.now - silentSince) ?? false)
+        clock.now < answersNothingUntil || isSilent && !(timing.answersMeanwhile?.contains(clock.now - silentSince) ?? false)
     }
+    /// Set by a test: Music answers nothing until then, whatever it does.
+    var answersNothingUntil = 0.0
     private var playing: Item?
     /// How many of its track's changes of stream the item that plays has gone through. A move inside the track takes
     /// none of them back.

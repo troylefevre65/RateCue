@@ -587,6 +587,37 @@ struct VirtualDACListenerTests {
         #expect(bench.problems == [])
     }
 
+    /// While RateCue writes, a look that finds Music playing to no device goes on with the one it had. Not a look that shows
+    /// something new, nor one that finds another device, and none once the write is over.
+    @Test func onlyAWriteUnderWayExplainsThatMusicHasNoDevice() throws {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 16)]) { $0.midiSetupMatchBitDepth = false }
+        bench.start()
+        bench.run(10)
+        bench.change { $0.midiSetupMatchBitDepth = true }
+        #expect(bench.run(until: { bench.host.isSwitching }, within: 2))
+        let before = try #require(bench.host.previous)
+        #expect(before.route?.count == 1)
+        func route(
+            _ state: Playback.State = .playing, of id: String = "one", at position: Double = 10.5, on devices: [UInt32]? = nil
+        ) -> [UInt32]? {
+            let playback = Playback(state: state, trackID: id, position: position, file: nil, reportedRate: 44_100, finish: 30)
+            let look = PlaybackSample(
+                outputs: before.outputs, playback: playback, format: nil, route: devices, message: "", at: bench.clock.now
+            )
+            return bench.host.reading(of: look, pid: bench.host.previousMusicPID, at: bench.clock.now).sample.route
+        }
+        #expect(route() == before.route)
+        #expect(route(on: [99]) == [99])
+        #expect(route(of: "two", at: 0.2) == nil)
+        #expect(route(at: 0.2) == nil, "the same track from its start")
+        #expect(route(.paused) == nil)
+        bench.run(3)
+        #expect(bench.isAligned)
+        #expect(route(at: 13.5) == nil)
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
     /// A device that takes longer than a write waits is not said to have the format when RateCue gives up, and is
     /// not written to a second time for the same track.
     @Test func aDeviceThatTakesTooLongIsNotConfirmed() {

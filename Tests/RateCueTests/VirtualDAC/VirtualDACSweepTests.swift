@@ -75,6 +75,27 @@ struct VirtualDACSweepTests {
         }
     }
 
+    /// Music can take a second to go on after a skip, and does so for each of two quick ones. The device is ahead of the track
+    /// that is left from the first of them on, and the judge holds that against nobody.
+    @Test func aDeviceThatIsAheadThroughTwoSkipsIsNoFault() async {
+        var timing = VirtualScenario.Timing()
+        timing.skipToBuffering = 1
+        for tenths in stride(from: 0, through: 30, by: 2) {
+            let skippedAt = 20.5 + Double(tenths) / 10
+            let result = VirtualRun.run(VirtualScenario(
+                name: "two skips", profile: "A", startsAt: .init(rate: 48_000, depth: 24),
+                options: .init(switcher: true, matchBitDepth: true, atLeast24Bits: false, lead: 0, hold: false),
+                tracks: [
+                    .init(stream: .init(rate: 48_000, depth: 24), length: 20), .init(stream: .init(rate: 48_000, depth: 16), length: 40),
+                    .init(stream: .init(rate: 88_200, depth: 24), length: 40), .init(stream: .init(rate: 96_000, depth: 24), length: 20)
+                ],
+                acts: [.init(at: skippedAt, deed: .skip), .init(at: skippedAt + 0.95, deed: .skip)], timing: timing
+            ))
+            #expect(result.problems == [], "\(tenths) tenths of a second after the first half")
+            await Task.yield()
+        }
+    }
+
     /// A case is written down as one line and read again as it was.
     @Test func aCaseIsReadAsItWasWritten() throws {
         for seed in UInt64(0)..<40 {

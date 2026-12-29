@@ -55,10 +55,10 @@ final class Bench {
         CoreAudioCalls.$current.withValue(hardware.calls()) { clock.run(until: clock.now + seconds) }
     }
 
-    /// Begins with the first track, started by hand, and RateCue open before it.
-    func start() {
+    /// Begins with the first track, started by hand, and RateCue open for so long before it.
+    func start(after seconds: TimeInterval = 1) {
         CoreAudioCalls.$current.withValue(hardware.calls()) { host.start() }
-        run(1)
+        run(seconds)
         music.choose(0)
         run(until: { [self] in !heard.isEmpty })
     }
