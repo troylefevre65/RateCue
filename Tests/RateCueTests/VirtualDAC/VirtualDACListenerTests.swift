@@ -7,7 +7,8 @@ import Testing
 /// What Music does inside a track, and what the listener does to it: another stream, another level, a skip, a step
 /// back, a pause, a track put next, and an option changed.
 ///
-/// One case after another: each keeps the main actor until it ends, and every other suite shares that.
+/// One case after another, and `Task.yield` between the runs of one: a run keeps the main actor until it ends, and every
+/// other suite shares that.
 @Suite(.serialized) @MainActor
 struct VirtualDACListenerTests {
     private func track(_ id: String, _ rate: Int, _ depth: Int?, length: TimeInterval = 30, level: Double = 1) -> VirtualTrack {
@@ -24,7 +25,7 @@ struct VirtualDACListenerTests {
     /// one is held against the device as it is then, also where it had the right format before: the third track is in the
     /// format of the first here, or in one of its own.
     @Test(arguments: [DeviceProfile.a, .slowAnswer, .b], [44_100, 48_000])
-    func aSkipInATracksFirstMomentsIsFollowed(_ profile: DeviceProfile, rate: Int) {
+    func aSkipInATracksFirstMomentsIsFollowed(_ profile: DeviceProfile, rate: Int) async {
         for milliseconds in stride(from: 0, through: 500, by: 20) {
             let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [
                 track("one", 44_100, 24, length: 20), track("two", 96_000, 24), track("three", rate, 24)
@@ -38,6 +39,7 @@ struct VirtualDACListenerTests {
             #expect(bench.isAligned, "\(milliseconds) ms into the track")
             bench.finish()
             #expect(bench.problems == [], "\(milliseconds) ms into the track")
+            await Task.yield()
         }
     }
 
@@ -257,7 +259,7 @@ struct VirtualDACListenerTests {
     /// started its item, so that a look between the two has the track before. Whether the new position comes before the
     /// new name, with it or after it is not known, so each is tried. The device ends at the last track's format.
     @Test(arguments: [(0.05, 0), (0.11, 0), (0.2, 0), (0.11, 0.11), (0.2, 0.2), (0.05, 0.2), (0.11, 0.3)])
-    func twoQuickSkipsEndAtTheLastTrack(namesAfter: TimeInterval, positionAfter: TimeInterval) {
+    func twoQuickSkipsEndAtTheLastTrack(namesAfter: TimeInterval, positionAfter: TimeInterval) async {
         var wrong: [Int] = [], problems: [String] = []
         for milliseconds in Array(stride(from: 200, to: 1_000, by: 20)) + Array(stride(from: 1_000, through: 3_400, by: 200)) {
             let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
@@ -274,6 +276,7 @@ struct VirtualDACListenerTests {
             if !bench.runTo("three", and: 6) || !bench.isAligned { wrong.append(milliseconds) }
             bench.finish()
             problems += bench.problems
+            await Task.yield()
         }
         #expect(wrong == [], "the milliseconds from the first skip to the second")
         #expect(problems == [])
