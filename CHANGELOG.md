@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.11.6] - 2026-12-29
+
+After some skips and pauses, and where a track began while the device was still changing for the one before, the device could stay at another track's format for the whole of the track. RateCue follows those tracks now, and a better stream that Music goes on to inside a track. A device that is slow to change is set once for a track, where it could be set several times. The code that decides about the device can be tested as a whole, against a made-up device. The update from 0.11.5 keeps the signature, and the log helper stays as it is. The build number goes from 42 to 43.
+
 ### Changed
 
 - **For developers: the MIDI Setup Switcher can be tested as a whole.** The code that decides about the device was part of the menu app, where no test reaches. It is in the library `RateCuePlatform` now, and the app is its host (`SwitcherHost`). The move changed nothing of what RateCue does. A test can run it against a made-up device and a made-up Music, on a clock of its own, with no DAC and no Music on the Mac ([issue #132](https://github.com/troylefevre65/RateCue/issues/132)). `sh Scripts/virtual-dac.sh` makes thousands of cases from seeds, or takes what StreamWatch recorded, and reports what became of each. The [developer and engineer guide](DEVELOPER-ENGINEER.md#a-made-up-device) says how.
@@ -736,6 +740,7 @@ The device now changes format before the next track starts, not after, when **Sw
 
 First development preview, published as a source-only pre-release: menu bar monitor, CLI, Lossless panel snapshots, correlated bit-depth estimate, qualified local-file Auto Switch, first-track diagnostics, and the experimental MCP adapter.
 
+[0.11.6]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.6
 [0.11.5]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.5
 [0.11.4]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.4
 [0.11.3]: https://github.com/troylefevre65/RateCue/releases/tag/v0.11.3
