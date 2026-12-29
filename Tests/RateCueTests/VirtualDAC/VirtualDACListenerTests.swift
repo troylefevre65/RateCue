@@ -247,7 +247,8 @@ struct VirtualDACListenerTests {
     }
 
     /// Music gives a look no answer when it changes the track it shows meanwhile, and the next item's report can be there when
-    /// that look comes back. It is not taken for the track seen before: one attempt, made for the track that is heard.
+    /// that look comes back. It is not taken for the track seen before: one attempt, made for the track that is heard. Core
+    /// Audio tells of the start here: where it does not, a look can still have the track before, and its attempt writes nothing.
     @Test func aReportThatComesWithNoAnswerIsNotTheTrackBefores() async {
         var odd: [String] = []
         for step in 0..<40 {
@@ -255,6 +256,7 @@ struct VirtualDACListenerTests {
                 track("one", 44_100, 16, length: 60), track("two", 44_100, 16), track("three", 44_100, 24)
             ])
             bench.music.timing.namesAfter = 0.12
+            bench.music.timing.isToldOfEachStart = true
             bench.start()
             bench.run(10)
             bench.tell { $0.skip() }

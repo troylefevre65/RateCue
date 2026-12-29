@@ -68,8 +68,8 @@ enum VirtualRun {
         /// Something else came before there was time to tell.
         case overtaken
         /// Music logged a skip in the track's first moments and did not carry it out. RateCue cannot tell then
-        /// which track plays, or has prepared the device for the next one and has yet to give it back: its
-        /// engineer's guide names both among what is not covered.
+        /// which track plays, for as long as it plays, or has prepared the device for the next one and has yet to
+        /// give it back: its engineer's guide names both among what is not covered.
         case unknown
     }
 
@@ -328,7 +328,7 @@ enum VirtualRun {
             let has = bench.format(at: end)
             let isThere = allowed.contains { $0.rate == has?.rate && ($0.depth == nil || $0.depth == has?.depth) }
             guard isThere else {
-                if bench.music.ignoredSkips.contains(where: { $0 > begun.at - 0.3 && $0 <= end }) {
+                if isUnsure(begun, until: end, in: bench) {
                     if !writes.isEmpty, !isCrowded { problem("the device was written to, and RateCue cannot tell what plays") }
                     add(.unknown)
                     continue
@@ -390,6 +390,17 @@ enum VirtualRun {
         case .onPurpose where !mayBeOnPurpose:
             return "RateCue says that the device is at another format on purpose, and nothing asks for that"
         default: return nil
+        }
+    }
+
+    /// Whether Music ignored a skip that leaves RateCue unsure of a stream: one near the start of its track, or, for another
+    /// stream inside the track, one that has the device prepared for the next.
+    private static func isUnsure(_ begun: Beginning, until end: TimeInterval, in bench: Bench) -> Bool {
+        let start = bench.heard.last { $0.at <= begun.at }?.at ?? begun.at
+        return bench.music.ignoredSkips.contains { skip in
+            begun.isInside
+                ? (skip > start - 0.3 && skip < start + 1) || (skip > begun.at - PreparedChange.patience - 0.5 && skip <= end)
+                : skip > begun.at - 0.3 && skip <= end
         }
     }
 
@@ -459,6 +470,7 @@ extension VirtualMusic.Timing {
         positionAfter = own.positionAfter ?? positionAfter
         answersAfter = own.answersAfter ?? answersAfter
         startsAfterDevice = own.startsAfterDevice ?? startsAfterDevice
+        isToldOfEachStart = own.isToldOfEachStart ?? isToldOfEachStart
         if let from = own.answersMeanwhile?.first, let to = own.answersMeanwhile?.last { answersMeanwhile = from...to }
     }
 }
