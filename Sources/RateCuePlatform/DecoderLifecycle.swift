@@ -793,6 +793,9 @@ public struct DecoderLifecycleTracker: Sendable {
     /// How long before a track's start, as its position gives it, an item can have begun that is still the track's own.
     /// A look takes about a tenth of a second, and one that Music answers slowly takes longer.
     static let ownStartTolerance: TimeInterval = 0.5
+    /// How long after a skip or a step back Music may take to order the item it goes to. In the 146 of them from December 4 to 29,
+    /// 2026 whose order StreamWatch has on record, it took 1.35 s at the most. See `lastItemChange(asOf:)`.
+    static let ordersWithin: TimeInterval = 1.5
     /// The nearest lifecycle must beat a differing competitor by this much.
     public static let competingMargin: TimeInterval = 0.75
     /// How long a track must have been showing before a gapless successor may be told from an item that
@@ -828,6 +831,8 @@ public struct DecoderLifecycleTracker: Sendable {
     /// player logged, which goes to the item before. A step back that only its window logged starts
     /// the item playing over.
     public var lastItemChangeAt: Date? { itemChanges.last }
+    /// When Music's window last logged a step back. Where its player logs none with it, it starts the item playing over.
+    private var lastWindowStepBackAt: Date?
     /// The times of those commands, in order: the latest `itemChangeCapacity` of them. Music's window and
     /// its player each log one command.
     private var itemChanges: [Date] = []
@@ -984,7 +989,11 @@ public struct DecoderLifecycleTracker: Sendable {
         revision &+= 1
         if event.kind == .skipRequested || event.kind == .backRequested {
             lastCommandAt = max(lastCommandAt ?? event.at, event.at)
-            if event.kind == .skipRequested || event.fromPlayer { noteItemChange(at: event.at) }
+            if event.kind == .skipRequested || event.fromPlayer {
+                noteItemChange(at: event.at)
+            } else {
+                lastWindowStepBackAt = max(lastWindowStepBackAt ?? event.at, event.at)
+            }
         }
         if event.kind == .streamChosen {
             // The record names the item by its tag alone, so it is kept beside the items and not in one.
@@ -1253,6 +1262,9 @@ public struct DecoderLifecycleTracker: Sendable {
         trackID: String, estimatedStart: Date, resumedAt: Date? = nil,
         tolerance: TimeInterval = startTolerance, now: Date? = nil, prepared: PreparedItemContext? = nil
     ) -> Evidence? {
+        // A command that Music did not act on says nothing of what plays.
+        let lastItemChangeAt = lastItemChange(asOf: now)
+        let lastCommandAt = [lastItemChangeAt, lastWindowStepBackAt].compactMap { $0 }.max()
         // A step back that only Music's window logged starts the item playing over, and Music reports the same item
         // again. For an item no look had recorded by then, that report is the one it begins with.
         let startedOverAt = lastCommandAt.flatMap { last in lastItemChangeAt.map { last > $0 } ?? true ? last : nil }
@@ -1293,7 +1305,7 @@ public struct DecoderLifecycleTracker: Sendable {
         // is heard, so one that first reports well after the command is not left by it: Music did not act on
         // that command. The item playing can have started to play once more since, as it does when its
         // stream changes, and is then the one last started.
-        let startedToPlay = lastItemChangeAt.flatMap { itemStartedToPlay(after: $0) }
+        let startedToPlay = lastItemChangeAt.flatMap { itemStartedToPlay(after: $0, asOf: now) }
         let onePlayer = runsOnePlayer
         func supersededByCommand(_ lifecycle: Lifecycle) -> Bool {
             guard let lastItemChangeAt, let madeAt = lifecycle.madeAt,
@@ -1451,7 +1463,7 @@ public struct DecoderLifecycleTracker: Sendable {
     /// buffer behind that track. It was started before the command, and is heard at once.
     ///
     /// With `later`, it is the item Music had started since `command` when it ordered that one.
-    private func itemStartedToPlay(after command: Date, before later: Lifecycle? = nil) -> Lifecycle? {
+    private func itemStartedToPlay(after command: Date, before later: Lifecycle? = nil, asOf now: Date? = nil) -> Lifecycle? {
         let onePlayer = runsOnePlayer
         let end = later?.orderedAt ?? .distantFuture
         var latest: (item: Lifecycle, at: Date)?
@@ -1461,7 +1473,23 @@ public struct DecoderLifecycleTracker: Sendable {
             guard let at = starts.max(), at > command, latest.map({ at > $0.at }) ?? true else { continue }
             latest = (lifecycle, at)
         }
-        return latest?.item ?? (onePlayer ? itemBuffered(behindTheOnePlayingAt: command) : nil)
+        return latest?.item ?? (onePlayer ? itemBuffered(behindTheOnePlayingAt: command, asOf: now) : nil)
+    }
+
+    /// The latest command to another item that Music has acted on by `now`, or may still act on.
+    ///
+    /// Music logs a skip now and then and plays on, and nothing it logs says so. With one player, though, it orders the item a
+    /// command leads to within `ordersWithin`, or begins one then that it had buffered already. A command that neither has come
+    /// of by then is left out here. It counts again where the order comes after all, within `startTolerance`: Music was slow.
+    private func lastItemChange(asOf now: Date?) -> Date? {
+        guard let now, runsOnePlayer else { return lastItemChangeAt }
+        return itemChanges.last { command in
+            guard now.timeIntervalSince(command) > Self.ordersWithin else { return true }
+            let end = command.addingTimeInterval(Self.startTolerance)
+            return lifecycles.contains { item in
+                [item.orderedAt, item.playStartedAt, item.startedAt].contains { $0.map { $0 > command && $0 <= end } ?? false }
+            }
+        }
     }
 
     /// The item Music had begun to buffer behind the one playing when it logged `command`. Nil when it
@@ -1473,7 +1501,10 @@ public struct DecoderLifecycleTracker: Sendable {
     /// nothing against the item it ordered. And that item is heard a moment after its order. One that has
     /// waited for longer than `startTolerance` was buffered behind the one playing, also when a command
     /// came shortly before its order: Music did not act on that one.
-    private func itemBuffered(behindTheOnePlayingAt command: Date) -> Lifecycle? {
+    ///
+    /// Nor did it where the item has begun since `command` and Music has ordered none for `ordersWithin`, by `now`: this command
+    /// led to the item, and would have led to another if the one before it had. It is asked only while none has been ordered.
+    private func itemBuffered(behindTheOnePlayingAt command: Date, asOf now: Date? = nil) -> Lifecycle? {
         var waiting: (item: Lifecycle, orderedAt: Date)?
         for lifecycle in lifecycles {
             guard let orderedAt = lifecycle.orderedAt, orderedAt < command,
@@ -1482,6 +1513,7 @@ public struct DecoderLifecycleTracker: Sendable {
             waiting = (lifecycle, orderedAt)
         }
         guard let (item, orderedAt) = waiting else { return nil }
+        if let now, item.startedAt != nil, now.timeIntervalSince(command) > Self.ordersWithin { return item }
         func hadBegun(_ other: Lifecycle) -> Bool { other.startedAt.map { $0 < orderedAt } ?? false }
         if command.timeIntervalSince(orderedAt) <= Self.startTolerance {
             let earliest = orderedAt.addingTimeInterval(-Self.startTolerance)
