@@ -205,7 +205,7 @@ extension SwitcherHost {
             self.lateWrite = nil
             midiSetupAttempt = nil
             appliedDecoderEvidence = nil
-            answeredLifecycle = nil
+            answeredStream = nil
             // Or the next track has not come, and the device is prepared for it from here on: it is set back if none comes.
             // A look in a pause names no track.
             let shown = sample.playback?.trackID

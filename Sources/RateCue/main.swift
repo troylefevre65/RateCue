@@ -165,7 +165,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var midiSetupStatus: String?
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)?
-    var answeredLifecycle: String?
+    var answeredStream: ItemStream?
     var lateWrite: LateWrite?
     /// Whether the device has room for what Music does to the level of its tracks. What it was given is kept for
     /// the next run.

@@ -23,6 +23,19 @@ public struct MIDISetupAttempt: Equatable {
     }
 }
 
+/// A stream of an item in Music's queue. Music can go on to another one inside a track.
+public struct ItemStream: Equatable {
+    public let lifecycle: String
+    public let rate: Int
+    public let depth: Int?
+
+    public init(lifecycle: String, rate: Int, depth: Int?) {
+        self.lifecycle = lifecycle
+        self.rate = rate
+        self.depth = depth
+    }
+}
+
 public struct AppliedDecoderEvidence: Equatable {
     public let context: DepthContext
     public let lifecycle: String
@@ -178,8 +191,8 @@ public protocol SwitcherHost: AnyObject {
     var midiSetupStatus: String? { get set }
     /// The track and format last written, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)? { get set }
-    /// The item of Music's queue that RateCue has set the device for, or has left it for.
-    var answeredLifecycle: String? { get set }
+    /// The stream of Music's that RateCue has set the device for, or has left it for.
+    var answeredStream: ItemStream? { get set }
     /// A write that was given up and that the device may still come to.
     var lateWrite: LateWrite? { get set }
     var depthRoom: DepthRoom { get set }

@@ -121,6 +121,32 @@ struct VirtualDACPauseTests {
         #expect(problems == [])
     }
 
+    /// Music goes on to a better stream inside a track, and is paused before RateCue has set the device for that one. Its two
+    /// seconds are its own as well, though RateCue has dealt with the track before.
+    @Test(arguments: [nil, 300])
+    func aPauseAsABetterStreamBeginsDoesNotUseUpItsTime(lead: Int?) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 400, by: 20) {
+            var two = track("two", 44_100, nil)
+            two.changes = [.init(after: 8, rate: 96_000, depth: 24)]
+            let bench = Bench(.slowAnswer, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), two]) {
+                $0.midiSetupPredictiveLeadMilliseconds = lead
+            }
+            bench.start()
+            #expect(bench.runTo("two", and: 8 + Double(milliseconds) / 1_000))
+            bench.tell { $0.pause() }
+            bench.run(4)
+            bench.tell { $0.play() }
+            bench.run(6)
+            if !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the stream's start to the pause")
+        #expect(problems == [])
+    }
+
     /// A skip in a track's first moments, and a pause before the device has followed the write for that track. It comes to the
     /// format in the pause. The track skipped to was held against the format before that, and is weighed again as it plays on.
     @Test(arguments: [0.45, 0.7])
