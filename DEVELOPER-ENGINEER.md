@@ -3715,8 +3715,13 @@ python3 Scripts/mcp-call.py --control ratecue_playback '{"command": "pause"}'
 
 The helper supports MCP versions `2025-11-25` and `2025-06-18`; for another
 requested version it offers `2025-11-25` and the client must decide
-compatibility. The diagnostics tool reads only the standard menu snapshot,
-not `RATECUE_DIAGNOSTICS_DIR`. Missing, stale, future-dated, unsafe,
+compatibility. It does not speak `2026-07-28`, which has no `initialize`: a
+client that speaks that version alone cannot use it. One that speaks an
+earlier one as well asks `server/discover` first, gets an error here, and
+[goes on with `initialize`](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio).
+
+The diagnostics tool reads only the standard menu snapshot, not
+`RATECUE_DIAGNOSTICS_DIR`. Missing, stale, future-dated, unsafe,
 unsupported, or inconsistent snapshots produce errors. Correlated depth is
 unverified and scores are uncalibrated; there is no transition history or
 benchmark data.

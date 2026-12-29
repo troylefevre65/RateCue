@@ -577,6 +577,9 @@ an assistant would be told the access was on while every read was refused.
 `RateCueMCP` is a dependency-free, narrowly scoped stdio implementation rather
 than an MCP SDK. It supports `2025-11-25` and `2025-06-18`; an unsupported
 requested version receives `2025-11-25` for the client to accept or reject.
+It does not support `2026-07-28`, which has no `initialize`. It answers that
+version's `server/discover` with an error, which is the sign by which a client
+that speaks an earlier version too goes back to `initialize`.
 It emits protocol messages only on stdout and exits on stdin EOF. There is no
 MCP shutdown request; the client closes the transport. A cancelled call stops
 and, as MCP recommends, receives no response. A call has a two-second response

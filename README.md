@@ -17,6 +17,8 @@
   <img src="Branding/RateCue-Menu.png" alt="The RateCue menu on macOS. The menu bar shows RateCue's mark, a waveform joined to a target ring, and reads 96 kHz / 24-bit in green. The menu shows the track format confirmed by Music's decoder, the next track's format, and the DAC matching the track." width="424">
 </p>
 
+<p align="center"><em>The menu as it was in 0.4.0. It has had more in it since.</em></p>
+
 RateCue is a macOS menu bar app and command-line toolkit for Apple Music listeners with an external DAC. It shows the sample rate and bit depth of the track that is playing, says how it knows, shows the format of the track that comes next, and can set the DAC to match.
 
 ### Get the preview
@@ -41,6 +43,7 @@ The [installation guide](INSTALL.md) covers the permissions macOS asks for, upda
 - **A DAC that follows the music.** The MIDI Setup Switcher, in beta, sets the device's sample rate and bit depth when the track's format changes, optionally just ahead of the track change.
 - **Evidence you can inspect.** Every reading names its source. Track format, device setting, output route and bit-perfect status are never mixed up.
 - **Scriptable.** The same executable is a CLI with JSON output, built for repeatable checks.
+- **A remote, if you want one.** [RateCue Remote](https://github.com/troylefevre65/RateCue-Remote) is a separate project of mine, and a development preview too. From a phone or a tablet you control Music on the Mac, search Apple Music, and see the format that RateCue shows. RateCue works without it.
 
 RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch. [How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher and nine other projects.
 
