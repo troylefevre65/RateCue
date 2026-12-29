@@ -63,6 +63,19 @@ struct VirtualDACListenerTests {
         #expect(bench.problems == [])
     }
 
+    /// Music naming the stream that it plays once more is no change, and nothing is written for it.
+    @Test func theSameStreamNamedAgainWritesNothing() {
+        var one = track("one", 96_000, 24)
+        one.changes = [.init(after: 8, rate: 96_000, depth: 24)]
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [one])
+        bench.start()
+        bench.run(14)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.music.changesHeard.isEmpty)
+        #expect(bench.problems == [])
+    }
+
     /// A stream that drops to a lossy one and comes back does not change the device twice for it.
     @Test func aDropAndItsReturnLeaveTheDevice() {
         var one = track("one", 96_000, 24, length: 40)
@@ -138,6 +151,46 @@ struct VirtualDACListenerTests {
         #expect(bench.problems == [])
     }
 
+    /// With Match Bit Depth off the device is given the rate alone. Another depth at the same rate is no reason to write, and
+    /// the 24-bit option gives no bits, whatever Music does to the level.
+    @Test(arguments: [true, false])
+    func withMatchBitDepthOffTheRateAloneIsSet(option: Bool) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 24, level: 0.5), track("two", 96_000, 24), track("three", 48_000, 16, level: 0.5)
+        ]) {
+            $0.midiSetupMatchBitDepth = false
+            $0.midiSetupDepthRoom = option
+        }
+        bench.start()
+        #expect(bench.runTo("three", and: 8))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac rate 96000/–", "dac rate 48000/–"])
+        #expect(bench.problems == [])
+    }
+
+    /// Turned on in the middle of a track, it gives the device that track's depth there and then, or 24 bits where the other
+    /// option is on and Music changes the level. To turn it off writes nothing.
+    @Test(arguments: [(false, 24, 16), (true, 16, 24)])
+    func matchBitDepthTakesEffectAtTheClick(option: Bool, before: Int, after: Int) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: before), tracks: [
+            track("one", 44_100, 16, length: 90, level: 0.5)
+        ]) {
+            $0.midiSetupMatchBitDepth = false
+            $0.midiSetupDepthRoom = option
+        }
+        bench.start()
+        bench.run(20)
+        #expect(bench.writes == [])
+        bench.change { $0.midiSetupMatchBitDepth = true }
+        bench.run(5)
+        #expect(bench.format == .init(rate: 44_100, depth: after))
+        bench.change { $0.midiSetupMatchBitDepth = false }
+        bench.run(5)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 44100/\(after)"])
+        #expect(bench.problems == [])
+    }
+
     /// MIDI Setup Switcher turned on in the middle of a track sets the device for it.
     @Test func theSwitcherTurnedOnSetsTheDevice() {
         let bench = Bench(.a, at: .init(rate: 48_000, depth: 24), tracks: [track("one", 44_100, 16, length: 90)]) {
@@ -173,6 +226,48 @@ struct VirtualDACListenerTests {
         bench.finish()
         #expect(summary(bench.writes) == ["dac format 96000/24"])
         #expect(bench.problems == [])
+    }
+
+    /// Music's log has a new track before Music names it, by 0.2 s here, which is more than was seen. RateCue looks again at
+    /// once then, and not a regular wait later: the write is on its way in the track's first 0.7 s.
+    @Test func aNewTrackIsLookedForAgainAtOnce() throws {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 16, length: 60), track("two", 96_000, 24)
+        ])
+        bench.music.timing.namesAfter = 0.2
+        bench.start()
+        bench.run(10)
+        bench.tell { $0.skip() }
+        #expect(bench.runTo("two", and: 5))
+        let write = try #require(bench.writes.last), heard = try #require(bench.heard.last)
+        #expect(write.at - heard.at < 0.7)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.problems == [])
+    }
+
+    /// Music gives a look no answer when it changes the track it shows meanwhile, and the next item's report can be there when
+    /// that look comes back. It is not taken for the track seen before: one attempt, made for the track that is heard.
+    @Test func aReportThatComesWithNoAnswerIsNotTheTrackBefores() async {
+        var odd: [String] = []
+        for step in 0..<40 {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+                track("one", 44_100, 16, length: 60), track("two", 44_100, 16), track("three", 44_100, 24)
+            ])
+            bench.music.timing.namesAfter = 0.12
+            bench.start()
+            bench.run(10)
+            bench.tell { $0.skip() }
+            bench.run(0.2 + Double(step) * 0.04)
+            bench.tell { $0.skip() }
+            let came = bench.runTo("three", and: 4)
+            bench.finish()
+            if !came || bench.host.attempts.count != 1 || summary(bench.writes) != ["dac format 44100/24"] || !bench.problems.isEmpty {
+                odd.append("\(200 + step * 40) ms: \(bench.host.attempts.count) attempts, \(summary(bench.writes)) \(bench.problems)")
+            }
+            await Task.yield()
+        }
+        #expect(odd == [])
     }
 
     /// Dec 27, 2026: for a moment after the skip Music answered a look and named the track before, and the next one

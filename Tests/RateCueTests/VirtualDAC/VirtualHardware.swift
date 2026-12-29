@@ -101,6 +101,8 @@ final class VirtualHardware: @unchecked Sendable {
     var musicPID: pid_t? = 4_321
     /// Another program that plays to a device, by the device's identity.
     var otherProgramPlaysTo: String?
+    /// Core Audio does not say which devices a program plays to.
+    var givesNoRoute = false
     private var listened: Set<AudioListenerKey> = []
     /// Called when a property somebody listens to has changed.
     var notify: VirtualClock.Work = {}
@@ -350,7 +352,7 @@ final class VirtualHardware: @unchecked Sendable {
             case kAudioProcessPropertyBundleID: return .success(.text(process.bundleID))
             case kAudioProcessPropertyIsRunningOutput: return .success(.one(UInt32(process.isRunning ? 1 : 0)))
             case kAudioProcessPropertyDevices where address.mScope == kAudioObjectPropertyScopeOutput:
-                return .success(.many(process.devices))
+                return givesNoRoute ? .failure(Status(code: kAudioHardwareUnspecifiedError)) : .success(.many(process.devices))
             default: return .failure(Status(code: noted(id, address)))
             }
         }

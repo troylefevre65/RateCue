@@ -47,7 +47,8 @@ final class VirtualMusic: @unchecked Sendable {
         var buffersBeforeEnd = 15.0
         /// The next track is heard, and reported, this long after the end Music's `finish` gives.
         var nextAfterEnd = 0.1
-        /// After a skip: 193 to 264 ms to the start of buffering, and the report 231 to 296 ms after it.
+        /// After a skip: 192 to 542 ms to the start of buffering for 32 of the 40 that were timed in December 2026, and 941 to
+        /// 1,161 ms for the other 8. The report comes 32 to 52 ms after that.
         var skipToBuffering = 0.22
         var bufferingToReport = 0.035
         /// After a step back to the item before: 332 to 492 ms to the queueing record, 283 to 423 ms more to buffering.
@@ -71,6 +72,9 @@ final class VirtualMusic: @unchecked Sendable {
         var startsAfterDevice = 0.1
         /// Its audio goes on running this long after a pause.
         var outputStopsAfter = 0.3
+        /// From a command on, Music answers nothing until the item it leads to has begun, and for this long after that: it was
+        /// seen to give no answer while it changes the track it shows.
+        var answersAfter = 0.0
         /// While it goes to another item, Music can still answer a look, and name the track before: so long
         /// after the command, for one that was made on Dec 27, 2026. Nil: it answers none.
         var answersMeanwhile: ClosedRange<TimeInterval>?
@@ -103,7 +107,7 @@ final class VirtualMusic: @unchecked Sendable {
     private(set) var ends: [(at: TimeInterval, end: TimeInterval?)] = []
     /// The skips that Music logged and did not carry out.
     private(set) var ignoredSkips: [TimeInterval] = []
-    /// The streams that tracks changed to while they were heard.
+    /// The streams that tracks changed to while they were heard. Music naming the stream it plays once more is none.
     private(set) var changesHeard: [(at: TimeInterval, rate: Int, depth: Int?)] = []
     /// True while Music answers nothing: between a command and the start of the item it leads to, and while
     /// the device it is about to play to changes its format.
@@ -130,6 +134,8 @@ final class VirtualMusic: @unchecked Sendable {
     /// What a command has under way until the item it leads to is heard.
     private var underWay: [VirtualClock.Ticket] = []
     private var goingTo: Item?
+    /// Music was paused as it went to the track that is current now, and nothing of it was heard so far.
+    private var isYetToBeHeard = false
     private var outputRunsUntil = 0.0
     private var itemsMade: [Int: Int] = [:]
     private var lastAddress = 0x7c3c_9000_00
@@ -249,14 +255,20 @@ final class VirtualMusic: @unchecked Sendable {
         var item = item
         item.isBuffered = true
         if next?.tag == item.tag { next = nil }
-        heldPosition = playing == nil ? nil : (position, clock.now, clock.now + timing.positionAfter)
+        // A Music that had stopped gave no position to go on with.
+        heldPosition = playing == nil || state == .stopped ? nil : (position, clock.now, clock.now + timing.positionAfter)
         playing = item
+        isYetToBeHeard = false
         changesMade = 0
         state = .playing
         shownState = .playing
         positionWas = 0
         positionAt = clock.now
-        isSilent = false
+        if isSilent, timing.answersAfter > 0 {
+            soon(timing.answersAfter) { [weak self] in self?.isSilent = false }
+        } else {
+            isSilent = false
+        }
         log(.reported, item, as: (item.track.rate, item.track.depth))
         hardware.musicOutputChanged()
         clock.after(timing.namesAfter) { [weak self] in
@@ -304,10 +316,10 @@ final class VirtualMusic: @unchecked Sendable {
         for (index, change) in item.track.changes.enumerated().dropFirst(changesMade) {
             // One that the track was moved past comes soon.
             later(max(change.after - at, 0.1 * Double(index - changesMade + 1))) { [weak self] in
-                guard let self else { return }
+                guard let self, let before = stream else { return }
                 changesMade = index + 1
                 let lossy = change.depth == nil
-                changesHeard.append((clock.now, change.rate, change.depth))
+                if before != (change.rate, change.depth) { changesHeard.append((clock.now, change.rate, change.depth)) }
                 log(lossy ? .prebufferedLossy : .prebuffered, item, as: lossy ? nil : (change.rate, change.depth), plays: true)
                 later(0.03) { [weak self] in self?.log(.reported, item, as: (change.rate, change.depth)) }
             }
@@ -415,6 +427,7 @@ final class VirtualMusic: @unchecked Sendable {
                 guard !paused else {
                     // It is the current track then, and has yet to be heard.
                     dropCommand()
+                    isYetToBeHeard = true
                     playing = item
                     changesMade = 0
                     named = item
@@ -492,6 +505,10 @@ final class VirtualMusic: @unchecked Sendable {
             log(.orderedRendering, item)
             log(.reported, item, as: stream)
             hardware.musicOutputChanged()
+            if isYetToBeHeard {
+                isYetToBeHeard = false
+                clock.after(0) { [weak self] in self?.heard(item.track) }
+            }
             plan()
         }
     }

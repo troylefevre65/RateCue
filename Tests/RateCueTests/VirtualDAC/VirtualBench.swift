@@ -150,8 +150,8 @@ final class Bench {
     var lastNumber: UInt32? { hardware.devices.last { $0.uid == Self.dac }?.id }
 
     /// What the device was at.
-    func format(at moment: TimeInterval) -> Format? {
-        hardware.formats.last { $0.uid == Self.dac && $0.at <= moment }?.format
+    func format(at moment: TimeInterval, of uid: String = Bench.dac) -> Format? {
+        hardware.formats.last { $0.uid == uid && $0.at <= moment }?.format
     }
 
     /// Whether music was heard all the while.
@@ -236,7 +236,7 @@ final class Bench {
                 return wanted.rate == write.rate && (wanted.depth == nil || write.depth == nil || wanted.depth == write.depth)
             }
         }
-        if !fits { problem("\(text), which no track of the moment calls for", at: write.at) }
+        if !fits, !isGivenBack(write) { problem("\(text), which no track of the moment calls for", at: write.at) }
         // What calls for a write: a track that begins, or was about to when the write was made, another stream
         // inside one, a command, an option.
         let ahead = Self.ahead(of: profile)
@@ -254,6 +254,15 @@ final class Bench {
             write.at >= $0 && write.at <= $0 + PreparedChange.patience + Self.window
         }
         if !begins, !changes, !asked { problem("\(text) in the middle of a track, and nothing called for it", at: write.at) }
+    }
+
+    /// Whether a write gives the device what it had before RateCue's last one, and no track was heard between the two: one
+    /// prepared for a track that did not come. What it had can be what somebody had set by hand.
+    private func isGivenBack(_ write: VirtualHardware.Write) -> Bool {
+        guard let last = writes.last(where: { $0.uid == write.uid && $0.at < write.at }),
+              !heard.contains(where: { $0.at > last.at && $0.at <= write.at }),
+              let had = hardware.formats.last(where: { $0.uid == write.uid && $0.at <= last.at })?.format else { return false }
+        return had.rate == write.rate && (write.depth == nil || write.depth == had.depth)
     }
 
     /// RateCue says that the device chosen has a format only where it does. One that is on its way to another and still
