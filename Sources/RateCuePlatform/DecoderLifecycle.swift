@@ -771,6 +771,9 @@ public struct DecoderLifecycleTracker: Sendable {
     static let itemChangeCapacity = 64
     /// How far a lifecycle's first report may sit from the estimated track start.
     public static let startTolerance: TimeInterval = 3
+    /// How long before a track's start, as its position gives it, an item can have begun that is still the track's own.
+    /// A look takes about a tenth of a second, and one that Music answers slowly takes longer.
+    static let ownStartTolerance: TimeInterval = 0.5
     /// The nearest lifecycle must beat a differing competitor by this much.
     public static let competingMargin: TimeInterval = 0.75
     /// How long a track must have been showing before a gapless successor may be told from an item that
@@ -1111,14 +1114,18 @@ public struct DecoderLifecycleTracker: Sendable {
         if let heardSince { lifecycles[index].heardSince = heardSince }
     }
 
-    /// Lets go of the item that Music's latest command led to, when it was recorded for `trackID`, so that the
-    /// track it belongs to can have it. `start` is when that one began.
+    /// Lets go of the item that Music's latest command led to, when it was recorded for `trackID`, the track before,
+    /// and began when the track did that is shown now. `start` is when that one began, by the position Music gives
+    /// with it.
     ///
-    /// Music can give the position of a new track before it gives its name. A look between the two has the track
-    /// before, and the item that has just begun is recorded for it. The next look shows another track with the
-    /// same start: see `TrackChangeTiming.positionIsOfTrackBefore`.
-    public mutating func releaseItemGoneTo(at start: Date, recordedFor trackID: String) {
-        guard let item = itemGoneTo(at: start, tolerance: Self.startTolerance), item.trackID == trackID,
+    /// Through quick skips Music can show a track a moment after it has started its item. A look between the two has
+    /// the track before, and the item is recorded for that one. The next look has the right track. An item that began
+    /// longer before `start` is the earlier track's own. So is any when `start` is long past: Music can give the
+    /// position of the track before for one look after it shows the new one.
+    public mutating func releaseItemGoneTo(at start: Date, recordedFor trackID: String, now: Date) {
+        guard now.timeIntervalSince(start) <= Self.startTolerance,
+              let item = itemGoneTo(at: start, tolerance: Self.startTolerance), item.trackID == trackID,
+              let began = item.startedAt, began >= start.addingTimeInterval(-Self.ownStartTolerance),
               let index = lifecycles.firstIndex(where: { $0.tag == item.tag }) else { return }
         revision &+= 1
         lifecycles[index].trackID = nil

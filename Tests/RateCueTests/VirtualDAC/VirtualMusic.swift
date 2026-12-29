@@ -57,6 +57,9 @@ final class VirtualMusic: @unchecked Sendable {
         var choiceToQueueing = 0.05
         /// Music's scripting interface names a new track this long after its item began.
         var namesAfter = 0.05
+        /// It gives the new track's position this long after its item began, and goes on with the one of the track before
+        /// until then. Music was seen to give a name before its position at a track's end. How it is at a skip is not known.
+        var positionAfter = 0.0
         /// A pause: applied 5 to 16 ms after it was received, and shown later than that.
         var pauseTakes = 0.01
         var showsPauseAfter = 0.15
@@ -118,6 +121,8 @@ final class VirtualMusic: @unchecked Sendable {
     private var next: Item?
     private var positionWas = 0.0
     private var positionAt = 0.0
+    /// The position of the track before, while the scripting interface still gives it.
+    private var heldPosition: (value: TimeInterval, at: TimeInterval, until: TimeInterval)?
     /// The item its scripting interface names.
     private var named: Item?
     private var shownState = Playback.State.stopped
@@ -144,6 +149,11 @@ final class VirtualMusic: @unchecked Sendable {
 
     /// Where the player is in its track, in seconds.
     var position: TimeInterval { state == .playing ? positionWas + clock.now - positionAt : positionWas }
+    /// What the scripting interface gives for it.
+    private var shownPosition: TimeInterval {
+        guard let heldPosition, state == .playing, clock.now < heldPosition.until else { return position }
+        return heldPosition.value + clock.now - heldPosition.at
+    }
     /// The track that is heard, or that Music is paused in.
     var track: VirtualTrack? { playing?.track }
     var isPlaying: Bool { state == .playing }
@@ -239,6 +249,7 @@ final class VirtualMusic: @unchecked Sendable {
         var item = item
         item.isBuffered = true
         if next?.tag == item.tag { next = nil }
+        heldPosition = playing == nil ? nil : (position, clock.now, clock.now + timing.positionAfter)
         playing = item
         changesMade = 0
         state = .playing
@@ -515,7 +526,7 @@ final class VirtualMusic: @unchecked Sendable {
             return Playback(state: state, trackID: nil, position: nil, file: nil, reportedRate: nil, pausedIn: id ?? nil)
         }
         let id = try ask(sleep) { namedTrack?.id }
-        let position = try? ask(sleep) { self.position }
+        let position = try? ask(sleep) { shownPosition }
         let rate = try? ask(sleep) { namedRate }
         let finish = try? ask(sleep) { namedTrack?.length }
         guard let id, try ask(sleep, { namedTrack?.id }) == id, try ask(sleep, { shownState }) == .playing else {
@@ -542,7 +553,7 @@ final class VirtualMusic: @unchecked Sendable {
         .init(
             state: { [self] in try ask(sleep) { shownState } },
             trackID: { [self] in try ask(sleep) { namedTrack?.id } },
-            position: { [self] in try ask(sleep) { position } },
+            position: { [self] in try ask(sleep) { shownPosition } },
             pause: { [self] in
                 try ask(sleep) { pause() }
             },

@@ -6,7 +6,9 @@ import Testing
 
 /// What RateCue does, and what it says, when a made-up device does not do as it is told, is gone, or is not
 /// RateCue's to set.
-@MainActor
+///
+/// One case after another: each keeps the main actor until it ends, and every other suite shares that.
+@Suite(.serialized) @MainActor
 struct VirtualDACFaultTests {
     private func track(_ id: String, _ rate: Int, _ depth: Int?, length: TimeInterval = 30) -> VirtualTrack {
         VirtualTrack(id: id, rate: rate, depth: depth, length: length)

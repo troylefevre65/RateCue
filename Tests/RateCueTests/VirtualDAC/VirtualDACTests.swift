@@ -6,7 +6,9 @@ import Testing
 
 /// RateCue's own switcher against made-up devices and a made-up Music. Nothing here reaches Core Audio, Music or
 /// a device, and nothing waits for real: see `VirtualClock`.
-@MainActor
+///
+/// One case after another: each keeps the main actor until it ends, and every other suite shares that.
+@Suite(.serialized) @MainActor
 struct VirtualDACTests {
     private func track(_ id: String, _ rate: Int, _ depth: Int?, length: TimeInterval = 30) -> VirtualTrack {
         VirtualTrack(id: id, rate: rate, depth: depth, length: length)

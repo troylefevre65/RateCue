@@ -6,7 +6,9 @@ import Testing
 
 /// What Music does inside a track, and what the listener does to it: another stream, another level, a skip, a step
 /// back, a pause, a track put next, and an option changed.
-@MainActor
+///
+/// One case after another: each keeps the main actor until it ends, and every other suite shares that.
+@Suite(.serialized) @MainActor
 struct VirtualDACListenerTests {
     private func track(_ id: String, _ rate: Int, _ depth: Int?, length: TimeInterval = 30, level: Double = 1) -> VirtualTrack {
         VirtualTrack(id: id, rate: rate, depth: depth, length: length, level: level)
@@ -251,16 +253,18 @@ struct VirtualDACListenerTests {
         #expect(bench.problems == [])
     }
 
-    /// Two skips one soon after the other, by the step. Music gives a new track's position before it gives its name, so
-    /// that a look between the two has the name of the one before. The device ends at the last track's format all the same.
-    @Test(arguments: [0.05, 0.11, 0.2])
-    func twoQuickSkipsEndAtTheLastTrack(namesAfter: TimeInterval) {
+    /// Two skips one soon after the other, by the step. Through quick skips Music shows a track a moment after it has
+    /// started its item, so that a look between the two has the track before. Whether the new position comes before the
+    /// new name, with it or after it is not known, so each is tried. The device ends at the last track's format.
+    @Test(arguments: [(0.05, 0), (0.11, 0), (0.2, 0), (0.11, 0.11), (0.2, 0.2), (0.05, 0.2), (0.11, 0.3)])
+    func twoQuickSkipsEndAtTheLastTrack(namesAfter: TimeInterval, positionAfter: TimeInterval) {
         var wrong: [Int] = [], problems: [String] = []
-        for milliseconds in stride(from: 200, to: 1_000, by: 20) {
+        for milliseconds in Array(stride(from: 200, to: 1_000, by: 20)) + Array(stride(from: 1_000, through: 3_400, by: 200)) {
             let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
                 track("one", 44_100, 16, length: 60), track("two", 48_000, 16, length: 60), track("three", 88_200, 24, length: 60)
             ])
             bench.music.timing.namesAfter = namesAfter
+            bench.music.timing.positionAfter = positionAfter
             bench.music.timing.answerTakes = 0.01
             bench.start()
             bench.run(10)
