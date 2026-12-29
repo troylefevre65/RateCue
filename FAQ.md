@@ -130,6 +130,8 @@ RateCue says how much room the peaks were left. It does not say that the music i
 
 Music may be playing its Dolby Atmos mix. That is a separate, lossy stream, and Music plays it in place of the lossless one when its Dolby Atmos setting allows. RateCue names it as Dolby Atmos. To hear the lossless stereo stream, turn Dolby Atmos off in Music's settings under **Playback**. RateCue does not change Music's settings.
 
+Or Music is set to a lossy stream, and then every track of Apple Music reads `lossy`. In the same settings **Lossless audio** has to be on, and **Streaming** at one of the two lossless choices, not at **High Quality**: [Apple's manual](https://support.apple.com/guide/music/playback-settings-musdf855a1b/mac) names them.
+
 ### Why are the first tracks amber after I open RateCue?
 
 This is expected. RateCue confirms a format by checking Music's decoder report against a label Music logs when it queues the track. Music logs that label once, so a track queued before RateCue was running can only be an estimate. Green returns with the first track Music queues while RateCue runs.
