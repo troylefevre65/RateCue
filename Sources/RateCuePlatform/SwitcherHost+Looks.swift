@@ -57,7 +57,9 @@ extension SwitcherHost {
             trackChangeHoldSince = nil
             return .released
         }
-        guard newPosition < 1.5, decoderTracker.hasUnclaimedStart(since: wallClock.addingTimeInterval(-3)) else {
+        guard newPosition < 1.5, decoderTracker.hasUnclaimedStart(since: wallClock.addingTimeInterval(-3)),
+              // A skip taken back at once: Music has gone to the same track again, and there is no change to wait for.
+              !decoderTracker.beganAnew(trackID) else {
             return .none
         }
         trackChangeHoldSince = now

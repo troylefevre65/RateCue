@@ -42,8 +42,14 @@ extension SwitcherHost {
         // Music's track rate is that of the stream the item began in, not of the one the device is given.
         let trackRate = wait == nil ? trackRate : trackRate ?? reportedRate
         let began = FormatText.format(rate: reportedRate, depth: reportedDepth)
-        let attempt = MIDISetupAttempt(epoch: epoch, rate: rate, depth: depth)
-        guard midiSetupAttempt != attempt else { return }
+        let attempt = MIDISetupAttempt(epoch: epoch, rate: rate, depth: depth, at: wallClock)
+        // A track that the listener left in its first moments and came back to at once is in the same epoch, since its
+        // position has hardly moved. Music has made another item for it, and what was done for the one before says
+        // nothing of the device now.
+        let isAnotherGo = midiSetupAttempt.flatMap { last in
+            lifecycle.map { decoderTracker.began($0, madeAfter: last.at) }
+        } ?? false
+        guard midiSetupAttempt != attempt || isAnotherGo else { return }
         guard !isSwitching else {
             // A write is in flight. Weigh this evidence again once it settles.
             appliedDecoderEvidence = nil

@@ -8,11 +8,18 @@ public struct MIDISetupAttempt: Equatable {
     public let epoch: Epoch
     public let rate: Int
     public let depth: Int?
+    /// When the track was weighed.
+    public let at: Date
 
-    public init(epoch: Epoch, rate: Int, depth: Int?) {
+    public init(epoch: Epoch, rate: Int, depth: Int?, at: Date) {
         self.epoch = epoch
         self.rate = rate
         self.depth = depth
+        self.at = at
+    }
+
+    public static func == (one: MIDISetupAttempt, other: MIDISetupAttempt) -> Bool {
+        one.epoch == other.epoch && one.rate == other.rate && one.depth == other.depth
     }
 }
 

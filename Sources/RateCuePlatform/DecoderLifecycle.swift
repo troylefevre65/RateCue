@@ -1124,7 +1124,8 @@ public struct DecoderLifecycleTracker: Sendable {
     /// position of the track before for one look after it shows the new one.
     public mutating func releaseItemGoneTo(at start: Date, recordedFor trackID: String, now: Date) {
         guard now.timeIntervalSince(start) <= Self.startTolerance,
-              let item = itemGoneTo(at: start, tolerance: Self.startTolerance), item.trackID == trackID,
+              // However long Music took to go there: on a slow connection the track can come many seconds after the skip.
+              let item = itemGoneTo(at: start, tolerance: .infinity), item.trackID == trackID,
               let began = item.startedAt, began >= start.addingTimeInterval(-Self.ownStartTolerance),
               let index = lifecycles.firstIndex(where: { $0.tag == item.tag }) else { return }
         revision &+= 1
@@ -1610,6 +1611,16 @@ public struct DecoderLifecycleTracker: Sendable {
         return lifecycles.contains {
             $0.trackID == nil && $0.tag != prepared && ($0.firstReport.map { $0.at >= date } ?? false)
         }
+    }
+
+    /// True when the item that began last is of the same entry of Music's queue as one recorded for `trackID`: Music has
+    /// started that track over, with another item. An entry is one track for as long as it lasts.
+    public func beganAnew(_ trackID: String) -> Bool {
+        let prepared = preparedNext(now: .distantFuture)?.lifecycle
+        let latest = lifecycles.filter { $0.trackID == nil && $0.tag != prepared && $0.firstReport != nil }
+            .max { $0.firstReport!.at < $1.firstReport!.at }
+        guard let latest, let entry = Self.queueEntry(of: latest.tag)?.code else { return false }
+        return lifecycles.contains { $0.trackID == trackID && Self.queueEntry(of: $0.tag)?.code == entry }
     }
 
     /// True when the item is the one Music holds ready behind the item playing. Its records mark no
