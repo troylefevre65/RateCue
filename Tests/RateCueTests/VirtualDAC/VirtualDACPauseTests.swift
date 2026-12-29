@@ -149,27 +149,32 @@ struct VirtualDACPauseTests {
 
     /// A skip in a track's first moments, and a pause before the device has followed the write for that track. It comes to the
     /// format in the pause. The track skipped to was held against the format before that, and is weighed again as it plays on.
+    ///
+    /// After some of the skips RateCue has found before the pause that the device is in order for the track skipped to. That is so
+    /// no longer once the write has arrived.
     @Test(arguments: [0.45, 0.7])
     func aDeviceThatChangesInAPauseIsSeen(takes: TimeInterval) async {
-        var wrong: [Int] = [], problems: [String] = []
-        for milliseconds in stride(from: 520, through: 820, by: 60) {
-            let bench = Bench(.a.named("A, \(takes) s") { $0.changeTime = takes }, at: .init(rate: 44_100, depth: 24), tracks: [
-                track("one", 44_100, 24), track("two", 96_000, 24), track("three", 44_100, 24)
-            ])
-            bench.start()
-            #expect(bench.runTo("two", and: 0.4))
-            bench.tell { $0.skip() }
-            bench.run(Double(milliseconds) / 1_000)
-            bench.tell { $0.pause() }
-            bench.run(4)
-            bench.tell { $0.play() }
-            bench.run(6)
-            if !bench.isAligned { wrong.append(milliseconds) }
-            bench.finish()
-            problems += bench.problems
-            await Task.yield()
+        var wrong: [String] = [], problems: [String] = []
+        for skip in stride(from: 250, through: 450, by: 40) {
+            for pause in stride(from: 520, through: 820, by: 100) {
+                let bench = Bench(.a.named("A, \(takes) s") { $0.changeTime = takes }, at: .init(rate: 44_100, depth: 24), tracks: [
+                    track("one", 44_100, 24), track("two", 96_000, 24), track("three", 44_100, 24)
+                ])
+                bench.start()
+                #expect(bench.runTo("two", and: Double(skip) / 1_000))
+                bench.tell { $0.skip() }
+                bench.run(Double(pause) / 1_000)
+                bench.tell { $0.pause() }
+                bench.run(4)
+                bench.tell { $0.play() }
+                bench.run(6)
+                if !bench.isAligned { wrong.append("\(skip) and \(pause)") }
+                bench.finish()
+                problems += bench.problems
+                await Task.yield()
+            }
         }
-        #expect(wrong == [], "the milliseconds from the skip to the pause")
+        #expect(wrong == [], "the milliseconds from the track's start to the skip, and from there to the pause")
         #expect(problems == [])
     }
 
