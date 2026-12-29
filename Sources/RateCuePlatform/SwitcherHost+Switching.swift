@@ -501,7 +501,7 @@ extension SwitcherHost {
         let resolution = pending.resolution(
             switching: settings.midiSetupSwitcher && automation,
             report: decoderTracker.firstReport(of: pending.lifecycle),
-            sample: previous, chosenUID: preferredUID, now: now
+            sample: previous, answersSince: observationHold.answersSince, chosenUID: preferredUID, now: now
         )
         guard resolution != .standing else { return }
         predictiveSwitch = nil

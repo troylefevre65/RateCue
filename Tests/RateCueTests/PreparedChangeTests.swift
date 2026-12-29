@@ -8,8 +8,12 @@ import Testing
 @Suite struct PreparedChangeTests {
     /// The skip of December 27, 2026, 1:51:45 PM, on the Mac mini: the write 2 ms after Music logged it,
     /// 198 ms before the next track was expected.
-    private static func afterTheSkip(lookedAt: Double, left: Double? = 140.8, now: Double) -> Bool {
-        PreparedChange.isNotComing(onCommand: true, firedAt: 0, boundary: 0.198, lookedAt: lookedAt, left: left, now: now)
+    private static func afterTheSkip(
+        lookedAt: Double, answersSince: Double? = -60, left: Double? = 140.8, now: Double
+    ) -> Bool {
+        PreparedChange.isNotComing(
+            onCommand: true, firedAt: 0, boundary: 0.198, lookedAt: lookedAt, answersSince: answersSince, left: left, now: now
+        )
     }
 
     @Test func aSkipIsNotCalledOffWhileMusicIsStartingTheNextTrack() {
@@ -29,6 +33,17 @@ import Testing
         #expect(Self.afterTheSkip(lookedAt: 4.21, left: nil, now: 4.25))
     }
 
+    /// Music answers again as the next track begins, and names the one before for a moment longer. One that goes on naming it
+    /// for a second has not acted on the skip.
+    @Test func aSkipIsNotCalledOffByTheFirstLookThatMusicAnswersAgain() {
+        #expect(!Self.afterTheSkip(lookedAt: 6.1, answersSince: 6.1, now: 6.15))
+        #expect(!Self.afterTheSkip(lookedAt: 7, answersSince: 6.1, now: 7.05))
+        #expect(Self.afterTheSkip(lookedAt: 7.2, answersSince: 6.1, now: 7.25))
+        // It has answered since before the wait was over, and does not now.
+        #expect(Self.afterTheSkip(lookedAt: 4.21, answersSince: 1.5, now: 4.25))
+        #expect(!Self.afterTheSkip(lookedAt: 4.21, answersSince: nil, now: 4.9))
+    }
+
     /// Music can answer nothing for as long as a stream takes to come. The last look is an old one then.
     @Test func anOldLookCallsNothingOffHoweverLongAgoTheSkipWas() {
         #expect(!Self.afterTheSkip(lookedAt: 0.87, now: 4.5))
@@ -37,7 +52,9 @@ import Testing
     }
 
     private static func atTheEnd(lookedAt: Double, left: Double?, now: Double, boundary: Double = 0.37) -> Bool {
-        PreparedChange.isNotComing(onCommand: false, firedAt: 0, boundary: boundary, lookedAt: lookedAt, left: left, now: now)
+        PreparedChange.isNotComing(
+            onCommand: false, firedAt: 0, boundary: boundary, lookedAt: lookedAt, answersSince: nil, left: left, now: now
+        )
     }
 
     @Test func aTrackMovedBackBeforeItsEndIsCalledOffAfterASecond() {

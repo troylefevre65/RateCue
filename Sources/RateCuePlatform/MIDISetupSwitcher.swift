@@ -346,6 +346,10 @@ public enum PreparedChange {
     static let movedBackBy: TimeInterval = 1.5
     /// How long after the moment the change was expected at.
     static let patience: TimeInterval = 4
+    /// How long Music may go on naming the track before, once it answers again after a skip or a step back. It answers
+    /// nothing on its way to the next track, and gives that one's name a moment after it began: up to 0.37 s after, in 108
+    /// changes of track on the Mac mini, as far as RateCue's looks can tell.
+    static let namesWithin: TimeInterval = 1
 
     /// Asked while the last look at Music, begun at `lookedAt`, has the track before still playing with
     /// `left` seconds to its end.
@@ -357,10 +361,18 @@ public enum PreparedChange {
     /// month to that day it had done so for 16 of 208 commands, and Music had gone to the next track
     /// each time. So only a look begun after the whole wait counts: Music leaves most looks unanswered
     /// until then, and an older one says nothing of what it does now.
+    ///
+    /// On a slow connection the next track can take longer than the wait. The first look that Music answers again can fall
+    /// between the track's start and its name. `answersSince` is when that one began, or the first of all where there was no
+    /// gap. Nil while Music gives no answer.
     public static func isNotComing(
-        onCommand: Bool, firedAt: TimeInterval, boundary: TimeInterval, lookedAt: TimeInterval, left: TimeInterval?, now: TimeInterval
+        onCommand: Bool, firedAt: TimeInterval, boundary: TimeInterval, lookedAt: TimeInterval, answersSince: TimeInterval?,
+        left: TimeInterval?, now: TimeInterval
     ) -> Bool {
-        if onCommand { return lookedAt > boundary + patience }
+        if onCommand {
+            guard let answersSince else { return false }
+            return lookedAt > boundary + patience && lookedAt >= answersSince + namesWithin
+        }
         let wasMovedBack = now > firedAt + movedBackAfter && (left ?? 0) > movedBackBy
         return wasMovedBack || now > boundary + patience
     }

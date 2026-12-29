@@ -44,9 +44,11 @@ import Testing
 
     private static func resolution(
         _ pending: PredictiveSwitch, _ sample: PlaybackSample?, chosen: String? = "dac", now: Double, switching: Bool = true,
-        report: DecoderLifecycleTracker.Stamp? = nil
+        report: DecoderLifecycleTracker.Stamp? = nil, answersSince: Double? = 0
     ) -> PredictiveSwitch.Resolution {
-        pending.resolution(switching: switching, report: report, sample: sample, chosenUID: chosen, now: now)
+        pending.resolution(
+            switching: switching, report: report, sample: sample, answersSince: answersSince, chosenUID: chosen, now: now
+        )
     }
 
     @Test func aDeviceThatHasWhatWasWrittenIsGivenBackWhatItHad() throws {
@@ -60,6 +62,9 @@ import Testing
         let onSkip = try Self.pending(onCommand: true)
         #expect(Self.resolution(onSkip, Self.look(at: 1.1, [Self.dac()]), now: 1.2) == .standing)
         #expect(Self.resolution(onSkip, Self.look(at: 4.4, [Self.dac()]), now: 4.5) == .giveBack)
+        // The first look that it answers again says nothing yet.
+        #expect(Self.resolution(onSkip, Self.look(at: 6.4, [Self.dac()]), now: 6.5, answersSince: 6.4) == .standing)
+        #expect(Self.resolution(onSkip, Self.look(at: 7.4, [Self.dac()]), now: 7.5, answersSince: 6.4) == .giveBack)
     }
 
     /// Somebody has set the device in Audio MIDI Setup since, or another program has. RateCue did not write that,

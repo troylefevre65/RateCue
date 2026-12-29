@@ -102,7 +102,7 @@ extension SwitcherHost {
         let holdPlayback = observationHold.retainPrevious(
             observedPlaybackAvailable: observed.playback != nil,
             sameProcess: pid != nil && pid == previousMusicPID,
-            previousWasPlaying: previous?.playback?.state == .playing
+            previousWasPlaying: previous?.playback?.state == .playing, lookedAt: observed.at
         )
         let changeHold: TrackChangeHold = holdPlayback
             ? .none : trackChangeHold(observed, pid: pid, at: now)

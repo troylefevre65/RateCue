@@ -14,10 +14,11 @@ struct VirtualDACSkipTests {
     }
 
     /// On a slow connection the next track can be heard many seconds after the skip. A look that falls between its start
-    /// and its name has the track before, however late that is.
+    /// and its name has the track before, however late that is. The device is set for the next track once, and is not given
+    /// back in between.
     @Test(arguments: [nil, 300], [(0.05, 0), (0.2, 0), (0.2, 0.2), (0.05, 0.2)])
     func aTrackThatComesLongAfterTheSkipIsFollowed(lead: Int?, after: (name: TimeInterval, position: TimeInterval)) async {
-        var wrong: [Int] = [], problems: [String] = []
+        var wrong: [Int] = [], setMoreThanOnce: [Int] = [], problems: [String] = []
         for milliseconds in stride(from: 200, through: 8_000, by: 200) {
             let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), track("two", 96_000, 24)]) {
                 $0.midiSetupPredictiveLeadMilliseconds = lead
@@ -30,11 +31,42 @@ struct VirtualDACSkipTests {
             bench.run(12)
             bench.tell { $0.skip() }
             if !bench.runTo("two", and: 8) || !bench.isAligned { wrong.append(milliseconds) }
+            if bench.writes.map(\.rate) != [96_000] { setMoreThanOnce.append(milliseconds) }
             bench.finish()
             problems += bench.problems
             await Task.yield()
         }
         #expect(wrong == [], "the milliseconds from the skip to the next track")
+        #expect(setMoreThanOnce == [], "the milliseconds from the skip to the next track")
+        #expect(problems == [])
+    }
+
+    /// Two skips on a slow connection. The device was prepared for the track the first one led to, and that is never heard.
+    /// Music answers nothing until the track after it begins, and the first look it answers then can still name the one before.
+    /// That does not say that nothing came of the skips, and the device is not given back what it had.
+    @Test(arguments: [96_000, 48_000], [0.05, 0.4])
+    func aDeviceIsNotGivenBackAsTheTrackAfterTwoSkipsBegins(rate: Int, apart: TimeInterval) async {
+        var wrong: [Int] = [], givenBack: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 3_600, through: 6_000, by: 50) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24), track("two", 96_000, 24), track("three", rate, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = 300 }
+            bench.music.timing.skipToBuffering = Double(milliseconds) / 1_000
+            bench.music.timing.namesAfter = 0.2
+            bench.music.timing.answerTakes = 0.01
+            bench.start()
+            bench.run(12)
+            bench.tell { $0.skip() }
+            bench.run(apart)
+            bench.tell { $0.skip() }
+            if !bench.runTo("three", and: 8) || !bench.isAligned { wrong.append(milliseconds) }
+            if bench.writes.contains(where: { $0.rate == 44_100 }) { givenBack.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the skip to the track")
+        #expect(givenBack == [], "the milliseconds from the skip to the track")
         #expect(problems == [])
     }
 

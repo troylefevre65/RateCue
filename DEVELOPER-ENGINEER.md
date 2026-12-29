@@ -1808,6 +1808,20 @@ names the track the write was made in
 (`DecoderLifecycleTracker.began(_:madeAfter:)`). That report then decides what
 the device needs, as another track's does.
 
+On a slow connection the next track can take longer than those four seconds, and
+Music answers nothing until it begins. The first look that Music answers again
+can fall between the track's start and its name, and has the track before. After
+one skip that does no harm, since the item the write was made for has reported by
+then. After two, the device was prepared for a track that is never heard. Through
+0.11.5 RateCue then gave it back what it had, just as the track after that one
+began, and set it once more at the next look. So the track before is believed
+only when Music has answered every look for a second
+(`TransientPlaybackObservationHold.answersSince`). A Music that ignores a skip
+goes on answering, and the device is given back as soon as before. The
+development Mac's trial of the mends for 0.11.6 found this. 560 made-up
+listeners with a slow connection had 26 such writes, and have none now. It has
+not been seen with the real Music.
+
 The price is a skip that Music logs and does not act on, which was seen once in
 a run of quick skips. The track before then plays on for some four seconds in
 the other format, not for one, before the device is set back. All of this is
@@ -2565,7 +2579,7 @@ Through 0.11.5 a pause of two seconds or more used the two seconds up, and any m
 
 With the option on, the skip has to come before Music has named the next track, so that RateCue has nothing to set the device for ahead of it. The made-up Music names it 0.6 s after a track begins.
 
-**Several deeds in quick succession** found nine more faults: skips, steps back, moves along a track, a pause, a track put next, one within a fraction of a second of the other. RateCue then has one look between two of them, or none, and weighs what Music logged against what the last look had. The rules that mend them stand where they belong, in this section and in those on the decoder's records.
+**Several deeds in quick succession** found ten more faults: skips, steps back, moves along a track, a pause, a track put next, one within a fraction of a second of the other. RateCue then has one look between two of them, or none, and weighs what Music logged against what the last look had. The rules that mend them stand where they belong, in this section and in those on the decoder's records.
 
 The timing constants not given above:
 

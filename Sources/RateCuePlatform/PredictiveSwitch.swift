@@ -99,11 +99,11 @@ public struct PredictiveSwitch: Equatable, Sendable {
     }
 
     /// `switching` is false once RateCue is told to set the device no more. `report` is the first decoder report
-    /// of the item the write was made for. `sample` is the last look at Music and the devices, and `chosenUID`
-    /// the output device chosen in RateCue.
+    /// of the item the write was made for. `sample` is the last look at Music and the devices, `answersSince` when the
+    /// first of those began that Music has answered without a gap, and `chosenUID` the output device chosen in RateCue.
     public func resolution(
-        switching: Bool, report: DecoderLifecycleTracker.Stamp?, sample: PlaybackSample?, chosenUID: String?,
-        now: TimeInterval
+        switching: Bool, report: DecoderLifecycleTracker.Stamp?, sample: PlaybackSample?, answersSince: TimeInterval?,
+        chosenUID: String?, now: TimeInterval
     ) -> Resolution {
         guard switching else { return .cancelled }
         let standing = sample.flatMap { look in
@@ -117,7 +117,8 @@ public struct PredictiveSwitch: Equatable, Sendable {
         // To the end the write was made by: the file player's, when that is not Music's own.
         let left = (filePlayerEnd ?? playback.finish).flatMap { finish in playback.position.map { finish - $0 } }
         guard PreparedChange.isNotComing(
-            onCommand: onCommand, firedAt: firedAt, boundary: boundary, lookedAt: sample.at, left: left, now: now
+            onCommand: onCommand, firedAt: firedAt, boundary: boundary, lookedAt: sample.at, answersSince: answersSince,
+            left: left, now: now
         ) else { return .standing }
         return switch standing {
         // The next look says what the device has.

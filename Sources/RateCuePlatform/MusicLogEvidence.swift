@@ -43,16 +43,20 @@ public enum MusicLogProbeTiming {
 public struct TransientPlaybackObservationHold: Sendable {
     public static let limit = 2
     private var misses = 0
+    /// Since when Music has answered every look: when the first of them began. Nil after one that it gave no answer to.
+    public private(set) var answersSince: TimeInterval?
 
     public init() {}
 
     public mutating func retainPrevious(
-        observedPlaybackAvailable: Bool, sameProcess: Bool, previousWasPlaying: Bool
+        observedPlaybackAvailable: Bool, sameProcess: Bool, previousWasPlaying: Bool, lookedAt: TimeInterval
     ) -> Bool {
         guard !observedPlaybackAvailable else {
             misses = 0
+            answersSince = answersSince ?? lookedAt
             return false
         }
+        answersSince = nil
         guard sameProcess, previousWasPlaying, misses < Self.limit else { return false }
         misses += 1
         return true
