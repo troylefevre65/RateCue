@@ -493,10 +493,9 @@ public struct DecoderLifecycleTracker: Sendable {
                 && atmos == other.atmos
         }
 
-        /// Whether the selection can say what plays next: a lossless variant or a Dolby Atmos stream.
-        /// Any other stream that is not lossless is left out, as it was before Dolby Atmos was read:
-        /// its label names nothing to show.
-        var saysWhatIsNext: Bool { format != nil || atmos }
+        /// Whether the selection names a stream to show: a lossless variant or a Dolby Atmos stream. The
+        /// label of any other stream that is not lossless names nothing.
+        var namesAStream: Bool { format != nil || atmos }
 
         /// Whether the selection names something other than `report`, the format now rendering. A
         /// stream that is not lossless has no rate to compare: it differs from a lossless rendition.
@@ -629,12 +628,12 @@ public struct DecoderLifecycleTracker: Sendable {
             return reports[first...].last { $0.depth != nil }
         }
 
-        /// The buffered selection that has not started rendering yet: the latest one, when it is a
-        /// lossless variant or a Dolby Atmos stream. A later selection of any other stream cancels it.
+        /// The buffered selection that has not started rendering yet: the latest one. For an item that
+        /// plays it is one that names a stream: a later selection of any other cancels it.
         fileprivate var armed: Buffering? {
-            guard let latest = bufferings.last, latest.saysWhatIsNext,
-                  lastReport.map({ latest.at > $0.at }) ?? true else { return nil }
-            return latest
+            guard let latest = bufferings.last else { return nil }
+            guard let report = lastReport else { return latest }
+            return latest.namesAStream && latest.at > report.at ? latest : nil
         }
     }
 
@@ -1112,6 +1111,21 @@ public struct DecoderLifecycleTracker: Sendable {
         if let heardSince { lifecycles[index].heardSince = heardSince }
     }
 
+    /// Lets go of the item that Music's latest command led to, when it was recorded for `trackID`, so that the
+    /// track it belongs to can have it. `start` is when that one began.
+    ///
+    /// Music can give the position of a new track before it gives its name. A look between the two has the track
+    /// before, and the item that has just begun is recorded for it. The next look shows another track with the
+    /// same start: see `TrackChangeTiming.positionIsOfTrackBefore`.
+    public mutating func releaseItemGoneTo(at start: Date, recordedFor trackID: String) {
+        guard let item = itemGoneTo(at: start, tolerance: Self.startTolerance), item.trackID == trackID,
+              let index = lifecycles.firstIndex(where: { $0.tag == item.tag }) else { return }
+        revision &+= 1
+        lifecycles[index].trackID = nil
+        lifecycles[index].rateAgreed = false
+        lifecycles[index].heardSince = nil
+    }
+
     /// Records that Music's track rate agreed with a confirmed report of a lifecycle recorded as `trackID`'s.
     /// From then on the item's own reports are followed; see `Evidence.agrees(withTrackRate:)`.
     public mutating func noteRateAgreement(_ lifecycle: String, trackID: String) {
@@ -1381,6 +1395,10 @@ public struct DecoderLifecycleTracker: Sendable {
     /// The item Music had begun to buffer behind the one playing when it logged `command`. Nil when it
     /// had begun none, or when it was still going to that item: the item the command before had led to
     /// had not begun to play by then. This command leaves it, and Music may report it once as it does.
+    ///
+    /// Music orders the item a command leads to within about a second. A command logged longer than
+    /// `startTolerance` before the order led to the item playing, or Music did not act on it, and says
+    /// nothing against the item it ordered.
     private func itemBuffered(behindTheOnePlayingAt command: Date) -> Lifecycle? {
         var waiting: (item: Lifecycle, orderedAt: Date)?
         for lifecycle in lifecycles {
@@ -1391,9 +1409,10 @@ public struct DecoderLifecycleTracker: Sendable {
         }
         guard let (item, orderedAt) = waiting else { return nil }
         func hadBegun(_ other: Lifecycle) -> Bool { other.startedAt.map { $0 < orderedAt } ?? false }
-        guard let earlier = itemChanges.last(where: { $0 <= orderedAt }) else {
-            // That no command led to the item playing can be said only while none has been dropped.
-            guard itemChanges.count < Self.itemChangeCapacity else { return nil }
+        let earliest = orderedAt.addingTimeInterval(-Self.startTolerance)
+        guard let earlier = itemChanges.last(where: { $0 <= orderedAt && $0 >= earliest }) else {
+            // That there was none can be said only while none from that time has been dropped.
+            guard itemChanges.count < Self.itemChangeCapacity || itemChanges[0] < earliest else { return nil }
             return lifecycles.contains { $0.tag != item.tag && hadBegun($0) } ? item : nil
         }
         return itemStartedToPlay(after: earlier, before: item).map(hadBegun) ?? false ? item : nil
@@ -1632,9 +1651,9 @@ public struct DecoderLifecycleTracker: Sendable {
     /// How long ago Music queued it does not matter: the music can have been paused since, and Music
     /// then goes on to the same item.
     ///
-    /// A Dolby Atmos stream is weighed with the lossless variants, so that one Music selected later is
-    /// what plays next. It is given by `upcomingDolbyAtmos(now:)`, and this is then nil: its label has
-    /// no rate to prepare a device for.
+    /// A stream that is not lossless is weighed with the lossless variants, so that one Music selected
+    /// later is what plays next. This is then nil: its label has no rate to prepare a device for. One in
+    /// Dolby Atmos is given by `upcomingDolbyAtmos(now:)`.
     public func upcoming(now: Date, maximumPrebufferAge: TimeInterval = 900) -> Upcoming? {
         guard let next = nextSelection(now: now, maximumPrebufferAge: maximumPrebufferAge),
               let format = next.selection.format, let depth = format.depth else { return nil }
@@ -1684,7 +1703,7 @@ public struct DecoderLifecycleTracker: Sendable {
         )
     }
 
-    /// The selection that says what Music renders next: a lossless variant or a Dolby Atmos stream.
+    /// The selection that says what Music renders next, whichever stream it is.
     ///
     /// With two players, the item Music has prepared and reported is what plays next, unless Music has
     /// selected something since that item last reported: a skip or a step back makes a new item.
@@ -1726,8 +1745,7 @@ public struct DecoderLifecycleTracker: Sendable {
         }
         let unplayed = lifecycles.compactMap { lifecycle -> (Lifecycle, Buffering)? in
             guard lifecycle.startedAt == nil, lifecycle.bufferings.isEmpty,
-                  let selection = lifecycle.queueings.last, selection.saysWhatIsNext, selection.at <= now
-            else { return nil }
+                  let selection = lifecycle.queueings.last, selection.at <= now else { return nil }
             return (lifecycle, selection)
         }
         let starts = lifecycles.compactMap { $0.startedAt }.sorted(by: >)

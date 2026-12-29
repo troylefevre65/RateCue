@@ -117,6 +117,11 @@ extension SwitcherHost {
         case .unsupportedRate:
             report("The selected device cannot be set to \(FormatText.rate(rate)).")
             return
+        case .unavailable:
+            // The device gives no format, as one may while it still changes to that of the track before. Music's
+            // log says once what a track is, so this is weighed again at the next look.
+            appliedDecoderEvidence = nil
+            return
         default:
             return
         }
@@ -204,6 +209,12 @@ extension SwitcherHost {
             }
             if outcome.pausedAt != nil, outcome.resumedAt == nil {
                 self.appendLog("MIDI Setup Switcher: Music was paused for the switch and did not start again; press Play.")
+            }
+            if wasCancelled, outcome.disposition == .submitted {
+                self.lateWrite = LateWrite(
+                    device: preferred.uid, rate: request.rate, depth: request.depth, givenUpAt: self.uptime
+                )
+                self.lookAgain()
             }
             guard !wasCancelled, self.settings.midiSetupSwitcher else { return }
             completion(outcome)

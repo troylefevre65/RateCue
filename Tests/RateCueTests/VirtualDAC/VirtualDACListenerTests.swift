@@ -1,0 +1,467 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import CoreAudio
+import Foundation
+import Testing
+@testable import RateCuePlatform
+
+/// What Music does inside a track, and what the listener does to it: another stream, another level, a skip, a step
+/// back, a pause, a track put next, and an option changed.
+@MainActor
+struct VirtualDACListenerTests {
+    private func track(_ id: String, _ rate: Int, _ depth: Int?, length: TimeInterval = 30, level: Double = 1) -> VirtualTrack {
+        VirtualTrack(id: id, rate: rate, depth: depth, length: length, level: level)
+    }
+
+    private func summary(_ writes: [VirtualHardware.Write]) -> [String] {
+        writes.map { "\($0.uid) \($0.kind.rawValue) \($0.rate)/\($0.depth.map(String.init) ?? "–")" }
+    }
+
+    // MARK: A skip in a track's first moments
+
+    /// A write for a track can be on its way when the listener skips on, and reaches the device once the next one plays. That
+    /// one is held against the device as it is then, also where it had the right format before: the third track is in the
+    /// format of the first here, or in one of its own.
+    @Test(arguments: [DeviceProfile.a, .slowAnswer, .b], [44_100, 48_000])
+    func aSkipInATracksFirstMomentsIsFollowed(_ profile: DeviceProfile, rate: Int) {
+        for milliseconds in stride(from: 0, through: 500, by: 20) {
+            let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24, length: 20), track("two", 96_000, 24), track("three", rate, 24)
+            ])
+            // A Music that answers in the shortest time that was seen: the write goes out just before the third track is named.
+            bench.music.timing.answerTakes = 0.01
+            bench.start()
+            #expect(bench.runTo("two", and: Double(milliseconds) / 1_000))
+            bench.tell { $0.skip() }
+            #expect(bench.runTo("three", and: 5))
+            #expect(bench.isAligned, "\(milliseconds) ms into the track")
+            bench.finish()
+            #expect(bench.problems == [], "\(milliseconds) ms into the track")
+        }
+    }
+
+    // MARK: Another stream inside a track
+
+    /// Music starts a track in one stream and goes to a better one: the second report sets the device once more, to
+    /// the format of that depth in the channels and the mode it has.
+    @Test func aSecondReportInsideATrackSetsTheDevice() {
+        var one = track("one", 48_000, 24)
+        one.changes = [.init(after: 8, rate: 192_000, depth: 24)]
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [one])
+        bench.start()
+        bench.run(6)
+        #expect(summary(bench.writes) == ["dac format 48000/24"])
+        bench.run(8)
+        #expect(bench.format == .init(rate: 192_000, depth: 24))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 48000/24", "dac format 192000/24"])
+        #expect(bench.writes.allSatisfy { $0.channels == 2 && $0.isMixable == true && $0.isAdvertised })
+        #expect(Set(bench.writes.map(\.objectID)) == [bench.device?.id])
+        #expect(bench.problems == [])
+    }
+
+    /// A stream that drops to a lossy one and comes back does not change the device twice for it.
+    @Test func aDropAndItsReturnLeaveTheDevice() {
+        var one = track("one", 96_000, 24, length: 40)
+        one.changes = [.init(after: 8, rate: 44_100, depth: nil), .init(after: 14, rate: 96_000, depth: 24)]
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [one])
+        bench.start()
+        bench.run(12)
+        #expect(bench.said("Music dropped the track to a lossy stream at 44.1 kHz"))
+        bench.run(12)
+        #expect(bench.format == .init(rate: 96_000, depth: 24))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.problems == [])
+    }
+
+    /// A track that is not lossless has no depth to give the device: its rate is set, and the depth is left alone.
+    @Test func aTrackWithNoDepthSetsTheRateAlone() {
+        let bench = Bench(.a, at: .init(rate: 96_000, depth: 24), tracks: [track("one", 96_000, 24), track("two", 44_100, nil)])
+        bench.start()
+        #expect(bench.runTo("two", and: 6))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac rate 44100/–"])
+        #expect(bench.format == .init(rate: 44_100, depth: 24))
+        #expect(bench.problems == [])
+    }
+
+    // MARK: Music's level
+
+    /// By default a track that Sound Check turns down has its own depth like any other. With the option it has 24
+    /// bits, where the device has them at that rate.
+    @Test(arguments: [
+        (DeviceProfile.a, false, 16), (.a, true, 24), (.narrow, true, 16), (.b, false, 24), (.wide, true, 32)
+    ])
+    func theLevelGivesBitsOnlyWithTheOption(_ profile: DeviceProfile, option: Bool, depth: Int) {
+        let bench = Bench(
+            profile, at: .init(rate: 48_000, depth: profile.streams[0].depths[48_000]!.max()!),
+            tracks: [track("one", 44_100, 16, level: 0.5)]
+        ) { $0.midiSetupDepthRoom = option }
+        bench.start()
+        bench.run(8)
+        bench.finish()
+        #expect(bench.format == .init(rate: 44_100, depth: depth))
+        #expect(bench.writes.count == 1)
+        #expect(bench.problems == [])
+    }
+
+    /// A track is not broken into for the bits alone: the device that has its format is left there.
+    @Test func noTrackIsBrokenIntoForTheBits() {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 16), track("two", 44_100, 16, level: 0.5)
+        ]) { $0.midiSetupDepthRoom = true }
+        bench.start()
+        #expect(bench.runTo("two", and: 8))
+        bench.finish()
+        #expect(bench.writes == [])
+        #expect(bench.problems == [])
+    }
+
+    /// A click on the option takes effect there and then, in the track that plays, and so does the next.
+    @Test func theOptionTakesEffectAtTheClick() {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 44_100, 16, length: 90, level: 0.5)])
+        bench.start()
+        bench.run(20)
+        #expect(bench.writes == [])
+        bench.change { $0.midiSetupDepthRoom = true }
+        bench.run(5)
+        #expect(bench.format == .init(rate: 44_100, depth: 24))
+        bench.change { $0.midiSetupDepthRoom = false }
+        bench.run(5)
+        #expect(bench.format == .init(rate: 44_100, depth: 16))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 44100/24", "dac format 44100/16"])
+        #expect(bench.problems == [])
+    }
+
+    /// MIDI Setup Switcher turned on in the middle of a track sets the device for it.
+    @Test func theSwitcherTurnedOnSetsTheDevice() {
+        let bench = Bench(.a, at: .init(rate: 48_000, depth: 24), tracks: [track("one", 44_100, 16, length: 90)]) {
+            $0.midiSetupSwitcher = false
+        }
+        bench.start()
+        bench.run(20)
+        #expect(bench.writes == [])
+        bench.change { $0.midiSetupSwitcher = true }
+        bench.run(5)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 44100/16"])
+        #expect(bench.isAligned)
+        #expect(bench.problems == [])
+    }
+
+    // MARK: A skip and a step back
+
+    /// After a skip the device is set once, whether the skip was made in Music's window or came from a remote, and
+    /// with Switch Ahead before the next track is heard.
+    @Test(arguments: [true, false], [nil, 300])
+    func aSkipSetsTheDeviceOnce(inWindow: Bool, lead: Int?) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 16, length: 60), track("two", 96_000, 24)
+        ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+        bench.start()
+        bench.run(10)
+        bench.tell { $0.skip(inWindow: inWindow) }
+        #expect(bench.runTo("two"))
+        #expect((bench.format?.rate == 96_000) == (lead != nil))
+        bench.run(6)
+        #expect(bench.isAligned)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.problems == [])
+    }
+
+    /// Dec 27, 2026: for a moment after the skip Music answered a look and named the track before, and the next one
+    /// was heard at 2.1 s. The device is set once all the same.
+    @Test func anAnswerFromTheTrackBeforeDoesNotSetTheDeviceBack() {
+        let bench = Bench(.b, at: .init(rate: 44_100, depth: 24), tracks: [
+            track("one", 44_100, 24, length: 60), track("two", 96_000, 24)
+        ]) { $0.midiSetupPredictiveLeadMilliseconds = 300 }
+        bench.music.timing.startsAfterDevice = 1.2
+        bench.music.timing.answersMeanwhile = 0.85...1.05
+        bench.start()
+        bench.run(10)
+        bench.tell { $0.skip() }
+        #expect(bench.runTo("two", and: 8))
+        #expect(bench.isAligned)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.problems == [])
+    }
+
+    /// Skips one upon the other, each before the track it leads to is heard. The device ends at the last one's.
+    @Test(arguments: [nil, 300])
+    func aRunOfSkipsEndsAtTheLastTrack(lead: Int?) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 16, length: 60), track("two", 96_000, 24), track("three", 48_000, 24),
+            track("four", 192_000, 24, length: 60)
+        ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+        bench.start()
+        bench.run(10)
+        for _ in 0..<3 {
+            bench.tell { $0.skip() }
+            bench.run(0.18)
+        }
+        #expect(bench.runTo("four", and: 8))
+        #expect(bench.isAligned)
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// A step back in a track that has only begun goes to the one before, whose format the device is given. One
+    /// further in starts the track over, and nothing is written.
+    @Test(arguments: [nil, 300])
+    func aStepBackGoesToTheTrackBeforeOrStartsOver(lead: Int?) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 16), track("two", 96_000, 24, length: 60)
+        ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+        bench.start()
+        #expect(bench.runTo("two", and: 12))
+        let before = bench.writes.count
+        bench.tell { $0.back() }
+        bench.run(6)
+        #expect(bench.writes.count == before)
+        #expect(bench.format == .init(rate: 96_000, depth: 24))
+        bench.tell { $0.seek(to: 1) }
+        bench.run(0.5)
+        bench.tell { $0.back() }
+        #expect(bench.runTo("one", and: 6))
+        #expect(bench.isAligned)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24", "dac format 44100/16"])
+        #expect(bench.problems == [])
+    }
+
+    /// Music logs a skip and does not carry it out, and the track plays on. Another one in that track's last seconds goes
+    /// to the track Music has made ready by then, and the device is set for it.
+    @Test(arguments: [nil, 300])
+    func aSkipThatMusicIgnoredDoesNotHideALaterOne(lead: Int?) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 16, length: 60), track("two", 96_000, 24, length: 60), track("three", 48_000, 24)
+        ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+        bench.start()
+        #expect(bench.runTo("two", and: 20))
+        bench.tell { $0.skip(isCarriedOut: false) }
+        bench.run(35)
+        #expect(bench.isAligned)
+        bench.tell { $0.skip() }
+        #expect(bench.runTo("three", and: 6))
+        #expect(bench.isAligned)
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// Two skips one soon after the other, by the step. Music gives a new track's position before it gives its name, so
+    /// that a look between the two has the name of the one before. The device ends at the last track's format all the same.
+    @Test(arguments: [0.05, 0.11, 0.2])
+    func twoQuickSkipsEndAtTheLastTrack(namesAfter: TimeInterval) {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 200, to: 1_000, by: 20) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+                track("one", 44_100, 16, length: 60), track("two", 48_000, 16, length: 60), track("three", 88_200, 24, length: 60)
+            ])
+            bench.music.timing.namesAfter = namesAfter
+            bench.music.timing.answerTakes = 0.01
+            bench.start()
+            bench.run(10)
+            bench.tell { $0.skip() }
+            bench.run(Double(milliseconds) / 1_000)
+            bench.tell { $0.skip() }
+            if !bench.runTo("three", and: 6) || !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+        }
+        #expect(wrong == [], "the milliseconds from the first skip to the second")
+        #expect(problems == [])
+    }
+
+    // MARK: A pause
+
+    /// A pause and its end change nothing, and neither does a move inside the track.
+    @Test func aPauseAndAMoveChangeNothing() {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 96_000, 24, length: 90)])
+        bench.start()
+        bench.run(10)
+        bench.tell { $0.pause() }
+        bench.run(30)
+        bench.tell { $0.play() }
+        bench.run(5)
+        bench.tell { $0.seek(to: 50) }
+        bench.run(5)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.isAligned)
+        #expect(bench.problems == [])
+    }
+
+    /// With Pause Music While the Device Switches, Music stands still for the change at a track's end, plays on by
+    /// itself, and the next track is heard from its start at its own format.
+    @Test(arguments: [DeviceProfile.a, .b, .slowAnswer])
+    func aHeldWritePlaysOnByItself(_ profile: DeviceProfile) {
+        let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), track("two", 96_000, 24)]) {
+            $0.midiSetupPredictiveLeadMilliseconds = 300
+            $0.midiSetupPauseDuringSwitch = true
+        }
+        bench.start()
+        #expect(bench.runTo("two"))
+        #expect(bench.format == .init(rate: 96_000, depth: 24))
+        #expect(bench.music.position < 0.05)
+        bench.run(8)
+        #expect(bench.music.isPlaying)
+        let held = bench.host.attempts.compactMap(\.outcome).filter { $0.pausedAt != nil }
+        #expect(held.count == 1)
+        #expect(held.allSatisfy { $0.resumedAt != nil })
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.problems == [])
+    }
+
+    // MARK: What was prepared is not what comes
+
+    /// A track put next takes the place of the one Music had made ready: the device is set for the one that is heard.
+    @Test(arguments: [nil, 300])
+    func aTrackPutNextTakesThePlaceOfTheOnePrepared(lead: Int?) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 44_100, 16), track("two", 96_000, 24)]) {
+            $0.midiSetupPredictiveLeadMilliseconds = lead
+        }
+        bench.start()
+        bench.runToLast(6)
+        bench.tell { $0.putNext(track("three", 48_000, 24)) }
+        #expect(bench.runTo("three", and: 6))
+        #expect(bench.format == .init(rate: 48_000, depth: 24))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 48000/24"])
+        #expect(bench.problems == [])
+    }
+
+    /// One that is not lossless, put next before Music has begun to buffer the track that was next and after that. Music's
+    /// log gives no rate for it, so the device is set as it is heard, and never for the track that is not next any more.
+    @Test(arguments: [nil, 500], [8.0, 20])
+    func aLossyTrackPutNextTakesThePlaceToo(lead: Int?, after seconds: TimeInterval) {
+        let bench = Bench(.a, at: .init(rate: 96_000, depth: 24), tracks: [track("one", 96_000, 24), track("two", 44_100, 16)]) {
+            $0.midiSetupPredictiveLeadMilliseconds = lead
+        }
+        bench.start()
+        bench.run(seconds)
+        bench.tell { $0.putNext(track("three", 48_000, nil)) }
+        #expect(bench.runTo("three", and: 6))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac rate 48000/–"])
+        #expect(bench.problems == [])
+    }
+
+    /// Music's log names one stream for a track, and the track plays in another. What was written ahead is put right
+    /// by the report of the track itself.
+    @Test func aWrongLabelIsPutRightByTheReport() {
+        var two = track("two", 48_000, 24)
+        two.labelled = .init(after: 0, rate: 96_000, depth: 24)
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 44_100, 16), two]) {
+            $0.midiSetupPredictiveLeadMilliseconds = 300
+        }
+        bench.start()
+        #expect(bench.runTo("two", and: 8))
+        #expect(bench.format == .init(rate: 48_000, depth: 24))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24", "dac format 48000/24"])
+    }
+
+    /// RateCue still waits for a device that did not take its write when the listener skips on. That wait is given up, and
+    /// what came of it does not count for the track that is heard then, which has a write of its own.
+    @Test func aWriteThatWasGivenUpDoesNotCountForTheNewerOne() {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 96_000, 24, length: 60), track("two", 48_000, 24, length: 60)
+        ])
+        bench.device?.faults.ignoresWrites = true
+        // A Music that answers and names its tracks as soon as was seen: a write waits for half a second at most.
+        bench.music.timing.answerTakes = 0.01
+        bench.music.timing.namesAfter = 0
+        bench.start()
+        #expect(bench.run(until: { !bench.writes.isEmpty }, within: 3))
+        bench.device?.faults.ignoresWrites = false
+        bench.tell { $0.skip() }
+        #expect(bench.runTo("two", and: 8))
+        #expect(bench.host.attempts.map(\.wasCancelled) == [true, false])
+        #expect(bench.isAligned)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24", "dac format 48000/24"])
+        #expect(!bench.said("Device format was not confirmed"))
+        #expect(bench.problems == [])
+    }
+
+    /// Music logs a skip in the first moments of a track and does not carry it out. RateCue takes the start it finds for
+    /// the one the skip led to, and cannot tell which track plays. It says nothing that is not so and leaves the device,
+    /// and the track after that is followed as ever.
+    @Test func aSkipThatMusicIgnoresAtTheStartOfATrackCostsThatTrackAlone() {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 16), track("two", 96_000, 24), track("three", 48_000, 24)
+        ])
+        bench.start()
+        #expect(bench.runTo("two"))
+        bench.tell { $0.skip(isCarriedOut: false) }
+        bench.run(8)
+        #expect(!bench.said("Device set to 96 kHz") || bench.isAligned)
+        #expect(bench.runTo("three", and: 6))
+        #expect(bench.isAligned)
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// While a write holds Music, a look that was under way comes back with a Music that stands still. That is RateCue's own
+    /// pause, and no change of playback. Once nothing holds Music, the same answer is a pause.
+    @Test func aPauseOfRateCuesOwnIsNoChangeOfPlayback() throws {
+        let bench = Bench(.b, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), track("two", 96_000, 24)]) {
+            $0.midiSetupPredictiveLeadMilliseconds = 300
+            $0.midiSetupPauseDuringSwitch = true
+        }
+        bench.start()
+        #expect(bench.run(until: { bench.host.isHoldingMusic && !bench.music.isPlaying }))
+        let before = try #require(bench.host.previous)
+        #expect(before.playback?.state == .playing)
+        func reading() -> LookReading {
+            let paused = Playback(
+                state: .paused, trackID: nil, position: nil, file: nil, reportedRate: nil, pausedIn: before.playback?.trackID
+            )
+            let look = PlaybackSample(
+                outputs: before.outputs, playback: paused, format: nil, route: before.route, message: "", at: bench.clock.now
+            )
+            return bench.host.reading(of: look, pid: bench.host.previousMusicPID, at: bench.clock.now)
+        }
+        #expect(reading().keepsTheOneBefore)
+        #expect(reading().sample.playback?.trackID == before.playback?.trackID)
+        #expect(bench.runTo("two", and: 5))
+        #expect(!reading().keepsTheOneBefore)
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// A device that takes longer than a write waits is not said to have the format when RateCue gives up, and is
+    /// not written to a second time for the same track.
+    @Test func aDeviceThatTakesTooLongIsNotConfirmed() {
+        let slow = DeviceProfile.a.named("3 s") { $0.changeTime = 3 }
+        let bench = Bench(slow, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 96_000, 24, length: 60)])
+        bench.start()
+        bench.run(2.8)
+        #expect(bench.said("Device format was not confirmed within the MIDI switch deadline."))
+        #expect(!bench.said("Device set to"))
+        bench.run(10)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(bench.problems == [])
+    }
+
+    /// The same device under another identity is not the one that was chosen.
+    @Test func aDeviceThatComesBackAsAnotherIsLeft() {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 44_100, 16), track("two", 96_000, 24)])
+        bench.start()
+        bench.run(10)
+        bench.hardware.disconnect(Bench.dac)
+        bench.run(2)
+        bench.hardware.add(.a, uid: "dac-again", format: .init(rate: 44_100, depth: 16))
+        bench.hardware.route(to: "dac-again")
+        #expect(bench.runTo("two", and: 8))
+        bench.finish()
+        #expect(bench.writes == [])
+        #expect(bench.hardware.device("dac-again")?.format == .init(rate: 44_100, depth: 16))
+        #expect(bench.problems == [])
+    }
+}

@@ -163,10 +163,23 @@ extension SwitcherHost {
                 appendLog(timing.logLine)
                 // How the track came to be showing decides how soon the item Music prepared for it is taken.
                 if let trackID = sample.playback?.trackID { trackArrival = (trackID, sample.at, timing) }
+                // After quick skips the look before can have had this track's position and still the name of the one
+                // before it. What was recorded then for that one is this track's.
+                if timing.positionIsOfTrackBefore, let position = timing.positionNow, let earlier = before.playback?.trackID {
+                    decoderTracker.releaseItemGoneTo(
+                        at: wallClock.addingTimeInterval(-max(0, uptime - sample.at) - position), recordedFor: earlier
+                    )
+                }
             }
             playbackBoundary = sample.at
             epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))
             epochBegan(sample, before: previous, deviceChosen: deviceChosen)
+        }
+        if let lateWrite, lateWrite.hasArrived(on: preferred, at: uptime) {
+            // The track that plays was weighed against the format the device had before. It is weighed again.
+            self.lateWrite = nil
+            midiSetupAttempt = nil
+            appliedDecoderEvidence = nil
         }
         return preferred
     }

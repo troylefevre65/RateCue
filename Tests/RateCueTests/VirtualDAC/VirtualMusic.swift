@@ -83,13 +83,25 @@ final class VirtualMusic: @unchecked Sendable {
     let clock: VirtualClock
     private let hardware: VirtualHardware
     var timing = Timing()
-    private(set) var tracks: [VirtualTrack]
+    private(set) var tracks: [VirtualTrack] { didSet { queues.append((clock.now, tracks)) } }
+    /// The queue as it was, one after another, with the moment of each.
+    private(set) var queues: [(at: TimeInterval, tracks: [VirtualTrack])]
+    /// A number of its own for each entry of the queue, which it keeps when another is put before it.
+    private var entries: [Int]
     /// RateCue's side of the log.
     var deliver: @MainActor (MusicDecoderEvent) -> Void = { _ in }
     /// Called whenever another item is heard, or the same one from its start.
     var heard: @MainActor (_ track: VirtualTrack) -> Void = { _ in }
 
-    private(set) var state = Playback.State.stopped
+    private(set) var state = Playback.State.stopped { didSet { states.append((clock.now, state)) } }
+    /// What the player did, one thing after another, with the moment of each.
+    private(set) var states: [(at: TimeInterval, state: Playback.State)] = []
+    /// When the track that played was to give way to the next, as it stood after each thing that changed it.
+    private(set) var ends: [(at: TimeInterval, end: TimeInterval?)] = []
+    /// The skips that Music logged and did not carry out.
+    private(set) var ignoredSkips: [TimeInterval] = []
+    /// The streams that tracks changed to while they were heard.
+    private(set) var changesHeard: [(at: TimeInterval, rate: Int, depth: Int?)] = []
     /// True while Music answers nothing: between a command and the start of the item it leads to, and while
     /// the device it is about to play to changes its format.
     private var isSilent = false {
@@ -100,6 +112,9 @@ final class VirtualMusic: @unchecked Sendable {
         isSilent && !(timing.answersMeanwhile?.contains(clock.now - silentSince) ?? false)
     }
     private var playing: Item?
+    /// How many of its track's changes of stream the item that plays has gone through. A move inside the track takes
+    /// none of them back.
+    private var changesMade = 0
     private var next: Item?
     private var positionWas = 0.0
     private var positionAt = 0.0
@@ -119,6 +134,8 @@ final class VirtualMusic: @unchecked Sendable {
         self.clock = clock
         self.hardware = hardware
         self.tracks = tracks
+        queues = [(clock.now, tracks)]
+        entries = Array(tracks.indices)
         hardware.musicPlays = { [weak self] in
             guard let self else { return false }
             return state == .playing || clock.now < outputRunsUntil
@@ -130,10 +147,12 @@ final class VirtualMusic: @unchecked Sendable {
     /// The track that is heard, or that Music is paused in.
     var track: VirtualTrack? { playing?.track }
     var isPlaying: Bool { state == .playing }
+    /// True once the queue has been played to its end.
+    var isOver: Bool { state == .stopped && playing != nil }
     /// What the track's stream is now, with the changes inside the track that have come.
     var stream: (rate: Int, depth: Int?)? {
         playing.map { item in
-            item.track.changes.last { $0.after <= position }.map { ($0.rate, $0.depth) } ?? (item.track.rate, item.track.depth)
+            item.track.changes.prefix(changesMade).last.map { ($0.rate, $0.depth) } ?? (item.track.rate, item.track.depth)
         }
     }
 
@@ -154,11 +173,12 @@ final class VirtualMusic: @unchecked Sendable {
     }
 
     private func make(_ entry: Int) -> Item {
-        itemsMade[entry, default: 0] += 1
+        let id = entries[entry]
+        itemsMade[id, default: 0] += 1
         lastAddress += 0x100
         let letters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ")
-        let code = String([letters[entry / 576 % 24], letters[entry / 24 % 24], letters[entry % 24]])
-        let number = itemsMade[entry]!
+        let code = String([letters[id / 576 % 24], letters[id / 24 % 24], letters[id % 24]])
+        let number = itemsMade[id]!
         let tag = "<0x\(String(lastAddress, radix: 16))|I/\(code).\(number < 10 ? "0" : "")\(number)>"
         return Item(tag: tag, entry: entry, track: tracks[entry])
     }
@@ -195,6 +215,7 @@ final class VirtualMusic: @unchecked Sendable {
     private func dropPlans() {
         plans.forEach(clock.cancel)
         plans = []
+        ends.append((clock.now, nil))
     }
 
     private func dropCommand() {
@@ -219,6 +240,7 @@ final class VirtualMusic: @unchecked Sendable {
         item.isBuffered = true
         if next?.tag == item.tag { next = nil }
         playing = item
+        changesMade = 0
         state = .playing
         shownState = .playing
         positionWas = 0
@@ -258,6 +280,7 @@ final class VirtualMusic: @unchecked Sendable {
                     next!.isBuffered = true
                     log(next!.track.labelIsLossy ? .prebufferedLossy : .prebuffered, next!,
                         as: next!.track.labelIsLossy ? nil : label(next!.track), plays: false)
+                    log(.orderedRendering, next!)
                 } else {
                     buffer(&next!, plays: false)
                 }
@@ -267,14 +290,18 @@ final class VirtualMusic: @unchecked Sendable {
                 log(.levelSet, channel: channel(of: item), scale: next.track.level)
             }
         }
-        for change in item.track.changes where change.after > at {
-            later(change.after - at) { [weak self] in
+        for (index, change) in item.track.changes.enumerated().dropFirst(changesMade) {
+            // One that the track was moved past comes soon.
+            later(max(change.after - at, 0.1 * Double(index - changesMade + 1))) { [weak self] in
                 guard let self else { return }
+                changesMade = index + 1
                 let lossy = change.depth == nil
+                changesHeard.append((clock.now, change.rate, change.depth))
                 log(lossy ? .prebufferedLossy : .prebuffered, item, as: lossy ? nil : (change.rate, change.depth), plays: true)
                 later(0.03) { [weak self] in self?.log(.reported, item, as: (change.rate, change.depth)) }
             }
         }
+        ends.append((clock.now, clock.now + length + timing.nextAfterEnd - at))
         later(length + timing.nextAfterEnd - at) { [weak self] in self?.ended() }
     }
 
@@ -322,7 +349,10 @@ final class VirtualMusic: @unchecked Sendable {
     func skip(inWindow: Bool = true, isCarriedOut: Bool = true) {
         if inWindow { log(.skipRequested) }
         clock.after(0.0005) { [weak self] in self?.log(.skipRequested, fromPlayer: true) }
-        guard isCarriedOut, let from = goingTo?.entry ?? playing?.entry, tracks.indices.contains(from + 1) else { return }
+        guard isCarriedOut, let from = goingTo?.entry ?? playing?.entry, tracks.indices.contains(from + 1) else {
+            ignoredSkips.append(clock.now)
+            return
+        }
         go(to: from + 1, queueing: timing.choiceToQueueing, buffering: timing.skipToBuffering)
     }
 
@@ -375,6 +405,7 @@ final class VirtualMusic: @unchecked Sendable {
                     // It is the current track then, and has yet to be heard.
                     dropCommand()
                     playing = item
+                    changesMade = 0
                     named = item
                     moveTo(0)
                     isSilent = false
@@ -383,6 +414,16 @@ final class VirtualMusic: @unchecked Sendable {
                 whenDeviceIsReady { [weak self] in self?.begin(item) }
             }
         }
+    }
+
+    /// Puts a track next in the queue. Music makes an item for it at once, and does without the one it had made
+    /// for the track that was next before. Not while it is on its way to another item.
+    func putNext(_ track: VirtualTrack) {
+        guard let entry = playing?.entry, goingTo == nil else { return }
+        entries.insert(entries.count, at: entry + 1)
+        tracks.insert(track, at: entry + 1)
+        next = nil
+        plan()
     }
 
     func seek(to seconds: TimeInterval) {

@@ -28,6 +28,23 @@ public struct AppliedDecoderEvidence: Equatable {
     }
 }
 
+/// A write that was given up with its track after it had gone out, as at a skip in a track's first moments. The
+/// device still comes to its format, and the track that plays may have been weighed before that.
+public struct LateWrite: Equatable {
+    let device: String
+    let rate: Int
+    let depth: Int?
+    let givenUpAt: TimeInterval
+
+    /// How long the device is watched for it. The decoder's report of a track counts no longer.
+    static let patience: TimeInterval = 2
+
+    func hasArrived(on now: OutputDevice?, at time: TimeInterval) -> Bool {
+        guard let now, now.uid == device, time - givenUpAt <= Self.patience else { return false }
+        return now.nominalRate == rate && (depth == nil || now.physicalFormat?.bitDepth == depth)
+    }
+}
+
 /// The timing of the last predicted write, published in the snapshot until the next one replaces it.
 public struct PredictedSwitchRecord {
     public var timing: MenuDiagnosticsSnapshot.PredictedSwitch
@@ -152,6 +169,8 @@ public protocol SwitcherHost: AnyObject {
     var midiSetupStatus: String? { get set }
     /// The track and format last written, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)? { get set }
+    /// A write that was given up and that the device may still come to.
+    var lateWrite: LateWrite? { get set }
     var depthRoom: DepthRoom { get set }
     var listenersChoice: ListenersChoice { get set }
     var predictiveSwitch: PredictiveSwitch? { get set }

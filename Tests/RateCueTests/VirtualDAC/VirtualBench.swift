@@ -144,11 +144,55 @@ final class Bench {
         problems.append("\(String(format: "%.3f", (moment ?? clock.now) - startedAt)) s: \(text)")
     }
 
+    // MARK: What was, at a moment
+
+    /// The number the device had last.
+    var lastNumber: UInt32? { hardware.devices.last { $0.uid == Self.dac }?.id }
+
+    /// What the device was at.
+    func format(at moment: TimeInterval) -> Format? {
+        hardware.formats.last { $0.uid == Self.dac && $0.at <= moment }?.format
+    }
+
+    /// Whether music was heard all the while.
+    func isHeard(from start: TimeInterval, to end: TimeInterval) -> Bool {
+        music.states.last { $0.at <= start }?.state == .playing
+            && music.states.allSatisfy { $0.at <= start || $0.at > end || $0.state == .playing }
+    }
+
+    /// When Music began to stand still for longer than `limit`, if it did. The end of the queue is no such thing.
+    func standsStill(from start: TimeInterval, to end: TimeInterval, longerThan limit: TimeInterval) -> TimeInterval? {
+        for (index, now) in music.states.enumerated() where now.state == .paused {
+            let next = index + 1 < music.states.count ? music.states[index + 1].at : clock.now
+            if min(next, end) - max(now.at, start) > limit { return max(now.at, start) }
+        }
+        return nil
+    }
+
+    func changesHeard(from start: TimeInterval, to end: TimeInterval) -> [(at: TimeInterval, rate: Int, depth: Int?)] {
+        music.changesHeard.filter { $0.at > start && $0.at < end }
+    }
+
+    /// All that came of the case, a line for each thing, in order of time. Two runs of one case give the same.
+    var transcript: [String] {
+        var lines = heard.map { (at: $0.at, line: "heard \($0.track.id)") }
+        lines += hardware.writes.map {
+            ($0.at, "\($0.author.rawValue) wrote \($0.uid) \($0.kind.rawValue) \($0.rate)/\($0.depth ?? 0): \($0.status)")
+        }
+        lines += hardware.formats.map { ($0.at, "\($0.uid) at \($0.format.map { "\($0.rate)/\($0.depth)" } ?? "nothing")") }
+        lines += host.log.map { ($0.at, "said \($0.line)") }
+        let ordered = lines.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
+        return ordered.map { String(format: "%.6f ", $0.at - startedAt) + $0.line }
+    }
+
     // MARK: What must hold of every write
 
     /// How long after something that calls for a write the write may still be made. RateCue gives up after two
     /// seconds; what is over that is for the look that finds it, and for Core Audio's own slowness.
     private static let window: TimeInterval = 2.6
+
+    /// How long before a track begins a write for it may be made.
+    static func ahead(of profile: DeviceProfile) -> TimeInterval { PredictiveSwitchTiming.maximumLead + 0.2 + profile.changeTime }
 
     /// Holds one write against the case: that the switcher was on and the device the one chosen and wired, that
     /// what was written is advertised, in the channels and the mixing mode the device has, that it is what a track
@@ -170,13 +214,19 @@ final class Bench {
         if let channels = write.channels, channels != own.channels || write.isMixable != own.isMixable {
             problem("\(text) in other channels or another mode", at: write.at)
         }
-        // The track that was heard then with its neighbours in the queue, and the one that was heard next.
+        // The track that was heard then and the one that was heard next, with those between the two in the queue
+        // as it was, and one more to either side.
         let index = heard.lastIndex { $0.at <= write.at }
         let next = heard.indices.contains((index ?? -1) + 1) ? [heard[(index ?? -1) + 1].track] : []
-        let place = index.flatMap { index in music.tracks.firstIndex { $0.id == heard[index].track.id } }
-        let neighbours = place.map { ($0 - 1...$0 + 1).filter(music.tracks.indices.contains) } ?? []
-        let around = next + neighbours.map { music.tracks[$0] }
-        let streams = around.flatMap { track in [(track.rate, track.depth)] + track.changes.map { ($0.rate, $0.depth) } }
+        let queue = music.queues.last { $0.at <= write.at }?.tracks ?? []
+        let places = (next.map(\.id) + (index.map { [heard[$0].track.id] } ?? [])).compactMap { id in queue.firstIndex { $0.id == id } }
+        let around = next + queue.indices.filter { place in
+            places.min().map { place >= $0 - 1 } ?? false && places.max().map { place <= $0 + 1 } ?? false
+        }.map { queue[$0] }
+        // What Music's log names for a track is what a write ahead of it goes by, right or wrong.
+        let streams = around.flatMap { track in
+            [(track.rate, track.depth)] + (track.changes + [track.labelled].compactMap(\.self)).map { ($0.rate, $0.depth) }
+        }
         let depths = settings.givesDepthRoom ? [0, 24] : [0]
         let fits = streams.contains { stream in
             depths.contains { least in
@@ -187,26 +237,33 @@ final class Bench {
             }
         }
         if !fits { problem("\(text), which no track of the moment calls for", at: write.at) }
-        // What calls for a write: a track that begins or is about to, another stream inside one, a command, an option.
-        let ahead = PredictiveSwitchTiming.maximumLead + 0.2
-        let begins = heard.contains { write.at >= $0.at - ahead - profile.changeTime && write.at <= $0.at + Self.window }
-        let changes = heard.contains { track in
-            track.track.changes.contains { write.at >= track.at + $0.after && write.at <= track.at + $0.after + Self.window }
+        // What calls for a write: a track that begins, or was about to when the write was made, another stream
+        // inside one, a command, an option.
+        let ahead = Self.ahead(of: profile)
+        let due = music.ends.last { $0.at <= write.at }?.end
+        let begins = (heard.map(\.at) + [due].compactMap(\.self)).contains {
+            write.at >= $0 - ahead && write.at <= $0 + Self.window
         }
-        let asked = (commands + options.dropFirst().map(\.at)).contains {
+        let changes = music.changesHeard.contains { write.at >= $0.at && write.at <= $0.at + Self.window }
+        let clicks = options.dropFirst().map(\.at)
+        // A click that nothing could be done about, as while the device was away, is carried out when something can be.
+        let isLateAnswer = clicks.contains { $0 <= write.at } && host.log.contains {
+            $0.at <= write.at && $0.at > write.at - 1 && $0.line.hasSuffix("as the option was changed…")
+        }
+        let asked = isLateAnswer || (commands + clicks).contains {
             write.at >= $0 && write.at <= $0 + PreparedChange.patience + Self.window
         }
         if !begins, !changes, !asked { problem("\(text) in the middle of a track, and nothing called for it", at: write.at) }
     }
 
-    /// RateCue says that the device chosen has a format only where it does.
+    /// RateCue says that the device chosen has a format only where it does. One that is on its way to another and still
+    /// gives the format it had is taken at its word: RateCue cannot know better, and has to follow it once it is there.
     private func weigh(_ line: String) {
         guard let claim = line.range(of: "Device set to ") ?? line.range(of: "Device already at ") ?? line.range(of: "Prepared "),
               let device = host.settings.preferredOutputUID.flatMap({ hardware.device($0) }) else { return }
         let words = line[claim.upperBound...]
         let has = device.format, text = FormatText.format(rate: has.rate, depth: has.depth)
-        guard device.change != nil || !(words.hasPrefix(text) || words.hasPrefix(FormatText.rate(has.rate))) else { return }
-        let going = device.change == nil ? "" : ", on its way to another format"
-        problem("it said “\(line)”, and the device was at \(text)\(going)")
+        guard !words.hasPrefix(text), !words.hasPrefix(FormatText.rate(has.rate)) else { return }
+        problem("it said “\(line)”, and the device was at \(text)")
     }
 }

@@ -95,6 +95,7 @@ final class VirtualHost: SwitcherHost {
     var midiSetupAttempt: MIDISetupAttempt?
     var midiSetupStatus: String?
     var midiSetupWritten: (trackID: String, summary: String)?
+    var lateWrite: LateWrite?
     var depthRoom = DepthRoom()
     var listenersChoice = ListenersChoice()
     var predictiveSwitch: PredictiveSwitch?
