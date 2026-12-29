@@ -375,6 +375,71 @@ struct OnePlayerSkipTests {
         #expect(again.evidence(trackID: "next", estimatedStart: start)?.lifecycle == Self.buffered)
     }
 
+    @Test func aSkipMusicDidNotActOnSaysNothingAgainstALaterOne() {
+        // Music logs a skip in the middle of a track and plays on. It buffers the next item near the end of the track,
+        // and a skip in the last seconds goes to that one. The commands are made up, in the order of Music's records.
+        let playing = "<0x7b30001300|I/PLA.01>", next = "<0x7b30001400|I/NXT.01>"
+        func given(_ ignored: [MusicDecoderEvent]) -> DecoderLifecycleTracker.Evidence? {
+            var tracker = Self.tracker(
+                [Self.queued(playing, "10:00:00.000", 44_100, 16)], Self.started(playing, "10:00:00.300", 44_100, 16, plays: true),
+                [Self.reported(playing, "10:00:00.340", 44_100, 16), Self.queued(next, "10:00:01.000", 96_000, 24)],
+                ignored, [Self.ordered(next, "10:03:00.000")], Self.skip("10:03:10.000"),
+                [Self.reported(next, "10:03:10.080", 96_000, 24)]
+            )
+            tracker.attribute(playing, to: "playing")
+            return tracker.evidence(trackID: "next", estimatedStart: Self.t("10:03:10.050"))
+        }
+        #expect(given([])?.lifecycle == next)
+        #expect(given(Self.skip("10:01:30.000"))?.lifecycle == next)
+        #expect(given(Self.skip("10:02:56.900"))?.lifecycle == next)
+        // So soon before the order, Music may have been going to this item, which the later skip then leaves.
+        #expect(given(Self.skip("10:02:57.100")) == nil)
+        // Of more commands than the tracker keeps, those that were dropped are older than that.
+        let many = (0..<100).map { index in
+            MusicDecoderEvent(
+                kind: .skipRequested, lifecycle: "", at: Self.t("10:01:00.000").addingTimeInterval(Double(index)), fromPlayer: true
+            )
+        }
+        #expect(given(many)?.lifecycle == next)
+    }
+
+    @Test func anItemRecordedForTheTrackBeforeIsLetGo() {
+        // Two skips half a second apart. Music had started the third track's item and still named the second track to a
+        // look that began after that. The commands and the times are made up.
+        let first = "<0x7b30001500|I/ONE.01>", second = "<0x7b30001600|I/TWO.01>", third = "<0x7b30001700|I/THR.01>"
+        var tracker = Self.tracker(
+            [Self.reported(first, "11:00:00.000", 44_100, 16), Self.queued(second, "11:00:01.000", 48_000, 16)],
+            Self.skip("11:01:00.000"),
+            [Self.ordered(second, "11:01:00.250"), Self.reported(second, "11:01:00.290", 48_000, 16),
+             Self.queued(third, "11:01:00.400", 88_200, 24)],
+            Self.skip("11:01:00.500"),
+            [Self.ordered(third, "11:01:00.750"), Self.reported(third, "11:01:00.790", 88_200, 24)]
+        )
+        tracker.attribute(first, to: "one")
+        let start = Self.t("11:01:00.800"), now = Self.t("11:01:01.000")
+        func given(_ trackID: String) -> String? { tracker.evidence(trackID: trackID, estimatedStart: start)?.lifecycle }
+        #expect(given("two") == third)
+        tracker.attribute(third, to: "two")
+        tracker.noteRateAgreement(third, trackID: "two")
+        #expect(given("three") == nil)
+        // The look after it has the third track. None of these has the item let go of: another track than the one it was
+        // recorded for, a track that began well after the item did, and a position that is not the new track's.
+        let before = tracker.revision
+        tracker.releaseItemGoneTo(at: start, recordedFor: "one", now: now)
+        tracker.releaseItemGoneTo(at: Self.t("11:01:01.300"), recordedFor: "two", now: Self.t("11:01:01.400"))
+        tracker.releaseItemGoneTo(at: start, recordedFor: "two", now: Self.t("11:01:03.810"))
+        #expect(tracker.revision == before)
+        #expect(given("three") == nil)
+        tracker.releaseItemGoneTo(at: start, recordedFor: "two", now: now)
+        #expect(given("three") == third)
+        #expect(tracker.evidence(trackID: "three", estimatedStart: start)?.rateAgreed == false)
+        // An item that no command has led to by then stays the track's.
+        tracker.attribute(third, to: "three")
+        tracker.releaseItemGoneTo(at: Self.t("11:02:00.000"), recordedFor: "three", now: Self.t("11:02:00.200"))
+        #expect(given("four") == nil)
+        #expect(given("three") == third)
+    }
+
     @Test func aBetterStreamMusicHadChosenForTheItemIsWhatItStepsUpTo() throws {
         var tracker = Self.tracker(Self.beforeTheSkip)
         // Known before the item plays, for the write made at the skip and for Up Next.

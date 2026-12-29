@@ -8,6 +8,20 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 - **For developers: the MIDI Setup Switcher can be tested as a whole.** The code that decides about the device was part of the menu app, where no test reaches. It is in the library `RateCuePlatform` now, and the app is its host (`SwitcherHost`). It was moved and not changed: RateCue does what it did in 0.11.5. A test can run it against a made-up device and a made-up Music, on a clock of its own, with no DAC and no Music on the Mac ([issue #132](https://github.com/troylefevre65/RateCue/issues/132)). The [developer and engineer guide](DEVELOPER-ENGINEER.md#a-made-up-device) says how.
 
+### Fixed
+
+Seven faults of the MIDI Setup Switcher. With six of them the output device could stay at another track's format for as long as a track played. With the third it was set twice where once is enough.
+
+- **A track that begins while the device still changes for the one before is followed.** Some devices give no format while they change it. Music's log says once what a track is, and RateCue weighed that once. RateCue now weighs the track again at its next looks, until the device answers. A device that answers later than two seconds into the track is left as it is until the next one, and the session log says so.
+- **A skip in a track's first moments no longer leaves the device at that track's format.** The write for it can reach the device after RateCue has turned to the track you skipped to. RateCue now looks for that, for two seconds, and sets the device for the track that plays.
+- **A track that is not lossless takes its place when you put it next.** RateCue went on taking the track that had been next before for the next one. It gave that one's format under **Up Next**, and with **Switch Ahead of Track Change** on it set the device for it, and then for the track that came. Now it gives nothing there and sets nothing ahead, since Music's log has no format for such a track until it plays.
+- **A skip near the end of a track is followed when Music has ignored one before.** Music logs a skip now and then and plays on. After one of those, a skip in the same track's last seconds went to a track that RateCue had no confirmed format for, and it left the device as it was.
+- **The last of a few quick skips is followed.** Through a run of quick skips Music shows a track a moment after it has started it. A look between the two had RateCue take the new track's format for the track before, and none was left for the track itself.
+- **A track that is slow to come after a skip is followed.** Where the next track began more than three seconds after the skip, as it can on a slow connection, one skip was enough for the same thing.
+- **A skip that you take back at once leaves the track its format.** Step back within half a second of a skip, and Music starts the same track over. With **Switch Ahead of Track Change** on, the device had been set for the next track by then, and RateCue came back too late to set it again. In a track's first half second it did not set it again with that option off either.
+
+The made-up device found all seven, and no listener has reported one. Music's log has left a trace of the third: for 19 of the 53 tracks that were not lossless in a month's records of one Mac, RateCue had held another one to be next.
+
 ## [0.11.5] - 2026-12-28
 
 RateCue no longer writes a format after you have turned MIDI Setup Switcher off, or chosen another output device, at the last moment. It no longer says that a device with fewer bits matches the track. It tells you to turn the amplifier down before you set Music's volume to full scale. And it says why there is no format when the reason is RateCue's own. The update from 0.11.4 keeps the signature, and the log helper stays as it is. The build number goes from 41 to 42.

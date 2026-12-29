@@ -89,6 +89,8 @@ final class VirtualHardware: @unchecked Sendable {
     private let clock: VirtualClock
     private(set) var devices: [Device] = []
     private(set) var writes: [Write] = []
+    /// What each device was at, one format after another, with the moment of each. No format: it was taken away.
+    private(set) var formats: [(at: TimeInterval, uid: String, format: Format?)] = []
     /// Properties that were asked for and that nothing here answers.
     private(set) var unknownQuestions: Set<String> = []
     /// Where macOS sends what a program plays, unless it says otherwise. Music follows it.
@@ -123,6 +125,7 @@ final class VirtualHardware: @unchecked Sendable {
         if objectID == nil { nextID += 10 }
         let device = Device(profile, uid: uid, name: "DAC \(profile.name)", id: id, format: format, now: clock.now)
         devices.append(device)
+        formats.append((clock.now, uid, format))
         changed(Self.system, kAudioHardwarePropertyDevices)
         return device
     }
@@ -135,6 +138,7 @@ final class VirtualHardware: @unchecked Sendable {
         clock.cancel(device.change?.ticket)
         device.change = nil
         device.isPresent = false
+        formats.append((clock.now, uid, nil))
         if defaultOutput == device.id { route(to: "speakers") }
         changed(Self.system, kAudioHardwarePropertyDevices)
         changed(device.id, kAudioDevicePropertyDeviceIsAlive)
@@ -169,6 +173,7 @@ final class VirtualHardware: @unchecked Sendable {
             let before = device.format
             device.format = format
             device.change = nil
+            formats.append((clock.now, device.uid, format))
             device.lockedAt = clock.now + device.profile.relockTime
             guard before != format else { return }
             let delays = device.profile.notificationDelays

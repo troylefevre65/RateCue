@@ -8,11 +8,18 @@ public struct MIDISetupAttempt: Equatable {
     public let epoch: Epoch
     public let rate: Int
     public let depth: Int?
+    /// When the track was weighed.
+    public let at: Date
 
-    public init(epoch: Epoch, rate: Int, depth: Int?) {
+    public init(epoch: Epoch, rate: Int, depth: Int?, at: Date) {
         self.epoch = epoch
         self.rate = rate
         self.depth = depth
+        self.at = at
+    }
+
+    public static func == (one: MIDISetupAttempt, other: MIDISetupAttempt) -> Bool {
+        one.epoch == other.epoch && one.rate == other.rate && one.depth == other.depth
     }
 }
 
@@ -25,6 +32,23 @@ public struct AppliedDecoderEvidence: Equatable {
         self.context = context
         self.lifecycle = lifecycle
         self.report = report
+    }
+}
+
+/// A write that was given up with its track after it had gone out, as at a skip in a track's first moments. The
+/// device still comes to its format, and the track that plays may have been weighed before that.
+public struct LateWrite: Equatable {
+    let device: String
+    let rate: Int
+    let depth: Int?
+    let givenUpAt: TimeInterval
+
+    /// How long the device is watched for it. The decoder's report of a track counts no longer.
+    static let patience: TimeInterval = 2
+
+    func hasArrived(on now: OutputDevice?, at time: TimeInterval) -> Bool {
+        guard let now, now.uid == device, time - givenUpAt <= Self.patience else { return false }
+        return now.nominalRate == rate && (depth == nil || now.physicalFormat?.bitDepth == depth)
     }
 }
 
@@ -152,6 +176,8 @@ public protocol SwitcherHost: AnyObject {
     var midiSetupStatus: String? { get set }
     /// The track and format last written, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)? { get set }
+    /// A write that was given up and that the device may still come to.
+    var lateWrite: LateWrite? { get set }
     var depthRoom: DepthRoom { get set }
     var listenersChoice: ListenersChoice { get set }
     var predictiveSwitch: PredictiveSwitch? { get set }

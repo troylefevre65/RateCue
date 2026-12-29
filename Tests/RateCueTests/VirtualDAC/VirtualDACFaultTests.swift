@@ -6,7 +6,10 @@ import Testing
 
 /// What RateCue does, and what it says, when a made-up device does not do as it is told, is gone, or is not
 /// RateCue's to set.
-@MainActor
+///
+/// One case after another, and `Task.yield` between the runs of one: a run keeps the main actor until it ends, and every
+/// other suite shares that.
+@Suite(.serialized) @MainActor
 struct VirtualDACFaultTests {
     private func track(_ id: String, _ rate: Int, _ depth: Int?, length: TimeInterval = 30) -> VirtualTrack {
         VirtualTrack(id: id, rate: rate, depth: depth, length: length)
@@ -89,6 +92,36 @@ struct VirtualDACFaultTests {
         #expect(bench.problems == [])
     }
 
+    /// A device that gives no format while it changes, and a track that begins in that time. Music's log says once what the
+    /// track is, so that is weighed again when the device has an answer.
+    @Test func aTrackThatBeginsWhileTheDeviceGivesNoFormatIsFollowed() {
+        let bench = Bench(.b, at: .init(rate: 44_100, depth: 24), tracks: [
+            track("one", 96_000, 24, length: 60), track("two", 48_000, 24, length: 60)
+        ])
+        bench.start()
+        #expect(bench.run(until: { bench.host.isSwitching }, within: 3))
+        bench.run(0.1)
+        bench.tell { $0.skip() }
+        #expect(bench.runTo("two", and: 8))
+        #expect(bench.format == .init(rate: 48_000, depth: 24))
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24", "dac format 48000/24"])
+        #expect(bench.problems == [])
+    }
+
+    /// One that has its answer back only when the time for a write is over: the track is not broken into, and RateCue says
+    /// why the device is not at its format.
+    @Test func aDeviceThatAnswersTooLateIsLeftForTheTrack() {
+        let bench = bench { $0.device?.faults.givesNoFormat = true }
+        #expect(!bench.said("Switch deadline passed"))
+        bench.device?.faults.givesNoFormat = false
+        bench.run(3)
+        #expect(bench.writes == [])
+        #expect(bench.lastWords == "MIDI Setup Switcher: Switch deadline passed for 96 kHz / 24-bit; late evidence was not applied.")
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
     // MARK: What is not RateCue's to set
 
     /// A screen with sound, a device with one rate, and one whose rate cannot be set are left alone.
@@ -136,6 +169,29 @@ struct VirtualDACFaultTests {
     func theRateAloneIsSetWhereTheDepthCannotBe(_ profile: DeviceProfile) {
         let bench = bench(profile) { _ in }
         #expect(summary(bench.writes) == ["dac rate 96000/–"])
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// Another device is chosen while a write holds Music at a track's end. The one that was chosen before is not written to
+    /// any more, and Music is let go again.
+    @Test(arguments: [0.02, 0.1, 0.2])
+    func anotherDeviceChosenWhileAWriteHoldsMusic(after seconds: TimeInterval) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: twoTracks) {
+            $0.midiSetupPredictiveLeadMilliseconds = 300
+            $0.midiSetupPauseDuringSwitch = true
+        }
+        bench.hardware.add(.perRate, uid: "second", format: .init(rate: 44_100, depth: 16))
+        bench.start()
+        #expect(bench.run(until: { bench.host.isHoldingMusic }))
+        bench.run(seconds)
+        #expect(bench.writes.isEmpty)
+        // Music still plays to the first one. Were it to play to the second at once, another look would stop the write.
+        bench.change { $0.preferredOutputUID = "second" }
+        bench.run(6)
+        #expect(bench.writes.allSatisfy { $0.uid == "second" })
+        #expect(bench.format == .init(rate: 44_100, depth: 16))
+        #expect(bench.music.isPlaying)
         bench.finish()
         #expect(bench.problems == [])
     }

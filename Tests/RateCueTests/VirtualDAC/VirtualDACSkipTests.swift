@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import Testing
+@testable import RateCuePlatform
+
+/// A skip whose track is long in coming, and one that is taken back at once: Music starts the track over that was playing,
+/// with another item, before RateCue has seen the next one.
+///
+/// One case after another, and `Task.yield` between the runs of one, as in the suites beside this.
+@Suite(.serialized) @MainActor
+struct VirtualDACSkipTests {
+    private func track(_ id: String, _ rate: Int, _ depth: Int?) -> VirtualTrack {
+        VirtualTrack(id: id, rate: rate, depth: depth, length: 60)
+    }
+
+    /// On a slow connection the next track can be heard many seconds after the skip. A look that falls between its start
+    /// and its name has the track before, however late that is.
+    @Test(arguments: [nil, 300], [(0.05, 0), (0.2, 0), (0.2, 0.2), (0.05, 0.2)])
+    func aTrackThatComesLongAfterTheSkipIsFollowed(lead: Int?, after: (name: TimeInterval, position: TimeInterval)) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 200, through: 8_000, by: 200) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), track("two", 96_000, 24)]) {
+                $0.midiSetupPredictiveLeadMilliseconds = lead
+            }
+            bench.music.timing.skipToBuffering = Double(milliseconds) / 1_000
+            bench.music.timing.namesAfter = after.name
+            bench.music.timing.positionAfter = after.position
+            bench.music.timing.answerTakes = 0.01
+            bench.start()
+            bench.run(12)
+            bench.tell { $0.skip() }
+            if !bench.runTo("two", and: 8) || !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the skip to the next track")
+        #expect(problems == [])
+    }
+
+    /// The skip is made well into the track. With Switch Ahead the device is at the next track's format by the time it is
+    /// taken back. The second of the two Musics is that of Dec 27, 2026: it held the next track back until 2.1 s after the
+    /// skip, while the device changed.
+    @Test(arguments: [nil, 300], [false, true])
+    func aSkipTakenBackAtOnceLeavesTheTrackItsFormat(lead: Int?, waitsForTheDevice: Bool) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 50, through: 2_500, by: 50) {
+            let bench = Bench(waitsForTheDevice ? .b : .a, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24), track("two", 96_000, 24), track("three", 48_000, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+            if waitsForTheDevice { bench.music.timing.startsAfterDevice = 1.2 }
+            bench.start()
+            #expect(bench.runTo("two", and: 12))
+            bench.tell { $0.skip() }
+            bench.run(Double(milliseconds) / 1_000)
+            bench.tell { $0.back() }
+            bench.run(10)
+            #expect(bench.music.track?.id == "two")
+            if !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the skip to the step back")
+        #expect(problems == [])
+    }
+
+    /// The same in a track's first half second, where its position has hardly moved when it starts over: the epoch is the
+    /// same, and the item is another.
+    @Test(arguments: [nil, 300], [0.1, 0.3, 0.45])
+    func aSkipTakenBackInATracksFirstMomentsLeavesItItsFormat(lead: Int?, into: TimeInterval) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 50, through: 1_000, by: 50) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24), track("two", 96_000, 24), track("three", 48_000, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+            bench.start()
+            bench.run(12)
+            bench.tell { $0.skip() }
+            #expect(bench.runTo("two", and: into))
+            bench.tell { $0.skip() }
+            bench.run(Double(milliseconds) / 1_000)
+            bench.tell { $0.back() }
+            bench.run(10)
+            #expect(bench.music.track?.id == "two")
+            if !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the skip to the step back")
+        #expect(problems == [])
+    }
+}

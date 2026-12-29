@@ -320,12 +320,12 @@ struct DolbyAtmosTests {
         #expect(change == .init(stage: .prebuffered, lifecycle: "A", since: Self.at(30), changesCurrentItem: true))
         #expect(change?.text == "Dolby Atmos (this track, buffering)")
 
-        // Another stream that is not lossless says nothing about what is next, as before: it neither
-        // shows nor takes the place of the lossless item queued before it.
+        // Another stream that is not lossless names nothing to show. It takes the place of the lossless item
+        // queued before it all the same, from 0.11.6 on: in a month's records it was the one that played.
         let plain = tracker([
             Self.queued("B", 5, 96_000, 24), MusicDecoderEvent(kind: .queuedLossy, lifecycle: "C", at: Self.at(8))
         ])
-        #expect(plain.upcoming(now: Self.at(10))?.lifecycle == "B")
+        #expect(plain.upcoming(now: Self.at(10)) == nil)
         #expect(plain.upcomingDolbyAtmos(now: Self.at(10)) == nil)
         // Selected for an item in place of its Dolby Atmos stream, it cancels that.
         let fallback = tracker([Self.atmosQueued("B", 5), MusicDecoderEvent(kind: .queuedLossy, lifecycle: "B", at: Self.at(8))])

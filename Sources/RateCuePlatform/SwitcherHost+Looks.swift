@@ -57,7 +57,9 @@ extension SwitcherHost {
             trackChangeHoldSince = nil
             return .released
         }
-        guard newPosition < 1.5, decoderTracker.hasUnclaimedStart(since: wallClock.addingTimeInterval(-3)) else {
+        guard newPosition < 1.5, decoderTracker.hasUnclaimedStart(since: wallClock.addingTimeInterval(-3)),
+              // A skip taken back at once: Music has gone to the same track again, and there is no change to wait for.
+              !decoderTracker.beganAnew(trackID) else {
             return .none
         }
         trackChangeHoldSince = now
@@ -163,10 +165,24 @@ extension SwitcherHost {
                 appendLog(timing.logLine)
                 // How the track came to be showing decides how soon the item Music prepared for it is taken.
                 if let trackID = sample.playback?.trackID { trackArrival = (trackID, sample.at, timing) }
+                // After quick skips the look before can have come back with the track before while this one played
+                // already. What was recorded then for that one is this track's.
+                if let position = timing.positionNow, let earlier = before.playback?.trackID {
+                    decoderTracker.releaseItemGoneTo(
+                        at: wallClock.addingTimeInterval(-max(0, uptime - sample.at) - position), recordedFor: earlier,
+                        now: wallClock
+                    )
+                }
             }
             playbackBoundary = sample.at
             epoch = Epoch(playback: epoch.playback + (playbackChanged ? 1 : 0), route: epoch.route + (routeChanged ? 1 : 0))
             epochBegan(sample, before: previous, deviceChosen: deviceChosen)
+        }
+        if let lateWrite, lateWrite.hasArrived(on: preferred, at: uptime) {
+            // The track that plays was weighed against the format the device had before. It is weighed again.
+            self.lateWrite = nil
+            midiSetupAttempt = nil
+            appliedDecoderEvidence = nil
         }
         return preferred
     }
