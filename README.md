@@ -10,18 +10,20 @@
   <a href="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml"><img src="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml/badge.svg" alt="macOS checks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue.svg" alt="License: GPL-3.0-only"></a>
   <img src="https://img.shields.io/badge/macOS-15%2B-lightgrey.svg" alt="macOS 15 or later">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.11.6-informational.svg" alt="Version 0.11.6"></a>
+  <a href="https://github.com/troylefevre65/RateCue/releases"><img src="https://img.shields.io/github/v/release/troylefevre65/RateCue?include_prereleases&amp;label=version&amp;color=informational" alt="The newest version that is out"></a>
 </p>
 
 <p align="center">
   <img src="Branding/RateCue-Menu.png" alt="The RateCue menu on macOS. The menu bar shows RateCue's mark, a waveform joined to a target ring, and reads 96 kHz / 24-bit in green. The menu shows the track format confirmed by Music's decoder, the next track's format, and the DAC matching the track." width="424">
 </p>
 
+<p align="center"><em>The menu as it was in 0.4.0. It has had more in it since.</em></p>
+
 RateCue is a macOS menu bar app and command-line toolkit for Apple Music listeners with an external DAC. It shows the sample rate and bit depth of the track that is playing, says how it knows, shows the format of the track that comes next, and can set the DAC to match.
 
 ### Get the preview
 
-1. Download `RateCue-0.11.6.zip` from the [0.11.6 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.11.6) and unzip it. It runs on Apple silicon and Intel Macs.
+1. Open [the releases](https://github.com/troylefevre65/RateCue/releases). The newest is at the top. Under **Assets**, download its `RateCue-<version>.zip`, and unzip it. It runs on Apple silicon and Intel Macs.
 2. Move **RateCue** to your Applications folder and open it.
 3. macOS asks once whether to open RateCue, because it was downloaded. Confirm. From 0.9.4 the download is signed with a Developer ID and notarized by Apple. A download before 0.9.4 is not, and macOS refuses its first launch: see [If something goes wrong](INSTALL.md#if-something-goes-wrong).
 4. Start Music, click RateCue in the menu bar, and turn on **Monitor Apple Music**. Allow the Automation prompt.
@@ -41,10 +43,11 @@ The [installation guide](INSTALL.md) covers the permissions macOS asks for, upda
 - **A DAC that follows the music.** The MIDI Setup Switcher, in beta, sets the device's sample rate and bit depth when the track's format changes, optionally just ahead of the track change.
 - **Evidence you can inspect.** Every reading names its source. Track format, device setting, output route and bit-perfect status are never mixed up.
 - **Scriptable.** The same executable is a CLI with JSON output, built for repeatable checks.
+- **A remote, if you want one.** [RateCue Remote](https://github.com/troylefevre65/RateCue-Remote) is a separate project of mine, and a development preview too. From a phone or a tablet you control Music on the Mac, search Apple Music, and see the format that RateCue shows. RateCue works without it.
 
 RateCue is for listeners who want to know what they are hearing, and for developers and hardware reviewers who want evidence instead of one opaque indicator. It is the spiritual successor to [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher), written from scratch. [How RateCue compares](COMPARISON.md) sets it beside LosslessSwitcher and nine other projects.
 
-**Status: development preview (0.11.6).** RateCue has been exercised on one Mac with one DAC, and on a MacBook Air playing through its own speakers, from a standard account, on macOS 27.2 to 27.3.1. The log helper, Dolby Atmos and Music's two players were worked out on the second, where no device has been switched. Switching for streamed tracks is in beta and off by default. No output configuration is qualified for the separate Auto Switch path. Nothing here establishes bit-perfect playback. The app is not sandboxed. From 0.9.4 the download is signed with a Developer ID and notarized by Apple. See the [changelog](CHANGELOG.md) for what each version adds.
+**Status: development preview.** RateCue has been exercised on one Mac with one DAC, and on a MacBook Air playing through its own speakers, from a standard account, on macOS 27.2 to 27.3.1. The log helper, Dolby Atmos and Music's two players were worked out on the second, where no device has been switched. Switching for streamed tracks is in beta and off by default. No output configuration is qualified for the separate Auto Switch path. Nothing here establishes bit-perfect playback. The app is not sandboxed. From 0.9.4 the download is signed with a Developer ID and notarized by Apple. See the [changelog](CHANGELOG.md) for what each version adds.
 
 ## What the display means
 

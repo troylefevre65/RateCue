@@ -6,7 +6,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.11.6.zip` from the [0.11.6 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.11.6) and double-click it to unzip.
+1. Open [the releases](https://github.com/troylefevre65/RateCue/releases). The newest is at the top. Under **Assets**, download its `RateCue-<version>.zip`, and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
 3. macOS asks whether to open RateCue, because it was downloaded. Confirm. You do this once. From 0.9.4 the download is signed with a Developer ID and notarized by Apple, which is what lets macOS open it. A download before 0.9.4 is not notarized, and macOS says it could not verify RateCue: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
@@ -30,6 +30,10 @@ To have RateCue start with your Mac, turn on **Launch at Login** in its menu.
 ## Keep the screen on while you listen (optional)
 
 Turn on **Presentation Mode** in the RateCue menu. While Music is playing, the display stays awake, the screen saver does not start, and the Mac does not lock its screen on its own. A minute after Music stops or is paused, your usual settings apply again. It needs **Monitor Apple Music** to be on, and it is off until you turn it on. Lock the screen yourself if you leave the Mac with others around.
+
+## A remote in your hand (optional)
+
+[RateCue Remote](https://github.com/troylefevre65/RateCue-Remote) controls Music on this Mac from a phone or a tablet, and shows the format that RateCue shows. It is a separate download, with a helper for the Mac and an app for the device, and [its own page](https://github.com/troylefevre65/RateCue-Remote#getting-it) has the steps. Once its helper is installed, the RateCue menu has a **RateCue Remote** submenu, where you pair a remote or remove one.
 
 ## What macOS will ask for
 
@@ -195,10 +199,11 @@ To find out whether there is a newer version, choose **Check for Updates…** in
 
 ## Uninstalling
 
-1. In the RateCue menu, turn off **Launch at Login**, then choose **Quit RateCue**.
-2. Move **RateCue** from Applications to the Trash.
+1. If you installed the log helper, remove it first: choose **Music Evidence → Log Helper…** and **Remove Log Helper…**, with an administrator's name and password. It is a system service, and is not removed with the app.
+2. In the RateCue menu, turn off **Launch at Login**, then choose **Quit RateCue**.
+3. Move **RateCue** from Applications to the Trash.
 
-If you installed the log helper, remove it before the app goes: choose **Music Evidence → Log Helper…** and **Remove Log Helper…**, with an administrator's name and password. It is a system service and is not removed with the app. With the app already gone, an administrator can run `sudo launchctl bootout system/org.ratecue.logfeed`, then `sudo rm /Library/LaunchDaemons/org.ratecue.logfeed.plist` and `sudo rm -r "/Library/Application Support/RateCue"`.
+If the app is already gone and the log helper is still there, an administrator can run `sudo launchctl bootout system/org.ratecue.logfeed`, then `sudo rm /Library/LaunchDaemons/org.ratecue.logfeed.plist` and `sudo rm -r "/Library/Application Support/RateCue"`.
 
 That removes the app. To also remove its settings, its status file, the stream labels it keeps and its permission grants, run these in Terminal:
 
@@ -217,6 +222,8 @@ tccutil reset All org.damon.BitStreamManager
 
 Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if you want a different one.
 
+RateCue Remote's helper is a program of its own, and stays. [Its page](https://github.com/troylefevre65/RateCue-Remote/blob/main/INSTALL.md#removing) says how it is removed.
+
 ## If something goes wrong
 
 - **macOS says it could not verify RateCue.** That is a download before 0.9.4, which is not notarized. Dismiss the message, open **System Settings → Privacy & Security**, scroll down to the note that RateCue was blocked, click **Open Anyway**, and confirm. You do this once. If your account on the Mac is not an administrator, macOS asks for credentials along the way, and you may have to do it from an administrator account, as two lines below. From 0.9.4 the download is notarized and this should not come up. If it does, check the download as in [Checking the download](#checking-the-download-optional).
@@ -234,7 +241,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.11.6.zip
+shasum -a 256 ~/Downloads/RateCue-*.zip
 ```
 
 Compare the result with the SHA-256 on the release page.
