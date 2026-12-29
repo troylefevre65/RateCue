@@ -23,8 +23,9 @@ struct VirtualDACListenerTests {
 
     /// A write for a track can be on its way when the listener skips on, and reaches the device once the next one plays. That
     /// one is held against the device as it is then, also where it had the right format before: the third track is in the
-    /// format of the first here, or in one of its own.
-    @Test(arguments: [DeviceProfile.a, .slowAnswer, .b], [44_100, 48_000])
+    /// format of the first here, or in one of its own. C gives its old format until it is done, some time after Music has it
+    /// back: that Music is on the device again does not say that the write has arrived.
+    @Test(arguments: [DeviceProfile.a, .c, .slowAnswer, .b], [44_100, 48_000])
     func aSkipInATracksFirstMomentsIsFollowed(_ profile: DeviceProfile, rate: Int) async {
         for milliseconds in stride(from: 0, through: 500, by: 20) {
             let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [
@@ -41,6 +42,31 @@ struct VirtualDACListenerTests {
             #expect(bench.problems == [], "\(milliseconds) ms into the track")
             await Task.yield()
         }
+    }
+
+    /// The same where the device is there only after RateCue has stopped waiting for it. Music gives no answer while it goes to
+    /// the third track, so the write for the second goes out with little of its half second left, and that is over before a
+    /// device that takes 0.3 s or more has changed. The third track is held against the old format by then. The moment at which
+    /// this happens depends on how quickly Music answers, so the skip is moved by the step.
+    @Test(arguments: [0.3, 0.45, 0.7], [0.01, 0.02, 0.03])
+    func aDeviceThatComesAfterTheWaitIsSeen(takes: TimeInterval, answerTakes: TimeInterval) async {
+        let profile = DeviceProfile.a.named("A, \(takes) s") { $0.changeTime = takes }
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 180, through: 460, by: 20) {
+            let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24, length: 20), track("two", 96_000, 24), track("three", 44_100, 24)
+            ])
+            bench.music.timing.answerTakes = answerTakes
+            bench.start()
+            #expect(bench.runTo("two", and: Double(milliseconds) / 1_000))
+            bench.tell { $0.skip() }
+            if !bench.runTo("three", and: 5) || !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds into the track")
+        #expect(problems == [])
     }
 
     // MARK: Another stream inside a track
@@ -364,16 +390,16 @@ struct VirtualDACListenerTests {
 
     /// Music logs a skip and does not carry it out, and the track plays on. Another one in that track's last seconds goes
     /// to the track Music has made ready by then, and the device is set for it. Music makes it ready 45 seconds into the
-    /// track, and may have ignored the first skip just before that.
-    @Test(arguments: [nil, 300], [20, 43.5])
-    func aSkipThatMusicIgnoredDoesNotHideALaterOne(lead: Int?, ignoredAt: TimeInterval) {
+    /// track, and may have ignored the first skip just before that. Or the second skip comes just after it.
+    @Test(arguments: [nil, 300], [(20, 55), (43.5, 55), (20, 47)])
+    func aSkipThatMusicIgnoredDoesNotHideALaterOne(lead: Int?, _ skips: (ignoredAt: TimeInterval, at: TimeInterval)) {
         let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
             track("one", 44_100, 16, length: 60), track("two", 96_000, 24, length: 60), track("three", 48_000, 24)
         ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
         bench.start()
-        #expect(bench.runTo("two", and: ignoredAt))
+        #expect(bench.runTo("two", and: skips.ignoredAt))
         bench.tell { $0.skip(isCarriedOut: false) }
-        bench.run(55 - ignoredAt)
+        bench.run(skips.at - skips.ignoredAt)
         #expect(bench.isAligned)
         bench.tell { $0.skip() }
         #expect(bench.runTo("three", and: 6))

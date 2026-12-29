@@ -35,8 +35,8 @@ public struct AppliedDecoderEvidence: Equatable {
     }
 }
 
-/// A write that was given up with its track after it had gone out, as at a skip in a track's first moments. The
-/// device still comes to its format, and the track that plays may have been weighed before that.
+/// A write that went out and was no longer waited for as the device came to its format: it was given up with its track, as at
+/// a skip in a track's first moments, or its deadline was over. The track that plays may have been weighed before that.
 public struct LateWrite: Equatable {
     let device: String
     let rate: Int

@@ -219,7 +219,7 @@ extension SwitcherHost {
             if outcome.pausedAt != nil, outcome.resumedAt == nil {
                 self.appendLog("MIDI Setup Switcher: Music was paused for the switch and did not start again; press Play.")
             }
-            if wasCancelled, outcome.disposition == .submitted {
+            if outcome.disposition == .submitted, wasCancelled || !outcome.isAt(request) {
                 self.lateWrite = LateWrite(
                     device: preferred.uid, rate: request.rate, depth: request.depth, givenUpAt: self.uptime
                 )

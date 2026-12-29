@@ -531,6 +531,11 @@ public enum MIDISetupSwitcher {
         /// For a pause aimed at the track's end: how much of the track was left, and whether Music was
         /// moved to the end before it was started again.
         public var trackEnd: TrackEndHold.Report? = nil
+
+        /// Whether the device was at the format of the request as it was last asked.
+        func isAt(_ request: MIDISetupSwitchRequest) -> Bool {
+            readback?.rate == request.rate && (request.depth == nil || readback?.depth == request.depth)
+        }
     }
 
     /// Pauses Music for the length of a write made ahead of playback, so nothing plays while the device
