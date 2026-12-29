@@ -147,7 +147,9 @@ extension SwitcherHost {
                 decoderTracker.releaseItemGoneTo(at: lastPlayingTrackSeenAt, recordedFor: earlier)
             }
             lastPlayingTrackID = trackID
-            lastPlayingTrackSeenAt = wallClock.addingTimeInterval(-max(0, uptime - sample.at))
+            let seenAt = wallClock.addingTimeInterval(-max(0, uptime - sample.at))
+            lastPlayingTrackSeenAt = seenAt
+            decoderTracker.recordItemStartedAnew(for: trackID, byLookBegunAt: seenAt)
         }
         let hasBegunAgain = hasBegunAgain(sample, look.changeHold)
         let playbackChanged = playbackChanged(sample, pid: pid, look.changeHold)

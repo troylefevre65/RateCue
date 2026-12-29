@@ -89,6 +89,12 @@ struct VirtualDACQuickDeedTests {
             bench.run(3)
             if bySkip { bench.tell { $0.skip() } }
             #expect(bench.runTo("two"))
+            // The look that finds both streams sets the device for the better one there and then. The look after it comes
+            // nearly half a second later, that much further into the track.
+            if moment <= 0.1 {
+                bench.run(moment + 0.5)
+                #expect(bench.writes.last?.rate == 192_000)
+            }
         }
         #expect(found == [])
     }
@@ -112,6 +118,27 @@ struct VirtualDACQuickDeedTests {
                 bench.run(0.2)
                 bench.tell { $0.seek(to: 8) }
             }
+        }
+        #expect(found == [])
+    }
+
+    /// A skip that is taken back at once, and a move along the track as it starts over. No look has shown the track between, and the
+    /// position says nothing of when this one began again. Its new item is of the same entry of Music's queue. On a slow connection
+    /// the next track does not begin at all, and what the device was given for it is taken back as this one starts over.
+    @Test(arguments: [nil, 300], [0.22, 1.1])
+    func aTrackGoneBackToAtOnceIsFollowedWhereverItIsMoved(lead: Int?, connection: TimeInterval) async {
+        let tracks = [track("one", 88_200, 24), track("two", 48_000, 16)]
+        let found = await wrong(over: stride(from: 400, through: 1_300, by: 20), tracks: tracks, lead: lead) {
+            $0.skipToBuffering = connection
+        } deeds: { bench, moment in
+            bench.run(20)
+            bench.tell { $0.skip() }
+            bench.run(0.285)
+            bench.tell { $0.back() }
+            bench.run(moment)
+            bench.tell { $0.seek(to: 15) }
+            bench.run(1.2)
+            #expect(bench.isAligned)
         }
         #expect(found == [])
     }

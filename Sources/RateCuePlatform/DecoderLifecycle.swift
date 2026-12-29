@@ -1133,6 +1133,18 @@ public struct DecoderLifecycleTracker: Sendable {
         if let heardSince { lifecycles[index].heardSince = heardSince }
     }
 
+    /// Records the item that began last as `trackID`'s, where it is of the same entry of Music's queue as one recorded for that
+    /// track: Music has started the track over, with another item, as it does for a skip that is taken back at once. An entry is
+    /// one track for as long as it lasts.
+    ///
+    /// The looks need not have shown the track that came between. And the position can say nothing of when the item began: the
+    /// listener can have moved along the track since. `lookBegan` is when a look began that shows the track playing.
+    public mutating func recordItemStartedAnew(for trackID: String, byLookBegunAt lookBegan: Date) {
+        guard let latest = begunLast, latest.trackID == nil, latest.firstReport!.at <= lookBegan,
+              beganAnew(trackID) else { return }
+        attribute(latest.tag, to: trackID)
+    }
+
     /// Lets go of the item that Music's latest command led to, when it was recorded for `trackID`, the track before,
     /// and began when the track did that is shown now. `start` is when that one began: by the position Music gives
     /// with it, as of `now`, or no earlier than the last look that showed the track before.
@@ -1669,14 +1681,18 @@ public struct DecoderLifecycleTracker: Sendable {
         }
     }
 
-    /// True when the item that began last is of the same entry of Music's queue as one recorded for `trackID`: Music has
-    /// started that track over, with another item. An entry is one track for as long as it lasts.
+    /// True when the item that began last is recorded for `trackID`, or is of the same entry of Music's queue as one that
+    /// is: Music has started that track over, with another item. An entry is one track for as long as it lasts.
     public func beganAnew(_ trackID: String) -> Bool {
-        let prepared = preparedNext(now: .distantFuture)?.lifecycle
-        let latest = lifecycles.filter { $0.trackID == nil && $0.tag != prepared && $0.firstReport != nil }
-            .max { $0.firstReport!.at < $1.firstReport!.at }
-        guard let latest, let entry = Self.queueEntry(of: latest.tag)?.code else { return false }
+        guard let latest = begunLast, let entry = Self.queueEntry(of: latest.tag)?.code else { return false }
         return lifecycles.contains { $0.trackID == trackID && Self.queueEntry(of: $0.tag)?.code == entry }
+    }
+
+    /// The item that began last, of all but the one Music holds ready behind the item playing.
+    private var begunLast: Lifecycle? {
+        let prepared = preparedNext(now: .distantFuture)?.lifecycle
+        return lifecycles.filter { $0.tag != prepared && $0.firstReport != nil }
+            .max { $0.firstReport!.at < $1.firstReport!.at }
     }
 
     /// True when the item is the one Music holds ready behind the item playing. Its records mark no
