@@ -178,6 +178,8 @@ public protocol SwitcherHost: AnyObject {
     var midiSetupStatus: String? { get set }
     /// The track and format last written, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)? { get set }
+    /// The item of Music's queue that RateCue has set the device for, or has left it for.
+    var answeredLifecycle: String? { get set }
     /// A write that was given up and that the device may still come to.
     var lateWrite: LateWrite? { get set }
     var depthRoom: DepthRoom { get set }

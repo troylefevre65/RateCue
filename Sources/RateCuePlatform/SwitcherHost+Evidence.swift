@@ -109,6 +109,7 @@ extension SwitcherHost {
         levelTracker = MusicLevelTracker()
         musicErrorPause = MusicErrorPause()
         appliedDecoderEvidence = nil
+        answeredLifecycle = nil
         predictiveSwitch = nil
         settlePredictedSwitch("cancelled")
         preparedLifecycle = nil
@@ -230,6 +231,11 @@ extension SwitcherHost {
         // format until then.
         var boundary = now - max(0, wallClock.timeIntervalSince(evidence.since))
         if stepUpSettled == evidence.lifecycle, let released = stepUpReleasedAt { boundary = max(boundary, released) }
+        // A pause can come in a track's first moments, before RateCue has set the device for it or seen that it need not.
+        // The seconds of that pause do not count: the track is weighed as one that begins as it plays on.
+        if answeredLifecycle != evidence.lifecycle, let resumedAt {
+            boundary = max(boundary, now - max(0, wallClock.timeIntervalSince(resumedAt)))
+        }
         considerMIDISetupSwitch(
             rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
             boundary: boundary, trackID: trackID, observedSample: previous, trackRate: reportedRate,

@@ -81,6 +81,11 @@ extension SwitcherHost {
         )
         depthRoom.note(decision, on: preferred)
         if askedFor { listenersChoice.settle(by: decision.reason) }
+        switch decision.reason {
+        case .alreadyAligned, .streamDropped, .roomLater, .tooLate, .unsupportedRate, .unsupportedDevice:
+            answeredLifecycle = lifecycle
+        default: break
+        }
         func report(_ status: String) {
             guard midiSetupStatus != status else { return }
             midiSetupStatus = status
@@ -148,6 +153,7 @@ extension SwitcherHost {
         ) { [weak self] outcome in
             guard let self, self.epoch == candidate.epoch,
                   self.previous?.playback?.trackID == candidate.trackID else { return }
+            if outcome.writeStartedAt != nil { self.answeredLifecycle = lifecycle }
             if outcome.disposition == .submitted, outcome.warning == nil {
                 self.midiSetupWritten = (candidate.trackID, request.summary)
                 self.midiSetupStatus = wait == nil
