@@ -42,6 +42,8 @@ public struct LateWrite: Equatable {
     let rate: Int
     let depth: Int?
     let givenUpAt: TimeInterval
+    /// For one made ahead of a change of tracks: what stands from the moment on when the device is at that format.
+    var ahead: PredictiveSwitch?
 
     /// How long the device is watched for it. The decoder's report of a track counts no longer.
     static let patience: TimeInterval = 2

@@ -69,6 +69,56 @@ struct VirtualDACListenerTests {
         #expect(problems == [])
     }
 
+    /// Nor is a device that takes more than half a second there yet when RateCue stops waiting for a write made ahead of a
+    /// skip. When Music does not carry that skip out, the track plays on, and the device goes back to its format all the same.
+    @Test(arguments: [
+        DeviceProfile.b, .a.named("A, 0.6 s") { $0.changeTime = 0.6 }, .a.named("A, 0.9 s") { $0.changeTime = 0.9 }
+    ], [true, false])
+    func aSlowDeviceIsSetBackWhenTheSkipDoesNotCome(_ profile: DeviceProfile, holds: Bool) async {
+        var wrong: [TimeInterval] = [], problems: [String] = []
+        for seconds in [0.8, 1.5, 3, 12, 30] as [TimeInterval] {
+            let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24, length: 20), track("two", 96_000, 24, length: 60), track("three", 48_000, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = 300; $0.midiSetupPauseDuringSwitch = holds }
+            bench.start()
+            #expect(bench.runTo("two", and: seconds))
+            bench.tell { $0.skip(isCarriedOut: false) }
+            bench.run(1.2)
+            #expect(bench.format?.rate == 48_000, "the device is set for the track skipped to")
+            bench.run(8)
+            if !bench.isAligned { wrong.append(seconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the seconds into the track")
+        #expect(problems == [])
+    }
+
+    /// The same where the listener moves back in a track's last moments, as the device is on its way to the next one's format.
+    /// Music names no track in a pause, and that is no other track.
+    @Test(arguments: [DeviceProfile.b, .a.named("A, 0.6 s") { $0.changeTime = 0.6 }], [true, false])
+    func aSlowDeviceIsSetBackAfterAMoveBack(_ profile: DeviceProfile, pauses: Bool) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 40, through: 400, by: 60) {
+            let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24, length: 20), track("two", 96_000, 24, length: 30), track("three", 48_000, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = 300 }
+            bench.start()
+            #expect(bench.runTo("two", and: 30 - Double(milliseconds) / 1_000))
+            if pauses { bench.tell { $0.pause() }; bench.run(0.5) }
+            bench.tell { $0.seek(to: 5) }
+            if pauses { bench.run(0.5); bench.tell { $0.play() } }
+            bench.run(9)
+            if !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds before the end")
+        #expect(problems == [])
+    }
+
     // MARK: Another stream inside a track
 
     /// Music starts a track in one stream and goes to a better one: the second report sets the device once more, to

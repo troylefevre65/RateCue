@@ -534,11 +534,9 @@ enum VirtualRun {
         return isHidden(begun, in: bench, steps: steps) || bench.music.ignoredSkips.contains { $0.at > earliest && $0.at <= end }
     }
 
-    /// What RateCue says when it has not set the device in time.
-    private static let explained = [
-        "Switch deadline passed", "was not confirmed within the MIDI switch deadline",
-        "Playback, route or device format changed after readback", "Playback continuity was not confirmed", "Could not restore"
-    ]
+    /// What RateCue says when it leaves the device as it is, since the track is too old by now. What it says of a write that was
+    /// not confirmed is no reason for a wrong format: the device can still come to the one it was given, and RateCue looks for that.
+    private static let explained = ["Switch deadline passed"]
 
     private static func beginnings(of bench: Bench) -> [Beginning] {
         var all: [Beginning] = []

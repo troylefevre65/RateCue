@@ -219,7 +219,7 @@ extension SwitcherHost {
             if outcome.pausedAt != nil, outcome.resumedAt == nil {
                 self.appendLog("MIDI Setup Switcher: Music was paused for the switch and did not start again; press Play.")
             }
-            if outcome.disposition == .submitted, wasCancelled || !outcome.isAt(request) {
+            if outcome.disposition == .submitted, wasCancelled || outcome.warning != nil {
                 self.lateWrite = LateWrite(
                     device: preferred.uid, rate: request.rate, depth: request.depth, givenUpAt: self.uptime
                 )
@@ -459,16 +459,24 @@ extension SwitcherHost {
                 // A write that completed is logged once the next track settles it.
                 if self.predictedSwitchRecord?.timing.isPending == false { self.logPredictedSwitchTiming() }
             }
-            if outcome.disposition == .submitted, outcome.warning == nil,
-               let device = outcome.readback.flatMap({ PreparedDevice(before: preferred, room: roomBefore, readback: $0) }) {
-                self.predictiveSwitch = PredictiveSwitch(
-                    lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
-                    device: device, summary: request.summary, onCommand: command != nil,
-                    filePlayerEnd: end.flatMap { $0.fromFilePlayer ? $0.finish : nil }
-                )
+            func prepared(as found: RateReadback) -> PredictiveSwitch? {
+                PreparedDevice(before: preferred, room: roomBefore, readback: found).map { device in
+                    PredictiveSwitch(
+                        lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
+                        device: device, summary: request.summary, onCommand: command != nil,
+                        filePlayerEnd: end.flatMap { $0.fromFilePlayer ? $0.finish : nil }
+                    )
+                }
+            }
+            if outcome.disposition == .submitted, outcome.warning == nil, let ready = outcome.readback.flatMap(prepared) {
+                self.predictiveSwitch = ready
                 if let wait, self.stepUpSettled != wait.lifecycle { self.stepUpWait = wait }
                 self.midiSetupStatus = "Prepared \(request.summary) ahead of the next track; awaiting its decoder report."
             } else {
+                // A device that is slow to change can still come to that format.
+                if outcome.disposition == .submitted {
+                    self.lateWrite?.ahead = prepared(as: RateReadback(rate: request.rate, at: self.uptime, depth: request.depth))
+                }
                 self.midiSetupStatus = "Predicted switch did not complete: "
                     + (outcome.warning ?? "the write was not accepted.")
             }
