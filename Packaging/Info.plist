@@ -16,7 +16,7 @@
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>RateCue reads Music playback state, track identity, sample rate, and the location of authorized local files. Explicit CLI commands can control playback for testing.</string>
+    <string>RateCue reads what Music is playing: which track, its sample rate, the volume, and where a local file is. With Pause Music While the Device Switches on, it pauses Music and starts it again. It can also play, pause or skip when you tell it to, from its command line or through a program you allow to control it.</string>
     <key>RateCueQualifiedLocalOutputs</key><array/>
 </dict>
 </plist>

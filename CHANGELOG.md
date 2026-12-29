@@ -11,6 +11,7 @@ After some skips and pauses, several quick ones in a row among them, and where a
 ### Changed
 
 - **For developers: the MIDI Setup Switcher can be tested as a whole.** The code that decides about the device was part of the menu app, where no test reaches. It is in the library `RateCuePlatform` now, and the app is its host (`SwitcherHost`). The move changed nothing of what RateCue does. A test can run it against a made-up device and a made-up Music, on a clock of its own, with no DAC and no Music on the Mac ([issue #132](https://github.com/troylefevre65/RateCue/issues/132)). `sh Scripts/virtual-dac.sh` makes thousands of cases from seeds, or takes what StreamWatch recorded, and reports what became of each. The [developer and engineer guide](DEVELOPER-ENGINEER.md#a-made-up-device) says how.
+- **What macOS asks about Music says all that RateCue can do with it.** With **Pause Music While the Device Switches** on, RateCue pauses Music and starts it again. And it can play, pause or skip when you tell it to, from its command line or through a program you allow to control it. The question said that only in part. RateCue does nothing new with Music.
 
 ### Fixed
 

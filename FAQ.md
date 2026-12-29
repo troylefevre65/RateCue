@@ -217,7 +217,7 @@ Use RateCue if you want to see what Apple Music is playing, and how sure the app
 
 ### What permissions does RateCue ask for?
 
-- **Automation, for Music:** needed. This is how RateCue reads what Music is playing.
+- **Automation, for Music:** needed. This is how RateCue reads what Music is playing. It is also how it pauses Music while your DAC switches, if you turn that option on.
 - **Accessibility:** needed only for the optional readers of Music's Lossless panel, such as **Automatically Read Music Panel**. Some versions of macOS give this access in a different place in System Settings.
 
 The [installation guide](INSTALL.md#what-macos-will-ask-for) has the details.
