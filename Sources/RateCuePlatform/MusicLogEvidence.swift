@@ -64,7 +64,8 @@ public struct MusicPlaybackLogAnchor: Sendable {
     private var startedAt: Date?
     private var interrupted = false
     private var lastPosition: Double?
-    private var lastPlayingAt: Date?
+    /// When the track was last seen, playing or paused.
+    private var lastSeenAt: Date?
 
     public init() {}
 
@@ -82,19 +83,19 @@ public struct MusicPlaybackLogAnchor: Sendable {
             let resumedFromBeginning = interrupted && position < 1 && (lastPosition ?? position) >= 1
             if restarted || self.trackID != trackID || startedAt == nil || resumedFromBeginning {
                 var start = at.addingTimeInterval(-position)
-                // Music can show a new track before it resets the position. The new track cannot have
-                // started before the moment another track was last seen playing without interruption.
-                if !restarted, !interrupted, let previous = self.trackID, previous != trackID,
-                   let lastPlayingAt, lastPlayingAt <= at {
-                    start = max(start, lastPlayingAt)
+                // Music can show a new track before it resets the position. The new track cannot have started before
+                // the moment another track was last seen, be it playing or paused.
+                if !restarted, let previous = self.trackID, previous != trackID, let lastSeenAt, lastSeenAt <= at {
+                    start = max(start, lastSeenAt)
                 }
                 self.trackID = trackID
                 startedAt = start
             }
             lastPosition = position
-            lastPlayingAt = at
+            lastSeenAt = at
             interrupted = false
         case .paused, .stopped:
+            if let trackID, playback.pausedIn == trackID { lastSeenAt = at }
             interrupted = true
         }
     }

@@ -34,6 +34,14 @@ public struct PlaybackSample: Sendable {
         )
     }
 
+    /// The same look, with the devices as a later one found them. When that one could not read them they stay.
+    func with(outputs later: [OutputDevice]?) -> PlaybackSample {
+        PlaybackSample(
+            outputs: later ?? outputs, playback: playback, format: format, route: route, message: message, at: at,
+            rateKept: rateKept, refused: refused
+        )
+    }
+
     public static func collect(
         pid: pid_t?, automation: Bool, folder: URL?, checkPermission: Bool = false, includeRateEstimate: Bool = false,
         keepingRateOf before: Playback? = nil

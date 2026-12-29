@@ -1440,10 +1440,11 @@ struct TwoPlayerTests {
         #expect(attributed == ingested + 1)
         // Asked again on every pass: the same item for the same track changes nothing.
         tracker.attribute(Self.started, to: "first")
-        tracker.noteRateAgreement(Self.started, trackID: "other")
+        tracker.noteRateAgreement(Self.started, trackID: "other", trackRate: 48_000)
+        tracker.noteRateAgreement(Self.started, trackID: "first", trackRate: 44_100)
         #expect(tracker.revision == attributed)
-        tracker.noteRateAgreement(Self.started, trackID: "first")
-        tracker.noteRateAgreement(Self.started, trackID: "first")
+        tracker.noteRateAgreement(Self.started, trackID: "first", trackRate: 48_000)
+        tracker.noteRateAgreement(Self.started, trackID: "first", trackRate: 48_000)
         #expect(tracker.revision == attributed + 1)
         // A prepared item recorded with the start of its track, then asked again with the same.
         tracker.attribute(Self.prepared, to: "second", heardSince: Self.t("17:23:05.000"))

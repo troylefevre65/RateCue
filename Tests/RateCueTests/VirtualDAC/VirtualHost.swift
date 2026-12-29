@@ -80,6 +80,7 @@ final class VirtualHost: SwitcherHost {
     var resumedAt: Date?
     var pauses = SeenPauses()
     var lastPlayingTrackID: String?
+    var lastPlayingTrackSeenAt: Date?
     var trackArrival: (trackID: String, sampleAt: TimeInterval, timing: TrackChangeTiming)?
     var decoderEvidenceMemo: DecoderEvidenceMemo?
     var appliedDecoderEvidence: AppliedDecoderEvidence?
@@ -339,6 +340,7 @@ final class VirtualHost: SwitcherHost {
             if decoderProcessID != nil {
                 forgetEvidence()
                 lastPlayingTrackID = nil
+                lastPlayingTrackSeenAt = nil
                 resumedAt = nil
             }
             decoderProcessID = pid

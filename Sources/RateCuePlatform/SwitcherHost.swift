@@ -194,6 +194,8 @@ public protocol SwitcherHost: AnyObject {
     var pauses: SeenPauses { get set }
     /// The track that was last seen playing.
     var lastPlayingTrackID: String? { get set }
+    /// When the look began that last saw it play.
+    var lastPlayingTrackSeenAt: Date? { get set }
     /// The first sight of the track now showing, when it followed another while music played.
     var trackArrival: (trackID: String, sampleAt: TimeInterval, timing: TrackChangeTiming)? { get set }
     /// The decoder evidence for the sample in hand, worked out once for each state of the tracker.

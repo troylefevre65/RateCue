@@ -310,9 +310,14 @@ struct DolbyAtmosTests {
         #expect(losslessLast.upcomingDolbyAtmos(now: Self.at(10)) == nil)
 
         // Buffering comes before queueing, for either kind.
-        let buffered = tracker([Self.atmosBuffered("B", 5), Self.queued("C", 8, 96_000, 24)])
+        let buffered = tracker([Self.atmosQueued("B", 3), Self.queued("C", 4, 96_000, 24), Self.atmosBuffered("B", 5)])
         #expect(buffered.upcomingDolbyAtmos(now: Self.at(10))?.stage == .prebuffered)
         #expect(buffered.upcoming(now: Self.at(10)) == nil)
+        // But for an item that Music makes after the buffering, from 0.11.6 on: the buffered one was then not the next to
+        // play in any of 67 cases in a month's records.
+        let madeSince = tracker([Self.atmosQueued("B", 3), Self.atmosBuffered("B", 5), Self.queued("C", 8, 96_000, 24)])
+        #expect(madeSince.upcoming(now: Self.at(10))?.lifecycle == "C")
+        #expect(madeSince.upcomingDolbyAtmos(now: Self.at(10)) == nil)
 
         // Music changes the item playing from lossless to its Dolby Atmos stream.
         let changing = tracker([Self.atmosBuffered("A", 30)])

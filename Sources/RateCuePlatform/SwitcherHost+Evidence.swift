@@ -202,8 +202,10 @@ extension SwitcherHost {
         // Music's track rate vouches for an item once, when the item is confirmed for the track. That is asked at each
         // look and not only as a report is weighed: the look that weighs it can be one that may not record the item yet,
         // and only an item that was vouched for is followed when Music goes on to another stream inside the track.
-        if evidence.report.rate == reportedRate, evidence.corroborated {
-            decoderTracker.noteRateAgreement(evidence.lifecycle, trackID: trackID)
+        if decoderTracker.noteRateAgreement(evidence.lifecycle, trackID: trackID, trackRate: reportedRate),
+           evidence.report.rate != reportedRate {
+            // An earlier stream of the item vouches for it, and the one that plays now is followed from here on.
+            return applyDecoderEvidence()
         }
         let applied = AppliedDecoderEvidence(context: context, lifecycle: evidence.lifecycle, report: evidence.report)
         guard applied != appliedDecoderEvidence else { return }
