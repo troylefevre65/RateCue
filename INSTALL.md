@@ -39,7 +39,7 @@ Turn on **Presentation Mode** in the RateCue menu. While Music is playing, the d
 
 | Permission | When | What it is for |
 |---|---|---|
-| Automation (Music) | The first time you turn on **Monitor Apple Music** | Reading the playback state and each track's sample rate from Music |
+| Automation (Music) | The first time you turn on **Monitor Apple Music** | Reading what Music is playing: which track, its sample rate, the volume, and where a local file is. Pausing Music and starting it again, only with **Pause Music While the Device Switches** on. And playing, pausing or skipping when you tell RateCue to, in Terminal or through a program you allow to control it |
 | Accessibility. On macOS 27.3 it is given [another way](#accessibility-access-on-macos-273) | Only if you turn on **Music Evidence → Automatically Read Music Panel (Beta)** | Reading the format shown in Music's own Lossless panel |
 
 To confirm a format RateCue reads Music's decoder reports from the system log, and macOS lets only an administrator account read that log. macOS does not ask about this, and there is nothing to grant. From an administrator account it works as it is. From a standard account every reading stays an amber estimate until you install the log helper, described next.

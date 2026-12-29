@@ -112,12 +112,18 @@ public enum UpdateCheck {
 
     public typealias Transport = @Sendable (URLRequest) -> Result<Response, Failure>
 
+    /// The language the request names, whatever the Mac is set to. Left to itself the system names the languages of
+    /// the Mac, in the listener's order.
+    static let language = "en"
+
     /// The whole of what is sent: a request for the public release list, with the running version as
-    /// the user agent GitHub requires. No cookie, no account, nothing about Music or the device.
+    /// the user agent GitHub requires, and with the one language. No cookie, no account, nothing about
+    /// Music, the device or the Mac.
     public static func request(current: ReleaseVersion) -> URLRequest {
         var request = URLRequest(url: listURL, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: timeout)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("RateCue/\(current)", forHTTPHeaderField: "User-Agent")
+        request.setValue(language, forHTTPHeaderField: "Accept-Language")
         request.httpShouldHandleCookies = false
         return request
     }
@@ -156,6 +162,8 @@ public enum UpdateCheck {
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
         configuration.httpShouldSetCookies = false
+        // For a request that does not say it itself. What a request says goes over this.
+        configuration.httpAdditionalHeaders = ["Accept-Language": language]
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout + 5
         let session = URLSession(configuration: configuration)

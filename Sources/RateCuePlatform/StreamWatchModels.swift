@@ -61,6 +61,13 @@ public struct ModelProfile: Codable, Equatable, Sendable, Identifiable {
     public static let outputTokensPerCycleUpperBound = 57_000
 
     public var host: String? { URLComponents(string: baseURL)?.host }
+
+    /// True when both are at the same host, whatever the port, the path and the model. A saved key belongs to the host
+    /// it was saved for.
+    public func isAtTheHost(of other: ModelProfile) -> Bool {
+        guard let host = host?.lowercased(), !host.isEmpty else { return false }
+        return host == other.host?.lowercased()
+    }
     public var reach: ModelReach { Self.reach(ofBaseURL: baseURL) }
 
     public var cyclesPerDayUpperBound: Int { 86_400 / max(1, cyclePauseSeconds) }
@@ -421,7 +428,11 @@ public struct StreamWatchModels: Sendable {
             $0.id != profile.id && $0.name.caseInsensitiveCompare(profile.name) == .orderedSame
         }) else { throw Failure(message: "Another model is already named \(profile.name).") }
         switch key {
-        case .keep: break
+        case .keep:
+            // A saved key belongs to the host it was saved for, and is never carried to another one, whoever saves.
+            if let before = stored.profiles.first(where: { $0.id == profile.id }), !profile.isAtTheHost(of: before) {
+                try keys.setKey(nil, for: profile.id)
+            }
         case .clear: try keys.setKey(nil, for: profile.id)
         case let .set(value):
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)

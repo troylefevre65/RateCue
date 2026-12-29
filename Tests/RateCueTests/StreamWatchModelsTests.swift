@@ -515,6 +515,57 @@ struct StreamWatchModelsTests {
         #expect(fixture.models.profile(named: "Spare")?.reach == .internet)
     }
 
+    /// A saved key belongs to the host it was saved for. An address at another host leaves it behind, from the command
+    /// line as in Edit Model, and whoever saves.
+    @Test func aSavedKeyIsNotCarriedToAnotherHost() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        try fixture.installAgent("LOG_SCOPE = ENV('LOG_SCOPE', '')\n")
+        let developer = StreamWatchDeveloper(homeDirectory: fixture.home, userID: 501, runner: fixture.endpoint.run)
+        func run(_ args: String..., key: String? = nil) throws -> Int32 {
+            try RateCueCLI.modelCommand(args, developer: developer, models: fixture.models, readKey: { key })
+        }
+        let hosted = "https://api.openai.com/v1"
+        let added = try run(
+            "add", "--name", "Spare", "--url", hosted, "--model", "b-model", "--key-stdin", "--allow-internet", key: "sk-test-1"
+        )
+        #expect(added == 0)
+        let spare = try #require(fixture.models.profile(named: "Spare"))
+
+        // The same host, with another path, another port and another model: the key stays.
+        #expect(try run("edit", "Spare", "--url", "https://API.openai.com:8443/v2", "--model", "a-model", "--allow-internet") == 0)
+        #expect(try fixture.keys.key(for: spare.id) == "sk-test-1")
+        // Another host: it does not go there.
+        #expect(try run("edit", "Spare", "--url", "https://openrouter.ai/api/v1", "--allow-internet") == 0)
+        #expect(fixture.models.profile(named: "Spare")?.baseURL == "https://openrouter.ai/api/v1")
+        #expect(try fixture.keys.key(for: spare.id) == nil)
+        // A key that comes with the new address is that host's.
+        #expect(try run("edit", "Spare", "--url", hosted, "--key-stdin", "--allow-internet", key: "sk-test-2") == 0)
+        #expect(try fixture.keys.key(for: spare.id) == "sk-test-2")
+
+        // Whoever saves: the store itself does not keep a key for another host.
+        var moved = try #require(fixture.models.profile(named: "Spare"))
+        moved.baseURL = "http://127.0.0.1:8080/v1"
+        try fixture.models.save(moved)
+        #expect(try fixture.keys.key(for: spare.id) == nil)
+
+        // The model in use: the agent's settings get the new address without the key of the old one.
+        #expect(try run("edit", "local-model", "--key-stdin", key: "sk-test-3") == 0)
+        #expect(try fixture.environment()["LLM_API_KEY"] == "sk-test-3")
+        #expect(try run("edit", "local-model", "--url", "http://10.0.0.9:8080/v1") == 0)
+        #expect(try fixture.environment()["LLM_BASE_URL"] == "http://10.0.0.9:8080/v1")
+        #expect(try fixture.environment()["LLM_API_KEY"] == StreamWatchModels.placeholderKey)
+        #expect(!(try String(contentsOf: fixture.environmentURL, encoding: .utf8)).contains("sk-test-3"))
+        #expect(fixture.models.state().keyed.isEmpty)
+
+        // What the same host is: the name alone, in any capitals. A name that only ends alike is another host.
+        let one = ModelProfile(name: "One", baseURL: "https://api.example.com/v1", model: "m")
+        #expect(one.isAtTheHost(of: ModelProfile(name: "Two", baseURL: "https://API.Example.com:8443/other", model: "n")))
+        #expect(!one.isAtTheHost(of: ModelProfile(name: "Two", baseURL: "https://api.example.org/v1", model: "m")))
+        #expect(!one.isAtTheHost(of: ModelProfile(name: "Two", baseURL: "https://example.com/v1", model: "m")))
+        #expect(!ModelProfile(name: "None", baseURL: "", model: "m").isAtTheHost(of: ModelProfile(name: "None", baseURL: "", model: "m")))
+    }
+
     @Test func theAutomationInterfaceNeverAsksAHostedEndpointOrNamesItsHost() throws {
         let fixture = try Fixture(environment: "LLM_BASE_URL=https://api.openai.com/v1\nLLM_API_KEY=sk-open-1\nLLM_MODEL=a-model\n")
         defer { fixture.remove() }

@@ -80,10 +80,38 @@ struct UpdateCheckTests {
         #expect(request.url?.absoluteString == "https://api.github.com/repos/troylefevre65/RateCue/releases?per_page=20")
         #expect(request.httpMethod == "GET")
         #expect(request.httpBody == nil)
-        #expect(request.allHTTPHeaderFields == ["Accept": "application/vnd.github+json", "User-Agent": "RateCue/0.3.0"])
+        #expect(request.allHTTPHeaderFields == [
+            "Accept": "application/vnd.github+json", "User-Agent": "RateCue/0.3.0", "Accept-Language": "en"
+        ])
         #expect(!request.httpShouldHandleCookies)
         #expect(request.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
         #expect(request.timeoutInterval == 15)
+    }
+
+    /// What leaves the Mac, read by a listener on this Mac in GitHub's place. The system adds nothing of the Mac to it:
+    /// one language whatever the Mac is set to, the program and its version alone, and no cookie.
+    @Test func whatIsSentNamesOneLanguageAndNothingOfTheMac() throws {
+        let listener = try OneRequest()
+        var request = UpdateCheck.request(current: try Self.version("0.3.0"))
+        request.url = URL(string: "http://127.0.0.1:\(listener.port)/repos/troylefevre65/RateCue/releases?per_page=20")
+        let answer = UpdateCheck.send(request)
+        let sent = try #require(listener.request())
+        var headers: [String: [String]] = [:]
+        for line in sent.components(separatedBy: "\r\n").dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            headers[line[..<colon].lowercased(), default: []].append(value)
+        }
+        #expect(sent.hasPrefix("GET /repos/troylefevre65/RateCue/releases?per_page=20 HTTP/1.1\r\n"))
+        #expect(headers["accept-language"] == ["en"])
+        #expect(headers["user-agent"] == ["RateCue/0.3.0"])
+        #expect(headers["accept"] == ["application/vnd.github+json"])
+        #expect(headers["cookie"] == nil)
+        guard case let .success(response) = answer else {
+            Issue.record("the listener was not answered: \(answer)")
+            return
+        }
+        #expect(response.status == 200)
     }
 
     @Test func newestReleaseInGitHubsListIsComparedWithTheRunningVersion() throws {
@@ -260,5 +288,68 @@ struct UpdateCheckTests {
 
         let keys = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(available)) as? [String: Any]).keys
         #expect(keys.sorted() == ["currentVersion", "newestVersion", "page", "updateAvailable"])
+    }
+}
+
+/// Listens on this Mac for one request, keeps what it was sent, and answers with an empty list.
+private final class OneRequest: @unchecked Sendable {
+    let port: UInt16
+    private let listening: Int32
+    private let lock = NSLock()
+    private var text: String?
+    private let done = DispatchSemaphore(value: 0)
+
+    init() throws {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { throw POSIXError(.EIO) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { raw in
+                bind(descriptor, raw, length) == 0 && listen(descriptor, 1) == 0 && getsockname(descriptor, raw, &length) == 0
+            }
+        }
+        guard bound else {
+            close(descriptor)
+            throw POSIXError(.EADDRNOTAVAIL)
+        }
+        listening = descriptor
+        port = UInt16(bigEndian: address.sin_port)
+        Thread.detachNewThread { [self] in serve() }
+    }
+
+    private func serve() {
+        defer {
+            close(listening)
+            done.signal()
+        }
+        // Nobody may come: the test then ends without an answer, and not never.
+        var waiting = pollfd(fd: listening, events: Int16(POLLIN), revents: 0)
+        guard poll(&waiting, 1, 10_000) == 1 else { return }
+        let client = accept(listening, nil, nil)
+        guard client >= 0 else { return }
+        defer { close(client) }
+        var received = Data(), buffer = [UInt8](repeating: 0, count: 4_096)
+        while received.range(of: Data("\r\n\r\n".utf8)) == nil {
+            let count = read(client, &buffer, buffer.count)
+            guard count > 0 else { break }
+            received.append(buffer, count: count)
+        }
+        lock.lock()
+        text = String(decoding: received, as: UTF8.self)
+        lock.unlock()
+        let answer = Array("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]".utf8)
+        _ = write(client, answer, answer.count)
+    }
+
+    /// What was sent, once it was.
+    func request() -> String? {
+        _ = done.wait(timeout: .now() + 12)
+        lock.lock()
+        defer { lock.unlock() }
+        return text
     }
 }

@@ -2673,7 +2673,7 @@ RateCue and the MCP adapter can be started through a link, such as the one Strea
 | `developer model check` | Ask the endpoint in use whether it answers and offers the model, as **Check Model Endpoint** does. Returns JSON with `readiness` (`ready`, `notConfigured`, `notChecked`, `keyRefused`, `unreachable`, `modelNotOffered`) and exits 0 only when it is `ready`. `notChecked` means the agent's settings name a model and no endpoint address, so there was nothing to ask. A hosted endpoint is asked too, because a person ran the command. |
 | `developer model list` | List the models saved for the StreamWatch agent, where each one runs, and which is in use. Never prints a key. |
 | `developer model add --name <name> --url <endpoint> --model <id>` | Save a model. `--key-stdin` reads an API key from standard input, and `--anthropic-login` signs in with the Anthropic CLI's login, with no key stored; `--disable-thinking on`, `--cycle-pause <seconds>`; `--allow-internet` is required for a hosted endpoint. |
-| `developer model edit <name> [options]` | Change a saved model, as **Edit Model…** does: `--name <new-name>`, `--url`, `--model`, `--disable-thinking on\|off`, `--cycle-pause <seconds>`, and one of `--key-stdin`, `--clear-key` or `--anthropic-login`. Only what is named changes. The model in use is written to the agent's settings again and the agent is restarted if it is running. `--allow-internet` is required for a hosted endpoint. |
+| `developer model edit <name> [options]` | Change a saved model, as **Edit Model…** does: `--name <new-name>`, `--url`, `--model`, `--disable-thinking on\|off`, `--cycle-pause <seconds>`, and one of `--key-stdin`, `--clear-key` or `--anthropic-login`. Only what is named changes, but for the key: it stays with the host it was saved for, so `--url` to another host removes it, from 0.11.6 on, as **Edit Model…** does. The model in use is written to the agent's settings again and the agent is restarted if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model use <name>` | Point the agent at a saved model and restart it if it is running. `--allow-internet` is required for a hosted endpoint. |
 | `developer model models <name>` | List the models that endpoint offers. |
 | `developer model remove <name>` | Delete a saved model and its key. The one in use cannot be removed. |
@@ -3002,9 +3002,10 @@ RateCue can say whether a newer release is published. It cannot update itself: n
 https://api.github.com/repos/troylefevre65/RateCue/releases?per_page=20
 Accept: application/vnd.github+json
 User-Agent: RateCue/<version>
+Accept-Language: en
 ```
 
-It is sent in an ephemeral `URLSession` with no cookie store, cache or credential store, and it times out after 15 seconds. GitHub sees the network address the request comes from and the running version. Nothing about the listener, Music, the library or the device is sent, and nothing but this request is sent to anyone. Outside Developer Mode it is the only network request RateCue makes.
+It is sent in an ephemeral `URLSession` with no cookie store, cache or credential store, and it times out after 15 seconds. It names the one language whatever the Mac is set to, from 0.11.6 on. GitHub sees the network address the request comes from and the running version. Nothing about the listener, Music, the library or the device is sent, and nothing but this request is sent to anyone. Outside Developer Mode it is the only network request RateCue makes.
 
 **Why the list and not `releases/latest`.** GitHub's `releases/latest` leaves out pre-releases, and every RateCue preview is published as one. On December 4, 2026, with 0.2.1 and 0.3.0 published, it answered 404. So RateCue reads the list and chooses for itself.
 

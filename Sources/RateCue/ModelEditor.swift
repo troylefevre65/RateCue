@@ -77,7 +77,7 @@ final class ModelEditor: NSObject, NSTextFieldDelegate, NSComboBoxDelegate {
             return nil
         }
         // A saved key belongs to the host it was saved for. It is never carried to another one.
-        let sameHost = existing != nil && existing?.host == profile.host
+        let sameHost = existing.map { profile.isAtTheHost(of: $0) } ?? false
         if useLogin { return Outcome(profile: profile, key: .clear, use: use) }
         if profile.reach == .internet, typed.isEmpty, !(hasSavedKey && sameHost) {
             show(error: "A hosted endpoint needs an API key.")
