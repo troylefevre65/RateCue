@@ -124,6 +124,52 @@ struct VirtualDACSkipTests {
         #expect(problems == [])
     }
 
+    /// Music logs a skip now and then and plays on. In a track's first moments nothing in its log says so, but that it orders no
+    /// other item within the time it needs for that.
+    @Test(arguments: [nil, 300], [DeviceProfile.a, .c])
+    func aTrackIsFollowedWhereMusicIgnoresASkipInItsFirstMoments(lead: Int?, profile: DeviceProfile) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 1_000, by: 20) {
+            let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24), track("two", 96_000, 24), track("three", 48_000, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+            bench.start()
+            #expect(bench.runTo("two", and: Double(milliseconds) / 1_000))
+            bench.tell { $0.skip(isCarriedOut: false) }
+            bench.run(8)
+            #expect(bench.music.track?.id == "two")
+            if !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the track's start to the skip")
+        #expect(problems == [])
+    }
+
+    /// Music ignores a skip, begins to buffer the next track, and acts on a second skip: that track is heard at once.
+    @Test(arguments: [nil, 300], [0.3, 1, 2, 2.8])
+    func aTrackIsFollowedWhereMusicIgnoredASkipBeforeTheOneThatLedToIt(lead: Int?, before: TimeInterval) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 100, through: 3_000, by: 100) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24), track("two", 96_000, 24), track("three", 48_000, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+            bench.music.timing.buffersBeforeEnd = 10
+            bench.start()
+            bench.run(50 - before)
+            bench.tell { $0.skip(isCarriedOut: false) }
+            bench.run(before + Double(milliseconds) / 1_000)
+            bench.tell { $0.skip() }
+            if !bench.runTo("two", and: 8) || !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the buffering to the second skip")
+        #expect(problems == [])
+    }
+
     /// A skip as Music begins to play after a pause: it goes to the next track and plays that.
     @Test(arguments: [nil, 300])
     func aSkipAsMusicBeginsToPlayIsFollowed(lead: Int?) async {

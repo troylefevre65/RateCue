@@ -436,6 +436,60 @@ struct OnePlayerSkipTests {
         #expect(given([Self.ordered(next, "10:03:00.000")], Self.skip("10:03:03.000"), better, heard: "10:03:06.000") == nil)
     }
 
+    @Test func aSkipThatNothingCameOfSaysNothingOfTheTrack() {
+        // Music logs a skip just as the next track has begun by itself, and plays on. For one that it acts on it orders an item
+        // within about a second. The records are made up.
+        let playing = "<0x7b30001300|I/PLA.01>", next = "<0x7b30001400|I/NXT.01>", third = "<0x7b30001500|I/THR.01>"
+        func given(_ records: [MusicDecoderEvent]..., now: String) -> String? {
+            var tracker = Self.tracker(
+                [Self.queued(playing, "10:00:00.000", 44_100, 16)], Self.started(playing, "10:00:00.300", 44_100, 16, plays: true),
+                [Self.reported(playing, "10:00:00.340", 44_100, 16), Self.queued(next, "10:00:01.000", 96_000, 24),
+                 Self.ordered(next, "10:03:00.000"), Self.reported(next, "10:03:10.000", 96_000, 24),
+                 Self.queued(third, "10:03:10.040", 48_000, 24)],
+                records.flatMap { $0 }
+            )
+            tracker.attribute(playing, to: "playing")
+            return tracker.evidence(trackID: "next", estimatedStart: Self.t("10:03:09.950"), now: Self.t(now))?.lifecycle
+        }
+        let skip = Self.skip("10:03:10.100")
+        #expect(given(now: "10:03:10.200") == next)
+        // Until then Music may be on its way to another item.
+        #expect(given(skip, now: "10:03:11.500") == nil)
+        #expect(given(skip, now: "10:03:11.650") == next)
+        // It can take longer, and the track that comes then is another one.
+        #expect(given(skip, [Self.ordered(third, "10:03:12.000")], now: "10:03:12.050") == nil)
+        // The item that it orders minutes later is the one that follows by itself.
+        #expect(given(skip, [Self.ordered(third, "10:06:00.000")], now: "10:06:00.100") == next)
+        // A skip that was acted on counts, whatever came of one after it.
+        #expect(given(skip, [Self.ordered(third, "10:03:11.000")], Self.skip("10:03:11.200"), now: "10:03:14.000") == nil)
+        // With two players Music can have ordered the item long before the skip, and the rule says nothing there.
+        #expect(given([Self.reported(third, "10:03:10.080", 48_000, 24, on: "P/AU.2")], skip, now: "10:03:14.000") == nil)
+    }
+
+    @Test func aSkipGoesToTheBufferedItemThoughMusicIgnoredOneBefore() {
+        // Music ignores a skip, begins to buffer the next item a moment later as the track nears its end, and acts on a second
+        // skip: that goes to the item, which is heard at once. By the records alone the first skip may have led to it, and the
+        // second to another one. Music orders none, and so it did not. The records are made up.
+        let playing = "<0x7b30001300|I/PLA.01>", next = "<0x7b30001400|I/NXT.01>", third = "<0x7b30001500|I/THR.01>"
+        func given(_ records: [MusicDecoderEvent]..., now: String) -> String? {
+            var tracker = Self.tracker(
+                [Self.queued(playing, "10:00:00.000", 44_100, 16)], Self.started(playing, "10:00:00.300", 44_100, 16, plays: true),
+                [Self.reported(playing, "10:00:00.340", 44_100, 16), Self.queued(next, "10:00:01.000", 96_000, 24)],
+                Self.skip("10:02:59.000"), [Self.ordered(next, "10:03:00.000")], Self.skip("10:03:01.000"), records.flatMap { $0 }
+            )
+            tracker.attribute(playing, to: "playing")
+            return tracker.evidence(trackID: "next", estimatedStart: Self.t("10:03:01.050"), now: Self.t(now))?.lifecycle
+        }
+        let heard = [Self.reported(next, "10:03:01.080", 96_000, 24)]
+        #expect(given(heard, now: "10:03:02.400") == nil)
+        #expect(given(heard, now: "10:03:02.600") == next)
+        // One that has not begun is not the track's.
+        #expect(given(now: "10:03:02.600") == nil)
+        // And where Music orders another, the report was that of an item it let go of.
+        let another = [Self.queued(third, "10:03:01.300", 48_000, 24), Self.ordered(third, "10:03:02.100")]
+        #expect(given(heard, another, now: "10:03:02.600") == nil)
+    }
+
     @Test func anItemRecordedForTheTrackBeforeIsLetGo() {
         // Two skips half a second apart. Music had started the third track's item and still named the second track to a
         // look that began after that. The commands and the times are made up.
