@@ -612,6 +612,25 @@ public struct DecoderLifecycleTracker: Sendable {
             return bufferings.last(where: { $0.at <= limit }) ?? queueings.last(where: { $0.at <= limit })
         }
 
+        /// Whether the item has played at `rate`, now or before, in the variant Music had selected for it then. Music
+        /// can buffer the next variant within moments of a report, so each report is held against the selection before
+        /// it, and against any that came with it.
+        fileprivate func hasPlayed(at rate: Int) -> Bool {
+            reports.indices.contains { index in
+                let report = reports[index]
+                guard report.rate == rate, index == 0 || !reports[index - 1].sameFormat(as: report) else { return false }
+                func isBehindIt(_ selection: Buffering) -> Bool { selection.at <= report.at.addingTimeInterval(0.25) }
+                func agrees(_ selection: Buffering) -> Bool {
+                    guard let variant = selection.format else { return report.depth == nil }
+                    return variant.rate == report.rate && variant.depth == report.depth
+                }
+                let buffered = bufferings.filter(isBehindIt)
+                let selections = buffered.isEmpty ? queueings.filter(isBehindIt) : buffered
+                return selections.last { $0.at <= report.at }.map(agrees) ?? false
+                    || selections.contains { $0.at > report.at && agrees($0) }
+            }
+        }
+
         /// When the format now rendering began: the first report of the latest run of identical reports.
         public var formatSince: Date? {
             guard let last = reports.last else { return nil }
@@ -1114,16 +1133,32 @@ public struct DecoderLifecycleTracker: Sendable {
         if let heardSince { lifecycles[index].heardSince = heardSince }
     }
 
+    /// Records the item that began last as `trackID`'s, where it is of the same entry of Music's queue as one recorded for that
+    /// track: Music has started the track over, with another item, as it does for a skip that is taken back at once. An entry is
+    /// one track for as long as it lasts.
+    ///
+    /// The looks need not have shown the track that came between. And the position can say nothing of when the item began: the
+    /// listener can have moved along the track since. `lookBegan` is when a look began that shows the track playing.
+    public mutating func recordItemStartedAnew(for trackID: String, byLookBegunAt lookBegan: Date) {
+        guard let latest = begunLast, latest.trackID == nil, latest.firstReport!.at <= lookBegan,
+              beganAnew(trackID) else { return }
+        attribute(latest.tag, to: trackID)
+    }
+
     /// Lets go of the item that Music's latest command led to, when it was recorded for `trackID`, the track before,
-    /// and began when the track did that is shown now. `start` is when that one began, by the position Music gives
-    /// with it.
+    /// and began when the track did that is shown now. `start` is when that one began: by the position Music gives
+    /// with it, as of `now`, or no earlier than the last look that showed the track before.
     ///
     /// Through quick skips Music can show a track a moment after it has started its item. A look between the two has
     /// the track before, and the item is recorded for that one. The next look has the right track. An item that began
-    /// longer before `start` is the earlier track's own. So is any when `start` is long past: Music can give the
-    /// position of the track before for one look after it shows the new one.
-    public mutating func releaseItemGoneTo(at start: Date, recordedFor trackID: String, now: Date) {
-        guard now.timeIntervalSince(start) <= Self.startTolerance,
+    /// longer before `start` is the earlier track's own. So is any when a start by position is long past: Music can
+    /// give the position of the track before for one look after it shows the new one.
+    ///
+    /// Neither start does for the other. When Music shows the new track late, the looks still show the one before when
+    /// the item has long begun, and the position tells. When the listener has moved in the new track, or skipped to it
+    /// in a pause, its position says nothing of when it began, and the looks tell.
+    public mutating func releaseItemGoneTo(at start: Date, recordedFor trackID: String, now: Date? = nil) {
+        guard now.map({ $0.timeIntervalSince(start) <= Self.startTolerance }) ?? true,
               // However long Music took to go there: on a slow connection the track can come many seconds after the skip.
               let item = itemGoneTo(at: start, tolerance: .infinity), item.trackID == trackID,
               let began = item.startedAt, began >= start.addingTimeInterval(-Self.ownStartTolerance),
@@ -1134,13 +1169,20 @@ public struct DecoderLifecycleTracker: Sendable {
         lifecycles[index].heardSince = nil
     }
 
-    /// Records that Music's track rate agreed with a confirmed report of a lifecycle recorded as `trackID`'s.
-    /// From then on the item's own reports are followed; see `Evidence.agrees(withTrackRate:)`.
-    public mutating func noteRateAgreement(_ lifecycle: String, trackID: String) {
-        guard let index = lifecycles.firstIndex(where: { $0.tag == lifecycle }),
-              lifecycles[index].trackID == trackID, !lifecycles[index].rateAgreed else { return }
+    /// Records that Music's track rate, `trackRate`, agreed with a confirmed report of a lifecycle recorded as
+    /// `trackID`'s. From then on the item's own reports are followed; see `Evidence.agrees(withTrackRate:)`.
+    ///
+    /// It need not be the report of the stream that plays now. Music can go on to a better stream within moments of
+    /// starting an item, before any look has come back, and can leave its track rate at that of the first.
+    ///
+    /// Returns true when this was not on record before.
+    @discardableResult
+    public mutating func noteRateAgreement(_ lifecycle: String, trackID: String, trackRate: Int) -> Bool {
+        guard let index = lifecycles.firstIndex(where: { $0.tag == lifecycle }), lifecycles[index].trackID == trackID,
+              !lifecycles[index].rateAgreed, lifecycles[index].hasPlayed(at: trackRate) else { return false }
         revision &+= 1
         lifecycles[index].rateAgreed = true
+        return true
     }
 
     /// What lets an item Music prepared ahead be taken as the current track's. See `preparedItem`.
@@ -1211,11 +1253,15 @@ public struct DecoderLifecycleTracker: Sendable {
         trackID: String, estimatedStart: Date, resumedAt: Date? = nil,
         tolerance: TimeInterval = startTolerance, now: Date? = nil, prepared: PreparedItemContext? = nil
     ) -> Evidence? {
+        // A step back that only Music's window logged starts the item playing over, and Music reports the same item
+        // again. For an item no look had recorded by then, that report is the one it begins with.
+        let startedOverAt = lastCommandAt.flatMap { last in lastItemChangeAt.map { last > $0 } ?? true ? last : nil }
         /// How far the report that makes a lifecycle qualify is from where it is looked for, and its time.
         func qualifying(_ lifecycle: Lifecycle, resumedAt: Date?) -> (distance: TimeInterval, at: Date)? {
-            guard lifecycle.trackID == nil, let first = lifecycle.firstReport, let last = lifecycle.lastReport else {
+            guard lifecycle.trackID == nil, let earliest = lifecycle.firstReport, let last = lifecycle.lastReport else {
                 return nil
             }
+            let first = startedOverAt.flatMap { over in lifecycle.reports.first { $0.at > over } } ?? earliest
             let fromStart = abs(first.at.timeIntervalSince(estimatedStart))
             let fromResume = resumedAt.map { abs(last.at.timeIntervalSince($0)) } ?? .infinity
             var nearest = (distance: min(fromStart, fromResume), at: fromStart <= fromResume ? first.at : last.at)
@@ -1635,14 +1681,18 @@ public struct DecoderLifecycleTracker: Sendable {
         }
     }
 
-    /// True when the item that began last is of the same entry of Music's queue as one recorded for `trackID`: Music has
-    /// started that track over, with another item. An entry is one track for as long as it lasts.
+    /// True when the item that began last is recorded for `trackID`, or is of the same entry of Music's queue as one that
+    /// is: Music has started that track over, with another item. An entry is one track for as long as it lasts.
     public func beganAnew(_ trackID: String) -> Bool {
-        let prepared = preparedNext(now: .distantFuture)?.lifecycle
-        let latest = lifecycles.filter { $0.trackID == nil && $0.tag != prepared && $0.firstReport != nil }
-            .max { $0.firstReport!.at < $1.firstReport!.at }
-        guard let latest, let entry = Self.queueEntry(of: latest.tag)?.code else { return false }
+        guard let latest = begunLast, let entry = Self.queueEntry(of: latest.tag)?.code else { return false }
         return lifecycles.contains { $0.trackID == trackID && Self.queueEntry(of: $0.tag)?.code == entry }
+    }
+
+    /// The item that began last, of all but the one Music holds ready behind the item playing.
+    private var begunLast: Lifecycle? {
+        let prepared = preparedNext(now: .distantFuture)?.lifecycle
+        return lifecycles.filter { $0.tag != prepared && $0.firstReport != nil }
+            .max { $0.firstReport!.at < $1.firstReport!.at }
     }
 
     /// True when the item is the one Music holds ready behind the item playing. Its records mark no
@@ -1679,7 +1729,12 @@ public struct DecoderLifecycleTracker: Sendable {
     /// What Music is expected to render next, when that is a lossless variant.
     ///
     /// A buffered selection counts while nothing has overtaken it: for an item that has not played, no other
-    /// item began after it started buffering; for the item playing now, it is still the latest to report.
+    /// item began after it started buffering, and Music has made none since; for the item playing now, it is still
+    /// the latest to report.
+    ///
+    /// Music buffers the next item towards the end of a track. An item it makes after that is one a changed queue or a
+    /// skip has called for, and the buffered one is not played next. In a month of its records, up to Dec 28, 2026,
+    /// that was so each of the 67 times.
     ///
     /// A queued item counts when Music queued it after the item playing now began. Music queues one item
     /// ahead, except after going back, when it selects a variant for two within a few milliseconds, in
@@ -1761,8 +1816,10 @@ public struct DecoderLifecycleTracker: Sendable {
         // without a break since Music made it. The rest are left out here.
         let lifecycles = self.lifecycles.map { $0.withoutStaleLabels(currentSince: earlierLabelsCurrentSince) }
         let latestReport = lifecycles.compactMap { $0.lastReport?.at }.max()
-        func newestOtherStart(_ lifecycle: Lifecycle) -> Date {
-            lifecycles.filter { $0.tag != lifecycle.tag }.compactMap { $0.startedAt }.max() ?? .distantPast
+        /// When Music last started another item, or made one.
+        func newestOther(_ lifecycle: Lifecycle) -> Date {
+            lifecycles.filter { $0.tag != lifecycle.tag }.flatMap { [$0.startedAt, $0.madeAt].compactMap { $0 } }.max()
+                ?? .distantPast
         }
         let armed = lifecycles.compactMap { lifecycle -> (Lifecycle, Buffering)? in
             guard let selection = lifecycle.armed, selection.at <= now,
@@ -1775,7 +1832,7 @@ public struct DecoderLifecycleTracker: Sendable {
             // An item that began to play before this run started has no report here to hold the
             // selection against: nothing says it is about to change.
             guard lifecycle.earlierStart == nil else { return nil }
-            return selection.at > newestOtherStart(lifecycle) ? (lifecycle, selection) : nil
+            return selection.at > newestOther(lifecycle) ? (lifecycle, selection) : nil
         }.max { $0.1.at < $1.1.at }
         if let (lifecycle, selection) = armed {
             return NextSelection(

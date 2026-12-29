@@ -206,6 +206,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var logHelperWatchTask: Task<Void, Never>?
     var appliedDecoderEvidence: AppliedDecoderEvidence?
     var lastPlayingTrackID: String?
+    var lastPlayingTrackSeenAt: Date?
     var resumedAt: Date?
     var pauses = SeenPauses()
     /// The first sight of the track now showing, when it followed another while music played: the
@@ -449,6 +450,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if decoderProcessID != nil {
                 resetDecoderTracking()
                 lastPlayingTrackID = nil
+                lastPlayingTrackSeenAt = nil
                 resumedAt = nil
             }
             decoderProcessID = pid

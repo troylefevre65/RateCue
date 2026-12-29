@@ -605,11 +605,18 @@ struct DecoderLifecycleTests {
         #expect(stranger?.report.rate == 192_000)
         #expect(stranger?.corroborated == true)
         #expect(stranger?.agrees(withTrackRate: 48_000) == false)
+        // The stream the item began in still gives it, when Music goes on to the better one before a look has come back.
+        // A rate the item has not played at does not, and once it is on record it is not noted again.
+        let isNoted = [44_100, 48_000, 48_000].map { unvouched.noteRateAgreement(tag, trackID: "first", trackRate: $0) }
+        #expect(isNoted == [false, true, false])
+        let vouchedFor = unvouched.evidence(trackID: "first", estimatedStart: Self.at(18.1), now: Self.at(60))
+        #expect(vouchedFor?.report.rate == 192_000)
+        #expect(vouchedFor?.agrees(withTrackRate: 48_000) == true)
 
         // Agreement is recorded only for the track the item belongs to.
-        tracker.noteRateAgreement(tag, trackID: "another")
+        tracker.noteRateAgreement(tag, trackID: "another", trackRate: 48_000)
         #expect(evidence()?.rateAgreed == false)
-        tracker.noteRateAgreement(tag, trackID: "first")
+        tracker.noteRateAgreement(tag, trackID: "first", trackRate: 48_000)
         start = evidence()
         #expect(start?.rateAgreed == true)
 
@@ -652,6 +659,26 @@ struct DecoderLifecycleTests {
         #expect(again?.lifecycle == replay)
         #expect(again?.rateAgreed == false)
         #expect(again?.agrees(withTrackRate: 48_000) == false)
+    }
+
+    @Test func aStreamVouchesForItsItemOnlyWhereMusicHadSelectedIt() {
+        // An item is recorded for its track, and Music's track rate is 48 kHz. The times are made up.
+        let tag = "<0x1|I/VCH.01>"
+        func isVouchedFor(_ events: [MusicDecoderEvent]) -> Bool {
+            var tracker = DecoderLifecycleTracker()
+            tracker.ingest(events)
+            tracker.attribute(tag, to: "track")
+            return tracker.noteRateAgreement(tag, trackID: "track", trackRate: 48_000)
+        }
+        let better = [Self.prebuffered(tag, 20.2, 192_000, 24), Self.reported(tag, 20.3, 192_000, 24)]
+        // The stream was buffered ahead, or logged a moment after its report, or is known from the queue alone.
+        #expect(isVouchedFor([Self.prebuffered(tag, 19.9, 48_000, 24), Self.reported(tag, 20, 48_000, 24)] + better))
+        #expect(isVouchedFor([Self.reported(tag, 20, 48_000, 24), Self.prebuffered(tag, 20.1, 48_000, 24)] + better))
+        #expect(isVouchedFor([Self.queued(tag, 2, 48_000, 24), Self.reported(tag, 20, 48_000, 24)]))
+        // Music had selected another stream for it, or none that was seen. Or it went to that one and did not play it.
+        #expect(!isVouchedFor([Self.prebuffered(tag, 19.9, 96_000, 24), Self.reported(tag, 20, 48_000, 24)] + better))
+        #expect(!isVouchedFor([Self.reported(tag, 20, 48_000, 24)]))
+        #expect(!isVouchedFor([Self.prebuffered(tag, 19.9, 48_000, 24)] + better))
     }
 
     @Test func queueingRecordCorroboratesWhenMusicLogsNoBufferingRecord() {

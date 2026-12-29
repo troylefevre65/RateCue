@@ -15,17 +15,17 @@ struct MusicLogEvidenceTests {
 
     @Test func transientObservationHoldKeepsAPlayingEpochTwice() {
         var hold = TransientPlaybackObservationHold()
-        let first = hold.retainPrevious(observedPlaybackAvailable: false, sameProcess: true, previousWasPlaying: true)
-        let second = hold.retainPrevious(observedPlaybackAvailable: false, sameProcess: true, previousWasPlaying: true)
-        let third = hold.retainPrevious(observedPlaybackAvailable: false, sameProcess: true, previousWasPlaying: true)
+        let first = hold.retainPrevious(observedPlaybackAvailable: false, sameProcess: true, previousWasPlaying: true, lookedAt: 1)
+        let second = hold.retainPrevious(observedPlaybackAvailable: false, sameProcess: true, previousWasPlaying: true, lookedAt: 2)
+        let third = hold.retainPrevious(observedPlaybackAvailable: false, sameProcess: true, previousWasPlaying: true, lookedAt: 3)
         let changedProcess = hold.retainPrevious(
-            observedPlaybackAvailable: false, sameProcess: false, previousWasPlaying: true
+            observedPlaybackAvailable: false, sameProcess: false, previousWasPlaying: true, lookedAt: 4
         )
         let recovered = hold.retainPrevious(
-            observedPlaybackAvailable: true, sameProcess: true, previousWasPlaying: true
+            observedPlaybackAvailable: true, sameProcess: true, previousWasPlaying: true, lookedAt: 5
         )
         let afterRecovery = hold.retainPrevious(
-            observedPlaybackAvailable: false, sameProcess: true, previousWasPlaying: true
+            observedPlaybackAvailable: false, sameProcess: true, previousWasPlaying: true, lookedAt: 6
         )
         #expect(first)
         #expect(second)
@@ -33,6 +33,46 @@ struct MusicLogEvidenceTests {
         #expect(!changedProcess)
         #expect(!recovered)
         #expect(afterRecovery)
+    }
+
+    @Test func theHoldKnowsSinceWhenMusicHasAnsweredEveryLook() {
+        var hold = TransientPlaybackObservationHold()
+        func since(_ isAnswered: Bool, _ lookedAt: TimeInterval) -> TimeInterval? {
+            _ = hold.retainPrevious(
+                observedPlaybackAvailable: isAnswered, sameProcess: true, previousWasPlaying: true, lookedAt: lookedAt
+            )
+            return hold.answersSince
+        }
+        #expect(hold.answersSince == nil)
+        #expect([since(true, 1), since(true, 2)] == [1, 1])
+        #expect([since(false, 3), since(false, 4), since(false, 5), since(false, 6)] == [nil, nil, nil, nil])
+        #expect([since(true, 7), since(true, 8)] == [7, 7])
+    }
+
+    /// A skip as Music plays on after a pause: the first look names the next track, and has the position of the one before.
+    /// The times are made up.
+    @Test func aTrackHasNotBegunBeforeAnotherWasLastSeenPaused() {
+        let paused = Date(timeIntervalSince1970: 1_795_985_000)
+        func playing(_ id: String, _ position: Double) -> Playback {
+            Playback(state: .playing, trackID: id, position: position, file: nil, reportedRate: 44_100)
+        }
+        func pause(in id: String?) -> Playback {
+            Playback(state: .paused, trackID: nil, position: nil, file: nil, reportedRate: nil, pausedIn: id)
+        }
+        func start(_ looks: [(at: TimeInterval, look: Playback)]) -> Date? {
+            var anchor = MusicPlaybackLogAnchor()
+            for (at, look) in looks { anchor.observe(look, at: paused.addingTimeInterval(at)) }
+            return anchor.startedAt(for: "two")
+        }
+        #expect(start([(-3, playing("one", 44)), (0, pause(in: "one")), (0.5, playing("two", 47.4))]) == paused)
+        // One that was skipped to in the pause, and moved along there, began longer ago than it has been playing.
+        #expect(start([
+            (-3, playing("one", 44)), (0, pause(in: "one")), (20, pause(in: "two")), (30, playing("two", 25))
+        ]) == paused.addingTimeInterval(5))
+        // Where Music gave no name in the pause, the last look that did counts.
+        #expect(start([(-3, playing("one", 44)), (0, pause(in: nil)), (0.5, playing("two", 47.4))]) == paused.addingTimeInterval(-3))
+        // The same track plays on from where it was.
+        #expect(start([(-3, playing("two", 44)), (0, pause(in: "two")), (9, playing("two", 47))]) == paused.addingTimeInterval(-47))
     }
 
     /// 2:24:44 PM on Dec 11, 2026: 5.4 seconds into a Dolby Atmos track, with Music preparing the item it

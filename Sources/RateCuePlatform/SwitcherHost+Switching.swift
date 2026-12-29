@@ -501,7 +501,7 @@ extension SwitcherHost {
         let resolution = pending.resolution(
             switching: settings.midiSetupSwitcher && automation,
             report: decoderTracker.firstReport(of: pending.lifecycle),
-            sample: previous, chosenUID: preferredUID, now: now
+            sample: previous, answersSince: observationHold.answersSince, chosenUID: preferredUID, now: now
         )
         guard resolution != .standing else { return }
         predictiveSwitch = nil
@@ -572,6 +572,9 @@ extension SwitcherHost {
                 ? "Restored \(request.summary) after a predicted track change did not happen."
                 : "Could not restore \(request.summary): " + (outcome.warning ?? "the write was not accepted.")
             self.appendLog("MIDI Setup Switcher: \(self.midiSetupStatus!)")
+            // Nothing was written, as when Music was paused a moment before. The device still has what was prepared, and
+            // is given back what it had once the track plays on.
+            if outcome.writeStartedAt == nil, self.predictiveSwitch == nil { self.predictiveSwitch = pending }
         }
     }
 

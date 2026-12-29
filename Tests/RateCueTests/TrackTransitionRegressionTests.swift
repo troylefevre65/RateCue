@@ -398,7 +398,7 @@ struct TrackTransitionRegressionTests {
         #expect(!stranger.agrees(withTrackRate: 48_000))
 
         // Confirmed once with Music's track rate in agreement, it is.
-        tracker.noteRateAgreement(opening.lifecycle, trackID: "first")
+        tracker.noteRateAgreement(opening.lifecycle, trackID: "first", trackRate: 48_000)
         tracker.ingest(try Self.events(Array(Self.coldStart[4..<10])))
         let switching = try #require(Self.evidence(tracker, track: "first", start: "10:34:18.100"))
         #expect(switching.report.depth == nil)
@@ -1073,7 +1073,7 @@ struct TrackTransitionRegressionTests {
         let estimate = anchor.startedAt(for: "new") ?? .distantPast
         #expect(estimate == previousSampleAt)
         #expect(abs(estimate.timeIntervalSince(Self.date("13:34:28.661"))) < 2)
-        // A track picked after a pause may really be that far in: the cap applies to uninterrupted playback only.
+        // A track picked after a pause may really be that far in: it has begun since the one before was last seen.
         var resumed = MusicPlaybackLogAnchor()
         resumed.observe(
             Playback(state: .playing, trackID: "old", position: 47, file: nil, reportedRate: 44_100),

@@ -83,6 +83,10 @@ extension SwitcherHost {
             trackChangeHoldSince = nil
             return .released
         }
+        // The look before was the first to show this track, and had the position of the one before it. The track has not
+        // gone back: it has only just come, and there is no other to wait for.
+        if let trackArrival, trackArrival.trackID == trackID, trackArrival.sampleAt == previous?.at,
+           trackArrival.timing.positionIsOfTrackBefore { return .none }
         guard newPosition < 1.5, decoderTracker.hasUnclaimedStart(since: wallClock.addingTimeInterval(-3)),
               // A skip taken back at once: Music has gone to the same track again, and there is no change to wait for.
               !decoderTracker.beganAnew(trackID) else {
@@ -92,25 +96,22 @@ extension SwitcherHost {
         return .holding
     }
 
-    /// What a look that came back at `now` is taken as.
+    /// What a look that came back at `now` is taken as. Where that is the look before, it is what Music said then: the
+    /// devices are as they are now. RateCue may have set one since.
     public func reading(of observed: PlaybackSample, pid: pid_t?, at now: TimeInterval) -> LookReading {
         let holdPlayback = observationHold.retainPrevious(
             observedPlaybackAvailable: observed.playback != nil,
             sameProcess: pid != nil && pid == previousMusicPID,
-            previousWasPlaying: previous?.playback?.state == .playing
+            previousWasPlaying: previous?.playback?.state == .playing, lookedAt: observed.at
         )
         let changeHold: TrackChangeHold = holdPlayback
             ? .none : trackChangeHold(observed, pid: pid, at: now)
         // RateCue itself pauses Music for a moment around a held write. That is not a change of playback.
         let switchHold = isHeldBySwitch(observed, pid: pid)
         let sample: PlaybackSample
-        if holdPlayback, let previous {
-            appendLog("Holding current playback through transient Music observation failure")
-            sample = previous
-        } else if switchHold, let previous {
-            sample = previous
-        } else if changeHold == .holding, let previous {
-            sample = previous
+        if holdPlayback { appendLog("Holding current playback through transient Music observation failure") }
+        if holdPlayback || switchHold || changeHold == .holding, let previous {
+            sample = previous.with(outputs: observed.outputs)
         } else if let route = previous?.route, lostRouteToSwitch(observed, pid: pid, changeHold) {
             sample = observed.with(route: route)
         } else {
@@ -141,7 +142,14 @@ extension SwitcherHost {
             } else if lastPlayingTrackID != trackID {
                 resumedAt = nil
             }
+            // A look that had the track before while this one played already may have recorded this one's item for it.
+            if let earlier = lastPlayingTrackID, earlier != trackID, let lastPlayingTrackSeenAt {
+                decoderTracker.releaseItemGoneTo(at: lastPlayingTrackSeenAt, recordedFor: earlier)
+            }
             lastPlayingTrackID = trackID
+            let seenAt = wallClock.addingTimeInterval(-max(0, uptime - sample.at))
+            lastPlayingTrackSeenAt = seenAt
+            decoderTracker.recordItemStartedAnew(for: trackID, byLookBegunAt: seenAt)
         }
         let hasBegunAgain = hasBegunAgain(sample, look.changeHold)
         let playbackChanged = playbackChanged(sample, pid: pid, look.changeHold)

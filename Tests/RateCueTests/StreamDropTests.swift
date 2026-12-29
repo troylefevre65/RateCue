@@ -84,7 +84,7 @@ struct StreamDropTests {
         var tracker = DecoderLifecycleTracker()
         tracker.ingest(try events(began))
         tracker.attribute(item, to: "track")
-        tracker.noteRateAgreement(item, trackID: "track")
+        tracker.noteRateAgreement(item, trackID: "track", trackRate: 192_000)
         tracker.ingest(try events(records))
         return try #require(tracker.evidence(trackID: "track", estimatedStart: t("01:14:31.600")))
     }

@@ -453,7 +453,7 @@ struct OnePlayerSkipTests {
         func given(_ trackID: String) -> String? { tracker.evidence(trackID: trackID, estimatedStart: start)?.lifecycle }
         #expect(given("two") == third)
         tracker.attribute(third, to: "two")
-        tracker.noteRateAgreement(third, trackID: "two")
+        tracker.noteRateAgreement(third, trackID: "two", trackRate: 88_200)
         #expect(given("three") == nil)
         // The look after it has the third track. None of these has the item let go of: another track than the one it was
         // recorded for, a track that began well after the item did, and a position that is not the new track's.
@@ -471,6 +471,106 @@ struct OnePlayerSkipTests {
         tracker.releaseItemGoneTo(at: Self.t("11:02:00.000"), recordedFor: "three", now: Self.t("11:02:00.200"))
         #expect(given("four") == nil)
         #expect(given("three") == third)
+        // The last look that showed the track before tells it too, however long ago that was. It began half a second before
+        // the item did or later: an item that began before that is the earlier track's.
+        tracker.releaseItemGoneTo(at: Self.t("11:01:01.300"), recordedFor: "three")
+        #expect(given("three") == third)
+        tracker.releaseItemGoneTo(at: Self.t("11:01:01.200"), recordedFor: "three")
+        #expect(given("four") == third)
+    }
+
+    @Test func anItemStartedOverBeforeALookRecordedItIsTheTracks() {
+        // A step back in the first moments of the queue's first track, before a look has come back. Music plays its item from
+        // the start, reports it again, and logs the command in its window alone. The times are made up.
+        let item = "<0x7b30001500|I/ONE.01>"
+        let began = Self.records(
+            [Self.queued(item, "11:00:00.000", 96_000, 24)], Self.started(item, "11:00:00.200", 96_000, 24, plays: true),
+            [Self.reported(item, "11:00:00.240", 96_000, 24)]
+        )
+        let startedOver = MusicDecoderEvent(kind: .backRequested, lifecycle: "", at: Self.t("11:00:00.340"))
+        let again = Self.reported(item, "11:00:00.520", 96_000, 24)
+        func given(_ parts: [MusicDecoderEvent]...) -> String? {
+            Self.tracker(parts.flatMap { $0 }).evidence(trackID: "one", estimatedStart: Self.t("11:00:00.500"))?.lifecycle
+        }
+        #expect(given(began) == item)
+        // Nothing has been reported since the command yet.
+        #expect(given(began, [startedOver]) == nil)
+        #expect(given(began, [startedOver, again]) == item)
+        // A step back that Music's player logs too goes to the item before, and leaves this one.
+        #expect(given(began, Self.command(.backRequested, "11:00:00.340"), [again]) == nil)
+        // An item that began long before the command is another track's, though it reports again.
+        let earlier = Self.records(
+            [Self.queued(item, "10:58:00.000", 96_000, 24)], Self.started(item, "10:58:00.200", 96_000, 24, plays: true),
+            [Self.reported(item, "10:58:00.240", 96_000, 24)]
+        )
+        var recorded = Self.tracker(earlier)
+        recorded.attribute(item, to: "before")
+        recorded.ingest([startedOver, again])
+        #expect(recorded.evidence(trackID: "one", estimatedStart: Self.t("11:00:00.500")) == nil)
+    }
+
+    @Test func anotherItemOfTheTracksEntryIsTheTracks() {
+        // A skip that is taken back at once. Music starts the track over with another item of the same entry of its queue. The
+        // listener has moved along it by the time of the next look, so its position gives a start long before. The times are made up.
+        let item = "<0x7b30001500|I/ONE.01>", other = "<0x7b30001600|I/TWO.01>", anew = "<0x7b30001700|I/ONE.02>"
+        let playing = Self.records(
+            [Self.queued(item, "10:58:00.000", 88_200, 24)], Self.started(item, "10:58:00.200", 88_200, 24, plays: true),
+            [Self.reported(item, "10:58:00.240", 88_200, 24)]
+        )
+        let skipped = Self.records(
+            [Self.queued(other, "10:58:01.000", 48_000, 16)], Self.command(.skipRequested, "11:00:00.000"),
+            Self.started(other, "11:00:00.220", 48_000, 16, plays: true), [Self.reported(other, "11:00:00.260", 48_000, 16)]
+        )
+        let takenBack = Self.records(
+            Self.command(.backRequested, "11:00:00.290"), [Self.queued(anew, "11:00:00.690", 88_200, 24)],
+            Self.started(anew, "11:00:01.020", 88_200, 24, plays: true), [Self.reported(anew, "11:00:01.060", 88_200, 24)]
+        )
+        func seen(_ parts: [MusicDecoderEvent]..., look: String) -> DecoderLifecycleTracker {
+            var tracker = Self.tracker(playing)
+            tracker.attribute(item, to: "one")
+            tracker.ingest(parts.flatMap { $0 })
+            tracker.recordItemStartedAnew(for: "one", byLookBegunAt: Self.t(look))
+            return tracker
+        }
+        func given(_ tracker: DecoderLifecycleTracker) -> String? {
+            tracker.evidence(trackID: "one", estimatedStart: Self.t("10:59:46.000"))?.lifecycle
+        }
+        // Music still shows the track before. What has begun is of another entry, and is not this track's.
+        let between = seen(skipped, look: "11:00:00.300")
+        #expect(given(between) == item)
+        #expect(!between.beganAnew("one"))
+        // A look that began before the item did says nothing of it.
+        let before = seen(skipped, takenBack, look: "11:00:01.000")
+        #expect(given(before) == item)
+        let after = seen(skipped, takenBack, look: "11:00:01.100")
+        #expect(given(after) == anew)
+        // The track has begun anew, and no other is waited for: also once the item is recorded.
+        #expect(before.beganAnew("one"))
+        #expect(after.beganAnew("one"))
+    }
+
+    @Test func anItemMadeSinceAnotherWasBufferedIsWhatIsNext() {
+        // Music has begun to buffer the next item when the listener moves back along the track and puts another track next.
+        // It makes that one's item at once, and buffers it only towards the end of the track. The times are made up.
+        let playing = "<0x7b30001300|I/PLA.01>", buffered = "<0x7b30001400|I/NXT.01>"
+        let behind = "<0x7b30001800|I/BEH.01>", put = "<0x7b30001900|I/PUT.01>"
+        var tracker = Self.tracker(
+            [Self.queued(playing, "10:00:00.000", 44_100, 16)], Self.started(playing, "10:00:00.300", 44_100, 16, plays: true),
+            [Self.reported(playing, "10:00:00.340", 44_100, 16), Self.queued(buffered, "10:00:01.000", 192_000, 24),
+             Self.queued(behind, "10:00:01.007", 48_000, 24)],
+            Self.started(buffered, "10:03:50.000", 192_000, 24, plays: false)
+        )
+        func next(_ clock: String) -> String? { tracker.upcoming(now: Self.t(clock))?.lifecycle }
+        #expect(next("10:03:51.000") == buffered)
+        tracker.ingest(Self.queued(put, "10:03:52.000", 96_000, 24))
+        #expect(next("10:03:53.000") == put)
+        tracker.ingest(Self.started(put, "10:04:40.000", 96_000, 24, plays: false))
+        #expect(next("10:04:41.000") == put)
+        // The item playing can buffer another stream of its own: that is heard before any other item is.
+        tracker.ingest(Self.started(playing, "10:04:42.000", 48_000, 24, plays: true))
+        #expect(next("10:04:43.000") == playing)
+        tracker.ingest(Self.queued("<0x7b30001a00|I/OTH.01>", "10:04:44.000", 44_100, 16))
+        #expect(next("10:04:45.000") == playing)
     }
 
     @Test func aBetterStreamMusicHadChosenForTheItemIsWhatItStepsUpTo() throws {
