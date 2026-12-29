@@ -103,8 +103,10 @@ extension SwitcherHost {
         let sample = look.sample
         if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {
             if previous?.playback?.state != .playing {
-                // Music logs the format again when a track resumes; a different track is matched by its start.
-                resumedAt = lastPlayingTrackID == nil || lastPlayingTrackID == trackID ? wallClock : nil
+                // Music logs the format again when a track resumes; a different track is matched by its start. One that
+                // was skipped to in the pause reports as Music resumes too, and can have been moved along there.
+                resumedAt = lastPlayingTrackID == nil || lastPlayingTrackID == trackID
+                    || previous?.playback?.pausedIn == trackID ? wallClock : nil
             } else if lastPlayingTrackID != trackID {
                 resumedAt = nil
             }

@@ -1185,6 +1185,7 @@ public struct DecoderLifecycleTracker: Sendable {
     /// or when it reported just as this track resumed. One recorded for a different track never qualifies.
     /// When the track has a recorded lifecycle and an unclaimed one also qualifies, the report nearer the
     /// estimated start decides: a replay brings a new lifecycle, a restart reports the recorded one again.
+    /// A recorded lifecycle that reported as the track resumed leaves no other to qualify by the resume.
     ///
     /// Lifecycles that began too close together to tell apart, in different formats, are withheld, with
     /// one exception. Pausing Music just before a track change makes the ending track report again a
@@ -1211,7 +1212,7 @@ public struct DecoderLifecycleTracker: Sendable {
         tolerance: TimeInterval = startTolerance, now: Date? = nil, prepared: PreparedItemContext? = nil
     ) -> Evidence? {
         /// How far the report that makes a lifecycle qualify is from where it is looked for, and its time.
-        func qualifying(_ lifecycle: Lifecycle) -> (distance: TimeInterval, at: Date)? {
+        func qualifying(_ lifecycle: Lifecycle, resumedAt: Date?) -> (distance: TimeInterval, at: Date)? {
             guard lifecycle.trackID == nil, let first = lifecycle.firstReport, let last = lifecycle.lastReport else {
                 return nil
             }
@@ -1246,15 +1247,24 @@ public struct DecoderLifecycleTracker: Sendable {
             guard let lastItemChangeAt, let madeAt = lifecycle.madeAt else { return false }
             return madeAt <= lastItemChangeAt && lifecycle.tag != startedToPlay?.tag
         }
-        let qualified = lifecycles.compactMap { lifecycle in qualifying(lifecycle).map { (lifecycle, $0) } }
-            .filter { candidate in
-                (lastCommandAt.map { candidate.1.at > $0 } ?? true) && !supersededByCommand(candidate.0)
-            }
         let own = lifecycles.filter { $0.trackID == trackID && $0.lastReport != nil }
             .max { $0.lastReport!.at < $1.lastReport!.at }
         // An item recorded as the track's that Music has left by such a command, or has replaced on its
         // player, is the track's from an earlier play at best.
         let ownSuperseded = own.map(supersededByCommand) ?? false
+        // The track's own item reports again as the track is resumed. When it has, no other item is the track's for
+        // having reported near the resume: the next track can begin within moments of it. Which of the two lies nearer
+        // does not tell them apart, since the resume is noted as a look comes back and not as Music plays on.
+        let ownAnswersResume = resumedAt.map { resumed in
+            !ownSuperseded && own.map { abs($0.lastReport!.at.timeIntervalSince(resumed)) <= tolerance } ?? false
+        } ?? false
+        let qualified = lifecycles
+            .compactMap { lifecycle in
+                qualifying(lifecycle, resumedAt: ownAnswersResume ? nil : resumedAt).map { (lifecycle, $0) }
+            }
+            .filter { candidate in
+                (lastCommandAt.map { candidate.1.at > $0 } ?? true) && !supersededByCommand(candidate.0)
+            }
         // With two players, an item another has since reported over on its own player is gone: Music
         // replaced it, as it replaces both items at each of several skips made one after another. Only
         // the item that holds a player can be the one playing or the one prepared behind it.

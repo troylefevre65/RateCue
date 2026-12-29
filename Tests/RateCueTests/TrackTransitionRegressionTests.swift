@@ -218,6 +218,28 @@ struct TrackTransitionRegressionTests {
         #expect(resumed.since == Self.date("13:20:18.000"))
     }
 
+    @Test func aTrackThatBeginsRightAfterAResumeKeepsItsReport() throws {
+        // Made up: Music plays on in the last moments of a track, and the next one reports 0.22 s after the resumed one did.
+        // RateCue notes the resume as its look comes back, and then the next one's report is the nearer of the two.
+        var tracker = try Self.tracker([
+            .start("13:20:00.000", "0x1|I/AAA.01"),
+            .report("13:20:00.040", "0x1|I/AAA.01", rate: 44_100, depth: 24)
+        ])
+        let first = try #require(Self.evidence(tracker, track: "one", start: "13:20:00.000"))
+        tracker.attribute(first.lifecycle, to: "one")
+        tracker.ingest(try Self.events([
+            .report("13:25:00.010", "0x1|I/AAA.01", rate: 44_100, depth: 24),
+            .report("13:25:00.230", "0x2|I/AAB.01", rate: 96_000, depth: 24)
+        ]))
+        // Music still shows the track that was resumed, and that one has its own report.
+        let still = try #require(Self.evidence(tracker, track: "one", start: "13:20:00.000", resumedAt: "13:25:00.150"))
+        #expect(still.report.rate == 44_100)
+        // So the other report is there for the next track, when Music shows it.
+        let next = try #require(Self.evidence(tracker, track: "two", start: "13:25:00.200"))
+        #expect(next.report.rate == 96_000)
+        #expect(next.attributable)
+    }
+
     @Test func resumeAfterLaunchMatchesTheReportLoggedAtTheResume() throws {
         // The app started while the track was paused: its first report is long gone, the resume report is not.
         let tracker = try Self.tracker([.report("13:25:00.000", "0x1|I/AAA.01", rate: 88_200, depth: 24)])

@@ -197,6 +197,12 @@ extension SwitcherHost {
                 evidence.lifecycle, to: trackID, heardSince: evidence.preparedAhead ? evidence.since : nil
             )
         }
+        // Music's track rate vouches for an item once, when the item is confirmed for the track. That is asked at each
+        // look and not only as a report is weighed: the look that weighs it can be one that may not record the item yet,
+        // and only an item that was vouched for is followed when Music goes on to another stream inside the track.
+        if evidence.report.rate == reportedRate, evidence.corroborated {
+            decoderTracker.noteRateAgreement(evidence.lifecycle, trackID: trackID)
+        }
         let applied = AppliedDecoderEvidence(context: context, lifecycle: evidence.lifecycle, report: evidence.report)
         guard applied != appliedDecoderEvidence else { return }
         guard evidence.agrees(withTrackRate: reportedRate) else {
@@ -204,11 +210,7 @@ extension SwitcherHost {
             logEvidenceStatus = "Decoder reports \(evidence.report.rate) Hz; Music's track rate is \(reportedRate) Hz."
             return
         }
-        // Music's track rate vouches for an item once, when the item is confirmed for the track.
         let followsItem = evidence.report.rate != reportedRate
-        if !followsItem, evidence.corroborated {
-            decoderTracker.noteRateAgreement(evidence.lifecycle, trackID: trackID)
-        }
         appliedDecoderEvidence = applied
         logEvidenceBackfilledEpoch = epoch
         let now = uptime
