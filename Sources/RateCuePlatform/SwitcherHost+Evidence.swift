@@ -110,6 +110,7 @@ extension SwitcherHost {
         musicErrorPause = MusicErrorPause()
         appliedDecoderEvidence = nil
         answeredStream = nil
+        pauses = SeenPauses()
         predictiveSwitch = nil
         settlePredictedSwitch("cancelled")
         preparedLifecycle = nil
@@ -230,13 +231,12 @@ extension SwitcherHost {
         // does the end of a wait for a stream Music set aside: the device was kept at that stream's
         // format until then.
         var boundary = now - max(0, wallClock.timeIntervalSince(evidence.since))
-        if stepUpSettled == evidence.lifecycle, let released = stepUpReleasedAt { boundary = max(boundary, released) }
-        // A pause can come in a stream's first moments, before RateCue has set the device for it or seen that it need not.
-        // The seconds of that pause do not count: the stream is weighed as one that begins as Music plays on.
+        // A pause can come in a stream's first moments, before RateCue has set the device for it or seen that it need not. The
+        // stream's time is then counted without that pause. A pause that RateCue did not see counts as time that was played:
+        // the device is not changed in the middle of a track that was there before RateCue was opened.
         let stream = ItemStream(lifecycle: evidence.lifecycle, rate: evidence.report.rate, depth: evidence.report.depth)
-        if answeredStream != stream, let resumedAt {
-            boundary = max(boundary, now - max(0, wallClock.timeIntervalSince(resumedAt)))
-        }
+        if answeredStream != stream { boundary += pauses.seconds(since: evidence.since) }
+        if stepUpSettled == evidence.lifecycle, let released = stepUpReleasedAt { boundary = max(boundary, released) }
         considerMIDISetupSwitch(
             rate: evidence.report.rate, depth: evidence.report.depth, source: .decoder,
             boundary: boundary, trackID: trackID, observedSample: previous, trackRate: reportedRate,

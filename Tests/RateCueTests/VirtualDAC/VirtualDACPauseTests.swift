@@ -194,6 +194,65 @@ struct VirtualDACPauseTests {
         #expect(bench.problems == [])
     }
 
+    /// RateCue is opened ten seconds into a track, while it plays or in a pause, and reads in Music's log what was written before
+    /// that. It saw no pause begin, and the time from before counts: the device is not changed for that track any more.
+    @Test(arguments: [nil, 300], [false, true])
+    func aTrackFromBeforeRateCueWasOpenedIsLeft(lead: Int?, inAPause: Bool) {
+        for readTakes in [0.3, 1.5] {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 96_000, 24), track("two", 48_000, 24)]) {
+                $0.midiSetupPredictiveLeadMilliseconds = lead
+            }
+            var logged: [MusicDecoderEvent] = []
+            let deliver = bench.music.deliver
+            bench.music.deliver = { event in
+                logged.append(event)
+                deliver(event)
+            }
+            bench.tell { $0.choose(0) }
+            #expect(bench.runTo("one", and: 10))
+            if inAPause {
+                bench.tell { $0.pause() }
+                bench.run(5)
+            }
+            CoreAudioCalls.$current.withValue(bench.hardware.calls()) { bench.host.start() }
+            bench.run(readTakes)
+            CoreAudioCalls.$current.withValue(bench.hardware.calls()) {
+                bench.host.decoderTracker.ingest(logged)
+                bench.host.applyDecoderEvidence()
+            }
+            if inAPause { bench.tell { $0.play() } }
+            bench.run(3)
+            #expect(bench.said("late evidence was not applied"))
+            #expect(bench.writes.isEmpty)
+            #expect(bench.runTo("two", and: 3))
+            #expect(bench.isAligned)
+            bench.finish()
+            #expect(bench.problems == [])
+        }
+    }
+
+    /// Two pauses in a track, and streams that begin before them, in the first, between them, in the second and after it. Another
+    /// track that begins at the end of a pause has that one alone.
+    @Test func aStreamsSecondsAreCountedWithoutThePausesThatWereSeen() {
+        var pauses = SeenPauses()
+        func look(at seconds: TimeInterval, _ state: Playback.State, isAnotherTrack: Bool = false) {
+            pauses.note(state, isAnotherTrack: isAnotherTrack, at: Date(timeIntervalSinceReferenceDate: seconds))
+        }
+        func seconds(since start: TimeInterval) -> TimeInterval { pauses.seconds(since: Date(timeIntervalSinceReferenceDate: start)) }
+        look(at: 1, .playing, isAnotherTrack: true)
+        #expect(seconds(since: 0) == 0)
+        look(at: 10, .paused)
+        look(at: 11, .paused)
+        look(at: 15, .playing)
+        look(at: 16, .playing)
+        look(at: 20, .paused)
+        look(at: 22, .playing)
+        #expect([0, 12, 18, 21, 30].map(seconds) == [7, 5, 2, 1, 0])
+        look(at: 40, .paused)
+        look(at: 43, .playing, isAnotherTrack: true)
+        #expect([0, 12, 41].map(seconds) == [3, 3, 2])
+    }
+
     /// The device has the track's format before it begins, and nothing is written. A look can be on its way as Music logs the
     /// track's start: it shows the format, and the item is recorded as the track's by the next look alone. Music's track rate
     /// goes on naming the first stream, so the second one is followed only where that rate had vouched for the item.

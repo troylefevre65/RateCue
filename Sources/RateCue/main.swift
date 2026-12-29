@@ -207,6 +207,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var appliedDecoderEvidence: AppliedDecoderEvidence?
     var lastPlayingTrackID: String?
     var resumedAt: Date?
+    var pauses = SeenPauses()
     /// The first sight of the track now showing, when it followed another while music played: the
     /// look that showed it and how the two tracks stood. Nil once playback has changed in any other way.
     var trackArrival: (trackID: String, sampleAt: TimeInterval, timing: TrackChangeTiming)?

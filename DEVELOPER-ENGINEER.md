@@ -2523,7 +2523,9 @@ After a skip that is taken back at once, Music starts the same track over, with 
 
 A third thing stood in its way. A look between the two tracks can have the next one's name and no position with it. `MusicPlaybackLogAnchor` then kept the start of the first play for the track that begins anew, RateCue took that play's report, and found it too late to set the device. The start kept is over now as soon as another track is shown. The made-up device showed this at one moment in 50, once its Core Audio told of nothing that had not changed. It has not been seen with the real Music: none of the 78 changes of tracks in the session logs that one Mac kept from Dec 23 to 28, 2026, had such a look.
 
-The two seconds within which a track may set the device are its own, and not those of a pause. RateCue notes which stream of which item in Music's queue it has set the device for, or found that it need not (`answeredStream`). Where Music is paused before that, in about the first third of a second of a track, or of a better stream inside one, the stream counts as one that begins when Music plays on. A stream that has been dealt with stays so: what somebody sets by hand in a pause is left.
+The two seconds within which a track may set the device are its own, and not those of a pause. RateCue notes which stream of which item in Music's queue it has set the device for, or found that it need not (`answeredStream`). Until it has, the pauses it sees are taken off the time that the stream has had (`SeenPauses`): those in about the first third of a second of a track, or of a better stream inside one. A stream that has been dealt with stays so, and what somebody sets by hand in a pause is left.
+
+A pause that RateCue did not see begin counts as time that was played. So the device is not changed for a track whose start RateCue reads in Music's log once it is opened, whether that track plays then or is paused.
 
 Through 0.11.5 a pause of two seconds or more used the two seconds up, and any made-up device stayed at the format it had:
 
@@ -2533,6 +2535,7 @@ Through 0.11.5 a pause of two seconds or more used the two seconds up, and any m
 | 1,386 skips in a track's first 0.4 s and a pause of four seconds soon after, with the option off | 143 | 0 |
 | The same with the option on | 247 | 0 |
 | 2,624 pauses about the moment at which Music goes on to another stream inside a track | 114 | 0 |
+| 1,408 times two pauses of three seconds, one soon after the other, in a track's first moments | 512 | 0 |
 
 With the option on, the skip has to come before Music has named the next track, so that RateCue has nothing to set the device for ahead of it. The made-up Music names it 0.6 s after a track begins.
 

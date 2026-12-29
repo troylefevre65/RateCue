@@ -67,6 +67,28 @@ public struct LateWrite: Equatable {
     }
 }
 
+/// The pauses that RateCue saw. The two seconds within which a stream may set the device are counted without them.
+public struct SeenPauses {
+    private var began: Date?
+    private var over: [(began: Date, ended: Date)] = []
+
+    public init() {}
+
+    /// Takes what a look found. The pauses of the track before are let go of as another one plays.
+    mutating func note(_ state: Playback.State, isAnotherTrack: Bool, at now: Date) {
+        if state == .paused, began == nil { began = now }
+        guard state == .playing else { return }
+        if isAnotherTrack { over = [] }
+        if let began { over.append((began, now)) }
+        began = nil
+    }
+
+    /// For how many of the seconds since `start` Music was paused.
+    func seconds(since start: Date) -> TimeInterval {
+        over.reduce(0) { $0 + max(0, $1.ended.timeIntervalSince(max($1.began, start))) }
+    }
+}
+
 /// The timing of the last predicted write, published in the snapshot until the next one replaces it.
 public struct PredictedSwitchRecord {
     public var timing: MenuDiagnosticsSnapshot.PredictedSwitch
@@ -168,6 +190,8 @@ public protocol SwitcherHost: AnyObject {
     var trackStarts: TrackStartHistory { get set }
     /// When the track that plays was started again after a pause, where it was.
     var resumedAt: Date? { get set }
+    /// The pauses of the track that plays, as far as RateCue saw them.
+    var pauses: SeenPauses { get set }
     /// The track that was last seen playing.
     var lastPlayingTrackID: String? { get set }
     /// The first sight of the track now showing, when it followed another while music played.
