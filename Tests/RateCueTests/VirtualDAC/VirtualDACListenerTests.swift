@@ -76,7 +76,8 @@ struct VirtualDACListenerTests {
         #expect(bench.problems == [])
     }
 
-    /// A stream that drops to a lossy one and comes back does not change the device twice for it.
+    /// A stream that drops to a lossy one and comes back does not change the device twice for it, and RateCue says meanwhile
+    /// that it leaves the device on purpose.
     @Test func aDropAndItsReturnLeaveTheDevice() {
         var one = track("one", 96_000, 24, length: 40)
         one.changes = [.init(after: 8, rate: 44_100, depth: nil), .init(after: 14, rate: 96_000, depth: 24)]
@@ -84,8 +85,10 @@ struct VirtualDACListenerTests {
         bench.start()
         bench.run(12)
         #expect(bench.said("Music dropped the track to a lossy stream at 44.1 kHz"))
+        #expect(bench.host.shown(at: bench.clock.now)?.match?.answer == .onPurpose)
         bench.run(12)
         #expect(bench.format == .init(rate: 96_000, depth: 24))
+        #expect(bench.host.shown(at: bench.clock.now)?.match?.answer == .matches)
         bench.finish()
         #expect(summary(bench.writes) == ["dac format 96000/24"])
         #expect(bench.problems == [])

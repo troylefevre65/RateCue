@@ -362,9 +362,10 @@ enum VirtualRun {
             let isPutRight = begun.track.labelled != nil
                 || (state.options.atLeast24Bits && near.contains { own.contains($0.deed) } && begun.track.level == 1)
             let most = isPutRight ? 2 : 1
-            // The same format can be asked for once more: when Music gives a track's name before its position, RateCue takes
-            // the position going back for another start of the track. The report says how often it was.
-            if !isCrowded, writes.count - repeats > most || repeats > 1 {
+            // Where nothing else comes close, the same format is asked for once more for one reason alone: when Music gives a
+            // track's name before its position, RateCue takes the position going back for another start of the track.
+            let mayRepeat = bench.music.timing.positionAfter > 0 ? 1 : 0
+            if !isCrowded, writes.count - repeats > most || repeats > mayRepeat {
                 problem("the device was written to \(writes.count) times for one change")
             }
             guard let last = writes.last(where: { $0.status == noErr }) else {

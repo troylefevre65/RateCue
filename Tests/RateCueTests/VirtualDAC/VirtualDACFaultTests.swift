@@ -264,6 +264,41 @@ struct VirtualDACFaultTests {
         #expect(bench.problems == [])
     }
 
+    // MARK: Music without a device, as that changes
+
+    /// Core Audio takes Music off a device that changes its format, and it then goes to another one. The write under way is not
+    /// said to have set anything, and neither device is written to again.
+    @Test(arguments: [0.0, 0.05, 0.12, 0.2])
+    func aDeviceThatMusicLeavesAsItChangesIsNotWrittenAgain(after seconds: TimeInterval) {
+        let bench = Bench(.perRate, at: .init(rate: 44_100, depth: 16), tracks: twoTracks)
+        bench.start()
+        #expect(bench.run(until: { !bench.writes.isEmpty }))
+        bench.run(seconds)
+        bench.hardware.route(to: "speakers")
+        bench.run(8)
+        #expect(summary(bench.writes) == ["dac format 96000/24"])
+        #expect(!bench.said("Device set to 96 kHz"))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// Another device is chosen, and Music goes to it, while the first one changes. Each of the two is written to once.
+    @Test(arguments: [0.0, 0.05, 0.12, 0.2])
+    func anotherDeviceChosenAsTheFirstOneChanges(after seconds: TimeInterval) {
+        let bench = Bench(.perRate, at: .init(rate: 44_100, depth: 16), tracks: twoTracks)
+        bench.hardware.add(.a, uid: "second", format: .init(rate: 44_100, depth: 16))
+        bench.start()
+        #expect(bench.run(until: { !bench.writes.isEmpty }))
+        bench.run(seconds)
+        bench.change { $0.preferredOutputUID = "second" }
+        bench.hardware.route(to: "second")
+        bench.run(8)
+        #expect(summary(bench.writes) == ["dac format 96000/24", "second format 96000/24"])
+        #expect(bench.hardware.device("second")?.format == .init(rate: 96_000, depth: 24))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
     // MARK: A device that goes and comes back
 
     /// Taken away and connected again, with the number it had or with another. It is the same device by its

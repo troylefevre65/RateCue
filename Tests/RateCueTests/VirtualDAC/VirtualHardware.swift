@@ -106,8 +106,9 @@ final class VirtualHardware: @unchecked Sendable {
     /// Core Audio takes Music off the device as that begins to go to another format: its process has no device then, and
     /// both ends of it are told. This is for how long. Nil: until the format is there and 10 ms more.
     ///
-    /// Seen on Dec 28, 2026, with macOS 27.3.1 and a USB DAC. At five changes Music was off for 94, 105, 126, 151 and
-    /// 710 ms. The 94 and the 710 ms were at the same change, from 44.1 to 96 kHz on a skip, for which the DAC took 0.7 s.
+    /// Seen on Dec 28, 2026, with macOS 27.3.1 and a USB DAC, at 13 changes. At all but one Music had the device back within
+    /// 12 ms of the new format's being told, 0.1 to 0.7 s after it had lost it. At one, from 44.1 to 96 kHz on a skip, it had it
+    /// back after 94 ms, and the new format was told after 715 ms.
     var musicIsOffFor: TimeInterval? = 0.1
     private var musicIsOffUntil = 0.0
     private var listened: Set<AudioListenerKey> = []
