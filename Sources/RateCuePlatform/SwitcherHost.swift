@@ -23,6 +23,19 @@ public struct MIDISetupAttempt: Equatable {
     }
 }
 
+/// A stream of an item in Music's queue. Music can go on to another one inside a track.
+public struct ItemStream: Equatable {
+    public let lifecycle: String
+    public let rate: Int
+    public let depth: Int?
+
+    public init(lifecycle: String, rate: Int, depth: Int?) {
+        self.lifecycle = lifecycle
+        self.rate = rate
+        self.depth = depth
+    }
+}
+
 public struct AppliedDecoderEvidence: Equatable {
     public let context: DepthContext
     public let lifecycle: String
@@ -51,6 +64,28 @@ public struct LateWrite: Equatable {
     func hasArrived(on now: OutputDevice?, at time: TimeInterval) -> Bool {
         guard let now, now.uid == device, time - givenUpAt <= Self.patience else { return false }
         return now.nominalRate == rate && (depth == nil || now.physicalFormat?.bitDepth == depth)
+    }
+}
+
+/// The pauses that RateCue saw. The two seconds within which a stream may set the device are counted without them.
+public struct SeenPauses {
+    private var began: Date?
+    private var over: [(began: Date, ended: Date)] = []
+
+    public init() {}
+
+    /// Takes what a look found. The pauses of the track before are let go of as another one plays.
+    mutating func note(_ state: Playback.State, isAnotherTrack: Bool, at now: Date) {
+        if state == .paused, began == nil { began = now }
+        guard state == .playing else { return }
+        if isAnotherTrack { over = [] }
+        if let began { over.append((began, now)) }
+        began = nil
+    }
+
+    /// For how many of the seconds since `start` Music was paused.
+    func seconds(since start: Date) -> TimeInterval {
+        over.reduce(0) { $0 + max(0, $1.ended.timeIntervalSince(max($1.began, start))) }
     }
 }
 
@@ -155,6 +190,8 @@ public protocol SwitcherHost: AnyObject {
     var trackStarts: TrackStartHistory { get set }
     /// When the track that plays was started again after a pause, where it was.
     var resumedAt: Date? { get set }
+    /// The pauses of the track that plays, as far as RateCue saw them.
+    var pauses: SeenPauses { get set }
     /// The track that was last seen playing.
     var lastPlayingTrackID: String? { get set }
     /// The first sight of the track now showing, when it followed another while music played.
@@ -178,6 +215,8 @@ public protocol SwitcherHost: AnyObject {
     var midiSetupStatus: String? { get set }
     /// The track and format last written, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)? { get set }
+    /// The stream of Music's that RateCue has set the device for, or has left it for.
+    var answeredStream: ItemStream? { get set }
     /// A write that was given up and that the device may still come to.
     var lateWrite: LateWrite? { get set }
     var depthRoom: DepthRoom { get set }

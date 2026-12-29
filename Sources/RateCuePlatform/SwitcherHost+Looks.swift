@@ -129,6 +129,9 @@ extension SwitcherHost {
     /// that sample. `preferencesChanged` is true for the first look after the options were changed.
     public func takeLook(_ look: LookReading, pid: pid_t?, preferencesChanged: Bool) -> OutputDevice? {
         let sample = look.sample
+        if let playback = sample.playback {
+            pauses.note(playback.state, isAnotherTrack: playback.trackID != lastPlayingTrackID, at: wallClock)
+        }
         if sample.playback?.state == .playing, let trackID = sample.playback?.trackID {
             if previous?.playback?.state != .playing {
                 // Music logs the format again when a track resumes; a different track is matched by its start. One that
@@ -205,6 +208,7 @@ extension SwitcherHost {
             self.lateWrite = nil
             midiSetupAttempt = nil
             appliedDecoderEvidence = nil
+            answeredStream = nil
             // Or the next track has not come, and the device is prepared for it from here on: it is set back if none comes.
             // A look in a pause names no track.
             let shown = sample.playback?.trackID

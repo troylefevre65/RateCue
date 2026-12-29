@@ -78,6 +78,7 @@ final class VirtualHost: SwitcherHost {
     var logPlaybackAnchor = MusicPlaybackLogAnchor()
     var trackStarts = TrackStartHistory()
     var resumedAt: Date?
+    var pauses = SeenPauses()
     var lastPlayingTrackID: String?
     var trackArrival: (trackID: String, sampleAt: TimeInterval, timing: TrackChangeTiming)?
     var decoderEvidenceMemo: DecoderEvidenceMemo?
@@ -95,6 +96,7 @@ final class VirtualHost: SwitcherHost {
     var midiSetupAttempt: MIDISetupAttempt?
     var midiSetupStatus: String?
     var midiSetupWritten: (trackID: String, summary: String)?
+    var answeredStream: ItemStream?
     var lateWrite: LateWrite?
     var depthRoom = DepthRoom()
     var listenersChoice = ListenersChoice()

@@ -165,6 +165,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var midiSetupStatus: String?
     /// The track and format this app last wrote, so a later "already aligned" is not blamed on another switcher.
     var midiSetupWritten: (trackID: String, summary: String)?
+    var answeredStream: ItemStream?
     var lateWrite: LateWrite?
     /// Whether the device has room for what Music does to the level of its tracks. What it was given is kept for
     /// the next run.
@@ -206,6 +207,7 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var appliedDecoderEvidence: AppliedDecoderEvidence?
     var lastPlayingTrackID: String?
     var resumedAt: Date?
+    var pauses = SeenPauses()
     /// The first sight of the track now showing, when it followed another while music played: the
     /// look that showed it and how the two tracks stood. Nil once playback has changed in any other way.
     var trackArrival: (trackID: String, sampleAt: TimeInterval, timing: TrackChangeTiming)?

@@ -43,6 +43,7 @@ extension SwitcherHost {
         let trackRate = wait == nil ? trackRate : trackRate ?? reportedRate
         let began = FormatText.format(rate: reportedRate, depth: reportedDepth)
         let attempt = MIDISetupAttempt(epoch: epoch, rate: rate, depth: depth, at: wallClock)
+        let stream = lifecycle.map { ItemStream(lifecycle: $0, rate: reportedRate, depth: reportedDepth) }
         // A track that the listener left in its first moments and came back to at once is in the same epoch, since its
         // position has hardly moved. Music has made another item for it, and what was done for the one before says
         // nothing of the device now.
@@ -81,6 +82,11 @@ extension SwitcherHost {
         )
         depthRoom.note(decision, on: preferred)
         if askedFor { listenersChoice.settle(by: decision.reason) }
+        switch decision.reason {
+        case .alreadyAligned, .streamDropped, .roomLater, .tooLate, .unsupportedRate, .unsupportedDevice:
+            answeredStream = stream ?? answeredStream
+        default: break
+        }
         func report(_ status: String) {
             guard midiSetupStatus != status else { return }
             midiSetupStatus = status
@@ -148,6 +154,7 @@ extension SwitcherHost {
         ) { [weak self] outcome in
             guard let self, self.epoch == candidate.epoch,
                   self.previous?.playback?.trackID == candidate.trackID else { return }
+            if outcome.writeStartedAt != nil { self.answeredStream = stream ?? self.answeredStream }
             if outcome.disposition == .submitted, outcome.warning == nil {
                 self.midiSetupWritten = (candidate.trackID, request.summary)
                 self.midiSetupStatus = wait == nil

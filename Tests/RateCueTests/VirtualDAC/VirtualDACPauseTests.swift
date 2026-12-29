@@ -66,6 +66,198 @@ struct VirtualDACPauseTests {
         #expect(bench.problems == [])
     }
 
+    /// Music is paused in a track's first moments, before RateCue has set the device for it. The seconds of that pause do not
+    /// count against the two within which a device is set, also where the listener moves along the track in it.
+    @Test(arguments: [nil, 300], [false, true])
+    func aPauseInATracksFirstMomentsDoesNotUseUpItsTime(lead: Int?, movesAlong: Bool) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 400, by: 20) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), track("two", 96_000, 24)]) {
+                $0.midiSetupPredictiveLeadMilliseconds = lead
+            }
+            bench.music.timing.answerTakes = 0.02
+            bench.start()
+            #expect(bench.runTo("two", and: Double(milliseconds) / 1_000))
+            bench.tell { $0.pause() }
+            bench.run(4)
+            if movesAlong { bench.tell { $0.seek(to: 12) } }
+            bench.run(1)
+            bench.tell { $0.play() }
+            bench.run(3)
+            if !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds into the track")
+        #expect(problems == [])
+    }
+
+    /// Two quick skips, and a pause as the track after them begins. The second skip comes before Music has named that track,
+    /// so nothing can be set ahead of it, with Switch Ahead on either.
+    @Test(arguments: [DeviceProfile.a, .slowAnswer], [nil, 300])
+    func aPauseSoonAfterTwoQuickSkipsDoesNotUseUpTheTime(profile: DeviceProfile, lead: Int?) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 250, through: 610, by: 30) {
+            let bench = Bench(profile, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24), track("two", 96_000, 24), track("three", 44_100, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+            bench.start()
+            bench.run(8)
+            bench.tell { $0.skip() }
+            #expect(bench.runTo("two", and: 0.4))
+            bench.tell { $0.skip() }
+            bench.run(Double(milliseconds) / 1_000)
+            bench.tell { $0.pause() }
+            bench.run(4)
+            bench.tell { $0.play() }
+            bench.run(6)
+            if !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the second skip to the pause")
+        #expect(problems == [])
+    }
+
+    /// Music goes on to a better stream inside a track, and is paused before RateCue has set the device for that one. Its two
+    /// seconds are its own as well, though RateCue has dealt with the track before.
+    @Test(arguments: [nil, 300])
+    func aPauseAsABetterStreamBeginsDoesNotUseUpItsTime(lead: Int?) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 400, by: 20) {
+            var two = track("two", 44_100, nil)
+            two.changes = [.init(after: 8, rate: 96_000, depth: 24)]
+            let bench = Bench(.slowAnswer, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), two]) {
+                $0.midiSetupPredictiveLeadMilliseconds = lead
+            }
+            bench.start()
+            #expect(bench.runTo("two", and: 8 + Double(milliseconds) / 1_000))
+            bench.tell { $0.pause() }
+            bench.run(4)
+            bench.tell { $0.play() }
+            bench.run(6)
+            if !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the stream's start to the pause")
+        #expect(problems == [])
+    }
+
+    /// A skip in a track's first moments, and a pause before the device has followed the write for that track. It comes to the
+    /// format in the pause. The track skipped to was held against the format before that, and is weighed again as it plays on.
+    ///
+    /// After some of the skips RateCue has found before the pause that the device is in order for the track skipped to. That is so
+    /// no longer once the write has arrived.
+    @Test(arguments: [0.45, 0.7])
+    func aDeviceThatChangesInAPauseIsSeen(takes: TimeInterval) async {
+        var wrong: [String] = [], problems: [String] = []
+        for skip in stride(from: 250, through: 450, by: 40) {
+            for pause in stride(from: 520, through: 820, by: 100) {
+                let bench = Bench(.a.named("A, \(takes) s") { $0.changeTime = takes }, at: .init(rate: 44_100, depth: 24), tracks: [
+                    track("one", 44_100, 24), track("two", 96_000, 24), track("three", 44_100, 24)
+                ])
+                bench.start()
+                #expect(bench.runTo("two", and: Double(skip) / 1_000))
+                bench.tell { $0.skip() }
+                bench.run(Double(pause) / 1_000)
+                bench.tell { $0.pause() }
+                bench.run(4)
+                bench.tell { $0.play() }
+                bench.run(6)
+                if !bench.isAligned { wrong.append("\(skip) and \(pause)") }
+                bench.finish()
+                problems += bench.problems
+                await Task.yield()
+            }
+        }
+        #expect(wrong == [], "the milliseconds from the track's start to the skip, and from there to the pause")
+        #expect(problems == [])
+    }
+
+    /// A device that somebody sets by hand while Music is paused stays so as the track plays on: RateCue has dealt with that
+    /// track before the pause.
+    @Test(arguments: [nil, 300])
+    func aDeviceSetByHandInAPauseIsLeft(lead: Int?) {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 24), track("two", 96_000, 24)]) {
+            $0.midiSetupPredictiveLeadMilliseconds = lead
+        }
+        bench.start()
+        #expect(bench.runTo("two", and: 1.2))
+        #expect(bench.isAligned)
+        bench.tell { $0.pause() }
+        bench.run(3)
+        bench.hardware.setByHand(Bench.dac, .init(rate: 48_000, depth: 24))
+        bench.run(1)
+        bench.tell { $0.play() }
+        bench.run(6)
+        #expect(bench.format == .init(rate: 48_000, depth: 24))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// RateCue is opened ten seconds into a track, while it plays or in a pause, and reads in Music's log what was written before
+    /// that. It saw no pause begin, and the time from before counts: the device is not changed for that track any more.
+    @Test(arguments: [nil, 300], [false, true])
+    func aTrackFromBeforeRateCueWasOpenedIsLeft(lead: Int?, inAPause: Bool) {
+        for readTakes in [0.3, 1.5] {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 96_000, 24), track("two", 48_000, 24)]) {
+                $0.midiSetupPredictiveLeadMilliseconds = lead
+            }
+            var logged: [MusicDecoderEvent] = []
+            let deliver = bench.music.deliver
+            bench.music.deliver = { event in
+                logged.append(event)
+                deliver(event)
+            }
+            bench.tell { $0.choose(0) }
+            #expect(bench.runTo("one", and: 10))
+            if inAPause {
+                bench.tell { $0.pause() }
+                bench.run(5)
+            }
+            CoreAudioCalls.$current.withValue(bench.hardware.calls()) { bench.host.start() }
+            bench.run(readTakes)
+            CoreAudioCalls.$current.withValue(bench.hardware.calls()) {
+                bench.host.decoderTracker.ingest(logged)
+                bench.host.applyDecoderEvidence()
+            }
+            if inAPause { bench.tell { $0.play() } }
+            bench.run(3)
+            #expect(bench.said("late evidence was not applied"))
+            #expect(bench.writes.isEmpty)
+            #expect(bench.runTo("two", and: 3))
+            #expect(bench.isAligned)
+            bench.finish()
+            #expect(bench.problems == [])
+        }
+    }
+
+    /// Two pauses in a track, and streams that begin before them, in the first, between them, in the second and after it. Another
+    /// track that begins at the end of a pause has that one alone.
+    @Test func aStreamsSecondsAreCountedWithoutThePausesThatWereSeen() {
+        var pauses = SeenPauses()
+        func look(at seconds: TimeInterval, _ state: Playback.State, isAnotherTrack: Bool = false) {
+            pauses.note(state, isAnotherTrack: isAnotherTrack, at: Date(timeIntervalSinceReferenceDate: seconds))
+        }
+        func seconds(since start: TimeInterval) -> TimeInterval { pauses.seconds(since: Date(timeIntervalSinceReferenceDate: start)) }
+        look(at: 1, .playing, isAnotherTrack: true)
+        #expect(seconds(since: 0) == 0)
+        look(at: 10, .paused)
+        look(at: 11, .paused)
+        look(at: 15, .playing)
+        look(at: 16, .playing)
+        look(at: 20, .paused)
+        look(at: 22, .playing)
+        #expect([0, 12, 18, 21, 30].map(seconds) == [7, 5, 2, 1, 0])
+        look(at: 40, .paused)
+        look(at: 43, .playing, isAnotherTrack: true)
+        #expect([0, 12, 41].map(seconds) == [3, 3, 2])
+    }
+
     /// The device has the track's format before it begins, and nothing is written. A look can be on its way as Music logs the
     /// track's start: it shows the format, and the item is recorded as the track's by the next look alone. Music's track rate
     /// goes on naming the first stream, so the second one is followed only where that rate had vouched for the item.
