@@ -75,6 +75,10 @@ struct VirtualScenario: Codable, Equatable, Sendable {
         var answersMeanwhile: [Double]?
         var isToldOfEachStart: Bool?
         var reportsAsItLetsGo: Bool?
+        /// How long Music has no device as that begins to change, or that it has none until the change is over: see
+        /// `VirtualHardware.musicIsOffFor`.
+        var musicIsOffFor: Double?
+        var musicIsOffThroughout: Bool?
     }
 
     var name: String
@@ -177,6 +181,7 @@ extension VirtualScenario {
             if more.chance(0.25) { timing.answersAfter = more.seconds(0.02...0.2) }
             if more.chance(0.3) { timing.isToldOfEachStart = true }
             if more.chance(0.3) { timing.reportsAsItLetsGo = true }
+            if more.chance(0.5) { timing.musicIsOffThroughout = true } else { timing.musicIsOffFor = more.seconds(0.09...0.15) }
             if random.chance(0.15) {
                 timing.startsAfterDevice = random.seconds(0.8...1.3)
                 let from = random.seconds(0.5...0.9)

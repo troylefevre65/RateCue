@@ -103,6 +103,13 @@ final class VirtualHardware: @unchecked Sendable {
     var otherProgramPlaysTo: String?
     /// Core Audio does not say which devices a program plays to.
     var givesNoRoute = false
+    /// Core Audio takes Music off the device as that begins to go to another format: its process has no device then, and
+    /// both ends of it are told. This is for how long. Nil: until the format is there and 10 ms more.
+    ///
+    /// Seen on Dec 28, 2026, with macOS 27.3.1 and a USB DAC. At five changes Music was off for 94, 105, 126, 151 and
+    /// 710 ms. The 94 and the 710 ms were at the same change, from 44.1 to 96 kHz on a skip, for which the DAC took 0.7 s.
+    var musicIsOffFor: TimeInterval? = 0.1
+    private var musicIsOffUntil = 0.0
     private var listened: Set<AudioListenerKey> = []
     /// Called when a property somebody listens to has changed.
     var notify: VirtualClock.Work = {}
@@ -150,12 +157,14 @@ final class VirtualHardware: @unchecked Sendable {
     func route(to uid: String) {
         guard let device = device(uid), defaultOutput != device.id else { return }
         defaultOutput = device.id
+        musicIsOffUntil = 0
         changed(Self.system, kAudioHardwarePropertyDefaultOutputDevice)
-        changed(Self.musicProcess, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeOutput)
+        musicDevicesChanged()
     }
 
-    /// Music has begun to play, or has stopped.
-    func musicOutputChanged() { changed(Self.musicProcess, kAudioProcessPropertyIsRunningOutput) }
+    /// Music has begun to play, or has stopped. The real Core Audio told of it as of the devices Music has, one or none:
+    /// `kAudioProcessPropertyIsRunningOutput`, which RateCue listens to as well, it did not tell of on Dec 28, 2026.
+    func musicOutputChanged() { musicDevicesChanged() }
 
     /// Somebody sets the device in Audio MIDI Setup.
     func setByHand(_ uid: String, _ format: Format) {
@@ -192,6 +201,14 @@ final class VirtualHardware: @unchecked Sendable {
             }
         }
         device.change = (format, until, ticket)
+        guard format != device.format, device.id == defaultOutput, musicPlays() else { return }
+        musicIsOffUntil = musicIsOffFor.map { clock.now + $0 } ?? until + 0.01
+        musicDevicesChanged()
+        clock.at(musicIsOffUntil) { [weak self] in self?.musicDevicesChanged() }
+    }
+
+    private func musicDevicesChanged() {
+        changed(Self.musicProcess, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeOutput)
     }
 
     /// How long the device leaves a question about its format unanswered from now, for one that lets it wait.
@@ -324,7 +341,7 @@ final class VirtualHardware: @unchecked Sendable {
             let plays = musicPlays()
             all.append(Process(
                 id: Self.musicProcess, pid: musicPID, bundleID: "com.apple.Music", isRunning: plays,
-                devices: plays ? [defaultOutput] : []
+                devices: plays && clock.now >= musicIsOffUntil ? [defaultOutput] : []
             ))
         }
         if let uid = otherProgramPlaysTo, let device = device(uid) {

@@ -120,6 +120,7 @@ enum VirtualRun {
         }
         bench.hardware.add(.perRate, uid: other, format: .init(rate: 44_100, depth: 16))
         bench.music.timing.take(scenario.timing)
+        bench.hardware.take(scenario.timing)
         bench.start()
         guard let zero = bench.heard.first?.at else { return Result(problems: ["the first track was never heard"]) }
         var state = State(options: scenario.options), steps = [Step(at: bench.startedAt, state: state)]
@@ -575,6 +576,12 @@ extension VirtualHardware.Format {
             depths.map { VirtualHardware.Format(rate: rate, depth: $0) }
         }
         return all.first { $0.rate != format?.rate }
+    }
+}
+
+extension VirtualHardware {
+    func take(_ own: VirtualScenario.Timing) {
+        musicIsOffFor = own.musicIsOffThroughout == true ? nil : own.musicIsOffFor ?? musicIsOffFor
     }
 }
 
