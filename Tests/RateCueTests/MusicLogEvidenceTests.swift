@@ -66,6 +66,27 @@ struct MusicLogEvidenceTests {
         #expect(look(nil, rate: nil, state: .paused).keepingRate(of: before).reportedRate == nil)
     }
 
+    /// A skip that is taken back at once: between two looks at a track, one has the next track and no position with it.
+    @Test func theStartOfATrackIsOverOnceAnotherIsShown() {
+        let startedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        var anchor = MusicPlaybackLogAnchor()
+        func look(_ trackID: String, _ position: Double?, after seconds: TimeInterval) {
+            anchor.observe(
+                Playback(state: .playing, trackID: trackID, position: position, file: nil, reportedRate: 44_100),
+                at: startedAt.addingTimeInterval(seconds)
+            )
+        }
+        look("one", 12, after: 12)
+        // The track that plays, without a position in one look, is the same play of it.
+        look("one", nil, after: 13)
+        #expect(anchor.startedAt(for: "one") == startedAt)
+        look("two", nil, after: 14)
+        #expect(anchor.startedAt(for: "one") == nil)
+        #expect(anchor.startedAt(for: "two") == nil)
+        look("one", 0.125, after: 14.625)
+        #expect(anchor.startedAt(for: "one") == startedAt.addingTimeInterval(14.5))
+    }
+
     @Test func playbackLogAnchorSurvivesPauseAndResetsOnTrackOrRestart() {
         let startedAt = Date(timeIntervalSince1970: 1_700_000_000)
         var anchor = MusicPlaybackLogAnchor()
