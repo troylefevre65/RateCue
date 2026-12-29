@@ -72,8 +72,13 @@ public struct MusicPlaybackLogAnchor: Sendable {
         guard let playback else { return }
         switch playback.state {
         case .playing:
-            guard let trackID = playback.trackID, !trackID.isEmpty,
-                  let position = playback.position, position.isFinite, position >= 0 else { return }
+            guard let trackID = playback.trackID, !trackID.isEmpty else { return }
+            guard let position = playback.position, position.isFinite, position >= 0 else {
+                // Another track plays, and Music gives no position with it yet. The start kept is over with that: a skip
+                // taken back at once leads to the track before, which begins anew.
+                if self.trackID != trackID { startedAt = nil }
+                return
+            }
             let resumedFromBeginning = interrupted && position < 1 && (lastPosition ?? position) >= 1
             if restarted || self.trackID != trackID || startedAt == nil || resumedFromBeginning {
                 var start = at.addingTimeInterval(-position)

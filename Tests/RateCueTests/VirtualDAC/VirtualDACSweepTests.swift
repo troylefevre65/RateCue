@@ -43,6 +43,59 @@ struct VirtualDACSweepTests {
         #expect(result.states.count == 12)
     }
 
+    /// What RateCue has read of the device is said a moment later, and somebody can set the device by hand in between. The judge
+    /// holds that against nobody. By the step, around the end of a track for whose next one the device is set ahead.
+    @Test func whatIsSetByHandMeanwhileIsNoFault() async {
+        for hundredths in stride(from: 0, to: 150, by: 5) {
+            let result = VirtualRun.run(VirtualScenario(
+                name: "by hand", profile: "A", startsAt: .init(rate: 44_100, depth: 16),
+                options: .init(switcher: true, matchBitDepth: true, atLeast24Bits: false, lead: 300, hold: true),
+                tracks: [.init(stream: .init(rate: 44_100, depth: 16), length: 30), .init(stream: .init(rate: 96_000, depth: 24), length: 20)],
+                acts: [.init(at: 29 + Double(hundredths) / 100, deed: .setByHand)]
+            ))
+            #expect(result.problems == [], "\(hundredths) hundredths of a second after the 29th second")
+            await Task.yield()
+        }
+    }
+
+    /// A click that turns the switcher on has the device set for the track that plays. Another stream in that track some five
+    /// seconds later has it set once more, and each of the two is one write for one change.
+    @Test func whatAClickAskedForIsNotCountedForTheNextChange() async {
+        for tenths in stride(from: 40, through: 60, by: 1) {
+            let result = VirtualRun.run(VirtualScenario(
+                name: "a click", profile: "A", startsAt: .init(rate: 48_000, depth: 24),
+                tracks: [
+                    .init(stream: .init(rate: 192_000, depth: 24), length: 15),
+                    .init(stream: .init(rate: 44_100, depth: 16), length: 40, changes: [.init(after: 20, to: .init(rate: 96_000, depth: 24))])
+                ],
+                acts: [.init(at: 10, deed: .turnSwitcherOff), .init(at: 35 - Double(tenths) / 10, deed: .turnSwitcherOn)]
+            ))
+            #expect(result.problems == [], "\(tenths) tenths of a second before the change")
+            await Task.yield()
+        }
+    }
+
+    /// Music can take a second to go on after a skip, and does so for each of two quick ones. The device is ahead of the track
+    /// that is left from the first of them on, and the judge holds that against nobody.
+    @Test func aDeviceThatIsAheadThroughTwoSkipsIsNoFault() async {
+        var timing = VirtualScenario.Timing()
+        timing.skipToBuffering = 1
+        for tenths in stride(from: 0, through: 30, by: 2) {
+            let skippedAt = 20.5 + Double(tenths) / 10
+            let result = VirtualRun.run(VirtualScenario(
+                name: "two skips", profile: "A", startsAt: .init(rate: 48_000, depth: 24),
+                options: .init(switcher: true, matchBitDepth: true, atLeast24Bits: false, lead: 0, hold: false),
+                tracks: [
+                    .init(stream: .init(rate: 48_000, depth: 24), length: 20), .init(stream: .init(rate: 48_000, depth: 16), length: 40),
+                    .init(stream: .init(rate: 88_200, depth: 24), length: 40), .init(stream: .init(rate: 96_000, depth: 24), length: 20)
+                ],
+                acts: [.init(at: skippedAt, deed: .skip), .init(at: skippedAt + 0.95, deed: .skip)], timing: timing
+            ))
+            #expect(result.problems == [], "\(tenths) tenths of a second after the first half")
+            await Task.yield()
+        }
+    }
+
     /// A case is written down as one line and read again as it was.
     @Test func aCaseIsReadAsItWasWritten() throws {
         for seed in UInt64(0)..<40 {

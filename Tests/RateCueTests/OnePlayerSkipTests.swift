@@ -379,11 +379,11 @@ struct OnePlayerSkipTests {
         // Music logs a skip in the middle of a track and plays on. It buffers the next item near the end of the track,
         // and a skip in the last seconds goes to that one. The commands are made up, in the order of Music's records.
         let playing = "<0x7b30001300|I/PLA.01>", next = "<0x7b30001400|I/NXT.01>"
-        func given(_ ignored: [MusicDecoderEvent]) -> DecoderLifecycleTracker.Evidence? {
+        func given(_ ignored: [MusicDecoderEvent], ordered: String = "10:03:00.000") -> DecoderLifecycleTracker.Evidence? {
             var tracker = Self.tracker(
                 [Self.queued(playing, "10:00:00.000", 44_100, 16)], Self.started(playing, "10:00:00.300", 44_100, 16, plays: true),
                 [Self.reported(playing, "10:00:00.340", 44_100, 16), Self.queued(next, "10:00:01.000", 96_000, 24)],
-                ignored, [Self.ordered(next, "10:03:00.000")], Self.skip("10:03:10.000"),
+                ignored, [Self.ordered(next, ordered)], Self.skip("10:03:10.000"),
                 [Self.reported(next, "10:03:10.080", 96_000, 24)]
             )
             tracker.attribute(playing, to: "playing")
@@ -392,8 +392,11 @@ struct OnePlayerSkipTests {
         #expect(given([])?.lifecycle == next)
         #expect(given(Self.skip("10:01:30.000"))?.lifecycle == next)
         #expect(given(Self.skip("10:02:56.900"))?.lifecycle == next)
-        // So soon before the order, Music may have been going to this item, which the later skip then leaves.
-        #expect(given(Self.skip("10:02:57.100")) == nil)
+        // Nor does one just before the order, when the item has not been heard for longer than an item Music goes to needs.
+        #expect(given(Self.skip("10:02:59.500"))?.lifecycle == next)
+        #expect(given(Self.skip("10:03:06.500"), ordered: "10:03:06.900")?.lifecycle == next)
+        // With so little time since the order, Music may have been going to this item, which the later skip then leaves.
+        #expect(given(Self.skip("10:03:06.700"), ordered: "10:03:07.100") == nil)
         // Of more commands than the tracker keeps, those that were dropped are older than that.
         let many = (0..<100).map { index in
             MusicDecoderEvent(
@@ -401,6 +404,34 @@ struct OnePlayerSkipTests {
             )
         }
         #expect(given(many)?.lifecycle == next)
+    }
+
+    @Test func aTrackThatFollowsSkipsMusicDidNotActOnHasItsReport() {
+        // Music logs skips near the end of a track, plays on, and the next track follows by itself. Its item was made before
+        // the commands, and nothing in the records says that Music goes to it. The commands are made up.
+        let playing = "<0x7b30001300|I/PLA.01>", next = "<0x7b30001400|I/NXT.01>"
+        func given(
+            _ records: [MusicDecoderEvent]..., heard: String = "10:03:15.000"
+        ) -> DecoderLifecycleTracker.Evidence? {
+            var tracker = Self.tracker(
+                [Self.queued(playing, "10:00:00.000", 44_100, 16)], Self.started(playing, "10:00:00.300", 44_100, 16, plays: true),
+                [Self.reported(playing, "10:00:00.340", 44_100, 16), Self.queued(next, "10:00:01.000", 96_000, 24)],
+                records.flatMap { $0 }, [Self.reported(next, heard, 96_000, 24)]
+            )
+            tracker.attribute(playing, to: "playing")
+            return tracker.evidence(trackID: "next", estimatedStart: Self.t(heard).addingTimeInterval(-0.05))
+        }
+        // The stream of the track changes after the command: its item starts to play once more, and is the last to do so.
+        let better = Self.records(
+            Self.started(playing, "10:03:06.000", 48_000, 24, plays: true), [Self.reported(playing, "10:03:06.030", 48_000, 24)]
+        )
+        let own = given([Self.ordered(next, "10:03:00.000")], Self.skip("10:03:03.000"), better)
+        #expect(own?.lifecycle == next)
+        #expect(own?.attributable == true)
+        // A second command, soon after the order that came soon after the first one.
+        #expect(given(Self.skip("10:02:59.000"), [Self.ordered(next, "10:03:00.000")], Self.skip("10:03:02.000"))?.lifecycle == next)
+        // An item that reports within moments of such a command may be one that Music lets go of.
+        #expect(given([Self.ordered(next, "10:03:00.000")], Self.skip("10:03:03.000"), better, heard: "10:03:06.000") == nil)
     }
 
     @Test func anItemRecordedForTheTrackBeforeIsLetGo() {

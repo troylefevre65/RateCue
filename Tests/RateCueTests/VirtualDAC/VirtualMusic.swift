@@ -72,6 +72,11 @@ final class VirtualMusic: @unchecked Sendable {
         var startsAfterDevice = 0.1
         /// Its audio goes on running this long after a pause.
         var outputStopsAfter = 0.3
+        /// Core Audio tells of Music's output when that begins to run or stops. True: at every start of a track too.
+        var isToldOfEachStart = false
+        /// The item that a command leaves reports once more as Music lets go of it. Seen on one that Music was still going to,
+        /// 24 ms after the next skip.
+        var reportsAsItLetsGo = false
         /// From a command on, Music answers nothing until the item it leads to has begun, and for this long after that: it was
         /// seen to give no answer while it changes the track it shows.
         var answersAfter = 0.0
@@ -105,8 +110,8 @@ final class VirtualMusic: @unchecked Sendable {
     private(set) var states: [(at: TimeInterval, state: Playback.State)] = []
     /// When the track that played was to give way to the next, as it stood after each thing that changed it.
     private(set) var ends: [(at: TimeInterval, end: TimeInterval?)] = []
-    /// The skips that Music logged and did not carry out.
-    private(set) var ignoredSkips: [TimeInterval] = []
+    /// The skips that Music logged and did not carry out, each with the track whose item it had begun to buffer on its way there.
+    private(set) var ignoredSkips: [(at: TimeInterval, onTheWayTo: String?)] = []
     /// The streams that tracks changed to while they were heard. Music naming the stream it plays once more is none.
     private(set) var changesHeard: [(at: TimeInterval, rate: Int, depth: Int?)] = []
     /// True while Music answers nothing: between a command and the start of the item it leads to, and while
@@ -116,8 +121,10 @@ final class VirtualMusic: @unchecked Sendable {
     }
     private var silentSince = 0.0
     private var answersNothing: Bool {
-        isSilent && !(timing.answersMeanwhile?.contains(clock.now - silentSince) ?? false)
+        clock.now < answersNothingUntil || isSilent && !(timing.answersMeanwhile?.contains(clock.now - silentSince) ?? false)
     }
+    /// Set by a test: Music answers nothing until then, whatever it does.
+    var answersNothingUntil = 0.0
     private var playing: Item?
     /// How many of its track's changes of stream the item that plays has gone through. A move inside the track takes
     /// none of them back.
@@ -136,7 +143,11 @@ final class VirtualMusic: @unchecked Sendable {
     private var goingTo: Item?
     /// Music was paused as it went to the track that is current now, and nothing of it was heard so far.
     private var isYetToBeHeard = false
+    /// Music was told to play and has yet to: it waits for the device, or is on its way to another item.
+    private var isToPlay = false
     private var outputRunsUntil = 0.0
+    /// Whether its output ran when Core Audio told of it last.
+    private var outputRan = false
     private var itemsMade: [Int: Int] = [:]
     private var lastAddress = 0x7c3c_9000_00
     private var pausesNext = false
@@ -147,10 +158,17 @@ final class VirtualMusic: @unchecked Sendable {
         self.tracks = tracks
         queues = [(clock.now, tracks)]
         entries = Array(tracks.indices)
-        hardware.musicPlays = { [weak self] in
-            guard let self else { return false }
-            return state == .playing || clock.now < outputRunsUntil
-        }
+        hardware.musicPlays = { [weak self] in self?.outputRuns ?? false }
+    }
+
+    /// Its audio runs while it plays, and for a moment after a pause.
+    private var outputRuns: Bool { state == .playing || clock.now < outputRunsUntil }
+
+    /// Core Audio tells of what has changed. One track after another is no news to it.
+    private func outputMayHaveChanged(isStart: Bool = false) {
+        guard outputRuns != outputRan || (isStart && timing.isToldOfEachStart) else { return }
+        outputRan = outputRuns
+        hardware.musicOutputChanged()
     }
 
     /// Where the player is in its track, in seconds.
@@ -259,6 +277,7 @@ final class VirtualMusic: @unchecked Sendable {
         heldPosition = playing == nil || state == .stopped ? nil : (position, clock.now, clock.now + timing.positionAfter)
         playing = item
         isYetToBeHeard = false
+        isToPlay = false
         changesMade = 0
         state = .playing
         shownState = .playing
@@ -270,7 +289,7 @@ final class VirtualMusic: @unchecked Sendable {
             isSilent = false
         }
         log(.reported, item, as: (item.track.rate, item.track.depth))
-        hardware.musicOutputChanged()
+        outputMayHaveChanged(isStart: true)
         clock.after(timing.namesAfter) { [weak self] in
             guard let self, playing?.tag == item.tag else { return }
             named = item
@@ -321,11 +340,19 @@ final class VirtualMusic: @unchecked Sendable {
                 let lossy = change.depth == nil
                 if before != (change.rate, change.depth) { changesHeard.append((clock.now, change.rate, change.depth)) }
                 log(lossy ? .prebufferedLossy : .prebuffered, item, as: lossy ? nil : (change.rate, change.depth), plays: true)
-                later(0.03) { [weak self] in self?.log(.reported, item, as: (change.rate, change.depth)) }
+                report(item, as: (change.rate, change.depth), after: 0.03)
             }
         }
         ends.append((clock.now, clock.now + length + timing.nextAfterEnd - at))
         later(length + timing.nextAfterEnd - at) { [weak self] in self?.ended() }
+    }
+
+    /// The report of what is heard comes whatever is planned anew meanwhile, as it is for a track put next.
+    private func report(_ item: Item, as format: (rate: Int, depth: Int?)?, after seconds: TimeInterval) {
+        clock.after(seconds) { [weak self] in
+            guard let self, state == .playing, goingTo == nil, playing?.tag == item.tag else { return }
+            log(.reported, item, as: format)
+        }
     }
 
     private func ended() {
@@ -334,7 +361,7 @@ final class VirtualMusic: @unchecked Sendable {
             positionWas = playing?.track.length ?? 0
             state = .stopped
             shownState = .stopped
-            hardware.musicOutputChanged()
+            outputMayHaveChanged()
             return
         }
         let following = next ?? queue(item.entry + 1)
@@ -373,7 +400,7 @@ final class VirtualMusic: @unchecked Sendable {
         if inWindow { log(.skipRequested) }
         clock.after(0.0005) { [weak self] in self?.log(.skipRequested, fromPlayer: true) }
         guard isCarriedOut, let from = goingTo?.entry ?? playing?.entry, tracks.indices.contains(from + 1) else {
-            ignoredSkips.append(clock.now)
+            ignoredSkips.append((clock.now, goingTo.flatMap { $0.isBuffered ? $0.track.id : nil }))
             return
         }
         go(to: from + 1, queueing: timing.choiceToQueueing, buffering: timing.skipToBuffering)
@@ -395,16 +422,19 @@ final class VirtualMusic: @unchecked Sendable {
     }
 
     private func go(to entry: Int, queueing: TimeInterval, buffering: TimeInterval) {
+        if timing.reportsAsItLetsGo, state == .playing, let left = goingTo ?? playing, left.isBuffered {
+            let format = goingTo == nil ? stream : (left.track.rate, left.track.depth)
+            clock.after(0.024) { [weak self] in self?.log(.reported, left, as: format) }
+        }
         dropPlans()
         dropCommand()
         isSilent = true
-        let wasPaused = state == .paused
         // The item Music has queued for that entry, and one that it makes now where it has none.
         if let item = next, item.entry == entry {
             goingTo = item
             next = nil
             // One that it had begun to buffer is heard at once.
-            land(after: item.isBuffered ? 0.03 : buffering, paused: wasPaused)
+            land(after: item.isBuffered ? 0.03 : buffering)
         } else {
             next = nil
             let item = make(entry)
@@ -413,18 +443,19 @@ final class VirtualMusic: @unchecked Sendable {
                 guard let self else { return }
                 log(item.track.labelIsLossy ? .queuedLossy : .queued, item, as: item.track.labelIsLossy ? nil : label(item.track))
             }
-            land(after: max(buffering, queueing + 0.05), paused: wasPaused)
+            land(after: max(buffering, queueing + 0.05))
         }
     }
 
-    private func land(after seconds: TimeInterval, paused: Bool) {
+    /// Music that is paused stays so, unless it was told to play meanwhile.
+    private func land(after seconds: TimeInterval) {
         soon(seconds) { [weak self] in
             guard let self, var item = goingTo else { return }
-            buffer(&item, plays: !paused)
+            buffer(&item, plays: state != .paused || isToPlay)
             goingTo = item
             soon(timing.bufferingToReport) { [weak self] in
                 guard let self else { return }
-                guard !paused else {
+                guard state != .paused || isToPlay else {
                     // It is the current track then, and has yet to be heard.
                     dropCommand()
                     isYetToBeHeard = true
@@ -456,8 +487,7 @@ final class VirtualMusic: @unchecked Sendable {
         plan()
         guard state == .playing else { return }
         log(.orderedRendering, item)
-        let now = stream
-        later(0.05) { [weak self] in self?.log(.reported, item, as: now) }
+        report(item, as: stream, after: 0.05)
     }
 
     func pause() {
@@ -480,7 +510,7 @@ final class VirtualMusic: @unchecked Sendable {
         moveTo(position)
         state = .paused
         outputRunsUntil = clock.now + timing.outputStopsAfter
-        clock.after(timing.outputStopsAfter) { [weak self] in self?.hardware.musicOutputChanged() }
+        clock.after(timing.outputStopsAfter) { [weak self] in self?.outputMayHaveChanged() }
         clock.after(timing.showsPauseAfter) { [weak self] in
             guard let self, state == .paused else { return }
             shownState = .paused
@@ -489,9 +519,13 @@ final class VirtualMusic: @unchecked Sendable {
 
     private func applyPlay() {
         guard state == .paused, let item = playing else { return }
+        isToPlay = true
+        // The item it is on its way to is played as it gets there.
+        guard goingTo == nil else { return }
         whenDeviceIsReady { [weak self] in
             guard let self, state == .paused else { return }
             isSilent = false
+            isToPlay = false
             // A track that was moved to its end is over, and the next begins.
             guard position < item.track.length - 0.005 else {
                 state = .playing
@@ -504,7 +538,7 @@ final class VirtualMusic: @unchecked Sendable {
             shownState = .playing
             log(.orderedRendering, item)
             log(.reported, item, as: stream)
-            hardware.musicOutputChanged()
+            outputMayHaveChanged(isStart: true)
             if isYetToBeHeard {
                 isYetToBeHeard = false
                 clock.after(0) { [weak self] in self?.heard(item.track) }

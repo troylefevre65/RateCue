@@ -132,6 +132,10 @@ public struct DepthRoom: Equatable, Sendable {
         }
     }
 
+    /// Takes the room back that the device had before it was set for a track that does not come. It gets its
+    /// format back, and has it for the same reason as before.
+    public mutating func giveBack(_ given: Given?) { self.given = given }
+
     /// What the session log adds to a format of the device that has more bits than the track gives it by
     /// itself. Empty for every other. `deviceDepth` is the depth the device has, or is about to be given.
     public static func logNote(

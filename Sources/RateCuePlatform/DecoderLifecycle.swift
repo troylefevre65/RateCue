@@ -1185,6 +1185,7 @@ public struct DecoderLifecycleTracker: Sendable {
     /// or when it reported just as this track resumed. One recorded for a different track never qualifies.
     /// When the track has a recorded lifecycle and an unclaimed one also qualifies, the report nearer the
     /// estimated start decides: a replay brings a new lifecycle, a restart reports the recorded one again.
+    /// A recorded lifecycle that reported as the track resumed leaves no other to qualify by the resume.
     ///
     /// Lifecycles that began too close together to tell apart, in different formats, are withheld, with
     /// one exception. Pausing Music just before a track change makes the ending track report again a
@@ -1211,7 +1212,7 @@ public struct DecoderLifecycleTracker: Sendable {
         tolerance: TimeInterval = startTolerance, now: Date? = nil, prepared: PreparedItemContext? = nil
     ) -> Evidence? {
         /// How far the report that makes a lifecycle qualify is from where it is looked for, and its time.
-        func qualifying(_ lifecycle: Lifecycle) -> (distance: TimeInterval, at: Date)? {
+        func qualifying(_ lifecycle: Lifecycle, resumedAt: Date?) -> (distance: TimeInterval, at: Date)? {
             guard lifecycle.trackID == nil, let first = lifecycle.firstReport, let last = lifecycle.lastReport else {
                 return nil
             }
@@ -1241,20 +1242,37 @@ public struct DecoderLifecycleTracker: Sendable {
         // play, so the one it has last started to play since the command is not set aside, whenever
         // Music made it. With one player it is the rule that a skip goes to an item made before it:
         // the one Music had selected as the next.
+        //
+        // What a command leaves is reported within moments of it. With one player an item is reported as it
+        // is heard, so one that first reports well after the command is not left by it: Music did not act on
+        // that command. The item playing can have started to play once more since, as it does when its
+        // stream changes, and is then the one last started.
         let startedToPlay = lastItemChangeAt.flatMap { itemStartedToPlay(after: $0) }
+        let onePlayer = runsOnePlayer
         func supersededByCommand(_ lifecycle: Lifecycle) -> Bool {
-            guard let lastItemChangeAt, let madeAt = lifecycle.madeAt else { return false }
-            return madeAt <= lastItemChangeAt && lifecycle.tag != startedToPlay?.tag
+            guard let lastItemChangeAt, let madeAt = lifecycle.madeAt,
+                  madeAt <= lastItemChangeAt, lifecycle.tag != startedToPlay?.tag else { return false }
+            guard onePlayer, let startedAt = lifecycle.startedAt else { return true }
+            return startedAt <= lastItemChangeAt.addingTimeInterval(Self.startTolerance)
         }
-        let qualified = lifecycles.compactMap { lifecycle in qualifying(lifecycle).map { (lifecycle, $0) } }
-            .filter { candidate in
-                (lastCommandAt.map { candidate.1.at > $0 } ?? true) && !supersededByCommand(candidate.0)
-            }
         let own = lifecycles.filter { $0.trackID == trackID && $0.lastReport != nil }
             .max { $0.lastReport!.at < $1.lastReport!.at }
         // An item recorded as the track's that Music has left by such a command, or has replaced on its
         // player, is the track's from an earlier play at best.
         let ownSuperseded = own.map(supersededByCommand) ?? false
+        // The track's own item reports again as the track is resumed. When it has, no other item is the track's for
+        // having reported near the resume: the next track can begin within moments of it. Which of the two lies nearer
+        // does not tell them apart, since the resume is noted as a look comes back and not as Music plays on.
+        let ownAnswersResume = resumedAt.map { resumed in
+            !ownSuperseded && own.map { abs($0.lastReport!.at.timeIntervalSince(resumed)) <= tolerance } ?? false
+        } ?? false
+        let qualified = lifecycles
+            .compactMap { lifecycle in
+                qualifying(lifecycle, resumedAt: ownAnswersResume ? nil : resumedAt).map { (lifecycle, $0) }
+            }
+            .filter { candidate in
+                (lastCommandAt.map { candidate.1.at > $0 } ?? true) && !supersededByCommand(candidate.0)
+            }
         // With two players, an item another has since reported over on its own player is gone: Music
         // replaced it, as it replaces both items at each of several skips made one after another. Only
         // the item that holds a player can be the one playing or the one prepared behind it.
@@ -1406,7 +1424,9 @@ public struct DecoderLifecycleTracker: Sendable {
     ///
     /// Music orders the item a command leads to within about a second. A command logged longer than
     /// `startTolerance` before the order led to the item playing, or Music did not act on it, and says
-    /// nothing against the item it ordered.
+    /// nothing against the item it ordered. And that item is heard a moment after its order. One that has
+    /// waited for longer than `startTolerance` was buffered behind the one playing, also when a command
+    /// came shortly before its order: Music did not act on that one.
     private func itemBuffered(behindTheOnePlayingAt command: Date) -> Lifecycle? {
         var waiting: (item: Lifecycle, orderedAt: Date)?
         for lifecycle in lifecycles {
@@ -1417,13 +1437,15 @@ public struct DecoderLifecycleTracker: Sendable {
         }
         guard let (item, orderedAt) = waiting else { return nil }
         func hadBegun(_ other: Lifecycle) -> Bool { other.startedAt.map { $0 < orderedAt } ?? false }
-        let earliest = orderedAt.addingTimeInterval(-Self.startTolerance)
-        guard let earlier = itemChanges.last(where: { $0 <= orderedAt && $0 >= earliest }) else {
+        if command.timeIntervalSince(orderedAt) <= Self.startTolerance {
+            let earliest = orderedAt.addingTimeInterval(-Self.startTolerance)
+            if let earlier = itemChanges.last(where: { $0 <= orderedAt && $0 >= earliest }) {
+                return itemStartedToPlay(after: earlier, before: item).map(hadBegun) ?? false ? item : nil
+            }
             // That there was none can be said only while none from that time has been dropped.
             guard itemChanges.count < Self.itemChangeCapacity || itemChanges[0] < earliest else { return nil }
-            return lifecycles.contains { $0.tag != item.tag && hadBegun($0) } ? item : nil
         }
-        return itemStartedToPlay(after: earlier, before: item).map(hadBegun) ?? false ? item : nil
+        return lifecycles.contains { $0.tag != item.tag && hadBegun($0) } ? item : nil
     }
 
     /// True when every item Music has reported was on the same player. An item is then reported as it is

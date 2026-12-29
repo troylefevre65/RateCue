@@ -156,6 +156,9 @@ extension SwitcherHost {
                 if let wait, self.stepUpSettled != wait.lifecycle { self.stepUpWait = wait }
             } else {
                 self.midiSetupStatus = outcome.warning ?? "Switch did not complete."
+                // Nothing was written: just then Music gave no answer, or played to no device. The track is weighed again,
+                // for as long as a write may still be made for it.
+                if outcome.writeStartedAt == nil, self.midiSetupAttempt == attempt { self.midiSetupAttempt = nil }
                 if let wait {
                     // The device did not take that format. The decoder's report is followed from here,
                     // and is not held to this attempt.
@@ -385,6 +388,7 @@ extension SwitcherHost {
         // it, and until then it is taken to go on as it does with the item that is playing.
         let level = levelTracker.level(prepared: upcoming.lifecycle)
             ?? (command == nil ? followingMusicLevel(endingAt: boundary) : nil)
+        let roomBefore = depthRoom.given
         depthRoom.weigh(
             item: upcoming.lifecycle, level: level, before: currentMusicLevel, volume: musicVolume,
             isOn: settings.givesDepthRoom
@@ -456,7 +460,7 @@ extension SwitcherHost {
                 if self.predictedSwitchRecord?.timing.isPending == false { self.logPredictedSwitchTiming() }
             }
             if outcome.disposition == .submitted, outcome.warning == nil,
-               let device = outcome.readback.flatMap({ PreparedDevice(before: preferred, readback: $0) }) {
+               let device = outcome.readback.flatMap({ PreparedDevice(before: preferred, room: roomBefore, readback: $0) }) {
                 self.predictiveSwitch = PredictiveSwitch(
                     lifecycle: lifecycle, endingTrackID: trackID, boundary: boundary, firedAt: now,
                     device: device, summary: request.summary, onCommand: command != nil,
@@ -543,6 +547,7 @@ extension SwitcherHost {
             appendLog("MIDI Setup Switcher: \(midiSetupStatus!)")
             return
         }
+        if settings.givesDepthRoom { depthRoom.giveBack(pending.device.roomBefore) }
         startMIDISetupSwitch(
             request, candidate: candidate, device: preferred, pid: pid,
             status: "The predicted track change did not happen; restoring \(request.summary)…"

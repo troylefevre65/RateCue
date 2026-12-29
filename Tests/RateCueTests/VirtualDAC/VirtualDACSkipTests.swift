@@ -91,4 +91,28 @@ struct VirtualDACSkipTests {
         #expect(wrong == [], "the milliseconds from the skip to the step back")
         #expect(problems == [])
     }
+
+    /// A skip as Music begins to play after a pause: it goes to the next track and plays that.
+    @Test(arguments: [nil, 300])
+    func aSkipAsMusicBeginsToPlayIsFollowed(lead: Int?) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: 0, through: 600, by: 20) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 24), tracks: [
+                track("one", 44_100, 24), track("two", 96_000, 24), track("three", 48_000, 24)
+            ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
+            bench.start()
+            bench.run(12)
+            bench.tell { $0.pause() }
+            bench.run(5)
+            bench.tell { $0.play() }
+            bench.run(Double(milliseconds) / 1_000)
+            bench.tell { $0.skip() }
+            if !bench.runTo("two", and: 8) || !bench.isAligned { wrong.append(milliseconds) }
+            bench.finish()
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the play to the skip")
+        #expect(problems == [])
+    }
 }
