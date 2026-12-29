@@ -21,9 +21,10 @@ struct VirtualDACTests {
 
     // MARK: One track after another
 
-    /// 44.1 kHz at 16 bits, 96 kHz at 24, and back, each track played to its end.
-    @Test func theDeviceFollowsThreeTracks() {
-        let bench = Bench(.a, at: .init(rate: 48_000, depth: 24), tracks: [
+    /// 44.1 kHz at 16 bits, 96 kHz at 24, and back, each track played to its end, on USB and on Thunderbolt.
+    @Test(arguments: [DeviceProfile.a, .thunderbolt])
+    func theDeviceFollowsThreeTracks(_ profile: DeviceProfile) {
+        let bench = Bench(profile, at: .init(rate: 48_000, depth: 24), tracks: [
             track("one", 44_100, 16), track("two", 96_000, 24), track("three", 44_100, 16)
         ])
         bench.start()
@@ -56,13 +57,16 @@ struct VirtualDACTests {
 
     /// A rate that the device does not have is not replaced by another one: the device stays as it is, and
     /// RateCue says so.
-    @Test func aRateTheDeviceDoesNotHaveIsLeft() {
-        let bench = Bench(.b, at: .init(rate: 44_100, depth: 24), tracks: [track("one", 44_100, 16), track("two", 176_400, 24)])
+    @Test(arguments: [(DeviceProfile.b, 24), (.perRate, 16)])
+    func aRateTheDeviceDoesNotHaveIsLeft(_ profile: DeviceProfile, depth: Int) {
+        let bench = Bench(profile, at: .init(rate: 44_100, depth: depth), tracks: [
+            track("one", 44_100, 16), track("two", 176_400, 24)
+        ])
         bench.start()
         #expect(bench.runTo("two", and: 6))
         bench.finish()
         #expect(bench.writes == [])
-        #expect(bench.format == .init(rate: 44_100, depth: 24))
+        #expect(bench.format == .init(rate: 44_100, depth: depth))
         #expect(bench.lastWords == "MIDI Setup Switcher: The selected device cannot be set to 176.4 kHz.")
         #expect(bench.problems == [])
     }
@@ -115,6 +119,7 @@ struct VirtualDACTests {
         bench.change { $0.midiSetupSwitcher = false }
         bench.run(6)
         #expect(bench.writes.count == before)
+        #expect(bench.host.attempts.map(\.wasCancelled) == [true])
         #expect(bench.format == .init(rate: 44_100, depth: 16))
         #expect(bench.music.isPlaying)
         bench.finish()
@@ -175,6 +180,23 @@ struct VirtualDACTests {
         bench.finish()
         #expect(summary(bench.writes) == ["dac format 96000/24", "dac format 44100/16"])
         #expect(bench.format == .init(rate: 44_100, depth: 16))
+        #expect(bench.problems == [])
+    }
+
+    /// It is given back what it had, also where somebody had set that by hand and the track that plays has another format.
+    @Test func aPreparationThatFailsGivesBackWhatWasSetByHandBefore() {
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
+            track("one", 44_100, 16, length: 60), track("two", 96_000, 24)
+        ]) { $0.midiSetupPredictiveLeadMilliseconds = 300 }
+        bench.start()
+        bench.run(10)
+        bench.hardware.setByHand(Bench.dac, .init(rate: 192_000, depth: 24))
+        bench.run(5)
+        bench.tell { $0.skip(isCarriedOut: false) }
+        bench.run(10)
+        bench.finish()
+        #expect(summary(bench.writes) == ["dac format 96000/24", "dac format 192000/24"])
+        #expect(bench.format == .init(rate: 192_000, depth: 24))
         #expect(bench.problems == [])
     }
 }

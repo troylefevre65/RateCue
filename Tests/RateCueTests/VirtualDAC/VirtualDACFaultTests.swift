@@ -154,6 +154,15 @@ struct VirtualDACFaultTests {
         #expect(bench.problems == [])
     }
 
+    /// Core Audio does not say where Music plays to: nothing is written on a guess.
+    @Test func aRouteThatIsNotKnownWritesNothing() {
+        let bench = bench { $0.hardware.givesNoRoute = true }
+        #expect(bench.writes == [])
+        #expect(bench.format == .init(rate: 44_100, depth: 16))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
     /// 24 bits are there only in eight channels, without mixing, or as numbers with a point: the device stays at
     /// 16 bits, in its two channels, and is given the rate.
     @Test func neitherChannelsNorTheMixingModeAreChangedForADepth() {

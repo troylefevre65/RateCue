@@ -174,7 +174,7 @@ A record from Music's log no longer spoils a look, and the stream Music selects 
 - **A pass whose look came back with nothing applies no decoder evidence.** Music gives no answer while it changes the track it shows, which is when a report is most likely to have just arrived.
 - **An item is recorded as a track's only by a look that began after Music logged the item starting** (`Evidence.mayBeRecorded`, with the first record of the start from `ItemStartWatch.startLogged`, or the report when RateCue did not see the start arrive). A look that was under way then may show the report, and the look that follows it records the item. An item that no track has claimed keeps the passes 40 ms apart, so that look comes at once.
 
-Music's records alone cannot say which of the two tracks such an item is. Both were reached by a skip in the same second, and the tracker gives the item to either (`anItemIsRecordedOnlyByALookThatBeganAfterMusicLoggedItStarting`). A look that began after the start and still came back with the track before records it wrongly. Through 0.11.5 the item was then lost to its own track, which stayed an estimate, and the device was not set for it. **The next look finds it out:** it has another track, no command has come since, and by its position that track began no more than half a second after the item did. The item is let go of (`releaseItemGoneTo`), and that look records it for the track that plays. How long Music took to go there does not count: on a slow connection the next track can come many seconds after the skip. A track that is over three seconds in is left out, because Music can give the position of the track before for one look after it shows the new one. The made-up device found this on two skips made 0.25 seconds apart, with a Music that shows a track 0.11 seconds after it has started its item. One skip is enough when the next track begins more than three seconds after it, since the command says nothing of the item by then. With a Music that shows a track 0.2 seconds after it has started its item, 39 of 40 such waits ended with the device at the format of the track before, until the last condition above was put in. The development Mac's review found that. Neither has been seen with the real Music: in the run above, the track was shown within 0.065 seconds of that start.
+Music's records alone cannot say which of the two tracks such an item is. Both were reached by a skip in the same second, and the tracker gives the item to either (`anItemIsRecordedOnlyByALookThatBeganAfterMusicLoggedItStarting`). A look that began after the start and still came back with the track before records it wrongly. Through 0.11.5 the item was then lost to its own track, which stayed an estimate, and the device was not set for it. **The next look finds it out:** it has another track, no command has come since, and by its position that track began no more than half a second after the item did. The item is let go of (`releaseItemGoneTo`), and that look records it for the track that plays. How long Music took to go there does not count: on a slow connection the next track can come many seconds after the skip. A track that is over three seconds in is left out, because Music can give the position of the track before for one look after it shows the new one. The made-up device found this on two skips made 0.25 seconds apart, with a Music that shows a track 0.11 seconds after it has started its item. One skip was enough where the next track was slow to come. With a Music that shows a track 0.2 seconds after it has started its item, that was so in 0.11.5 from 1.4 seconds on, counted from the skip to Music's order for the item. The development Mac's review found that. Neither has been seen with the real Music: in the run above, the track was shown within 0.065 seconds of that start.
 
 That run is not a timing of the change: two of its skips stood alone, and both had the track 0.31 and 0.32 seconds after the command, with no look thrown away. The status file is no clock for this build. It is written at most every 0.25 seconds, so when looks follow one another at once it can show a change a quarter of a second after the menu did, and the trace's display events are used.
 
@@ -278,6 +278,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`SwitcherHost+Switching.swift`](Sources/RateCuePlatform/SwitcherHost+Switching.swift) | When the MIDI Setup Switcher writes the device's format, and the writes **Switch Ahead of Track Change** makes before a boundary, on a skip and on a step back. |
 | [`SwitcherHost+Looks.swift`](Sources/RateCuePlatform/SwitcherHost+Looks.swift) | What a look at Music and the device means for the switcher: what the look is taken as, when a new epoch begins, in which order the evidence is weighed, when to look again, and what a changed option asks for. |
 | [`SwitcherHost+Evidence.swift`](Sources/RateCuePlatform/SwitcherHost+Evidence.swift) | What Music's log says of the track that plays, as far as the switcher goes by it: which records are the track's, when its report reaches the switcher, and where the track ends. |
+| [`SwitcherHost+Display.swift`](Sources/RateCuePlatform/SwitcherHost+Display.swift) | What RateCue says of the track and of the device: which report of Music's is shown as confirmed, and whether the device has the track's format. |
 | [`Sources/RateCuePlatform/PredictiveSwitch.swift`](Sources/RateCuePlatform/PredictiveSwitch.swift) | What becomes of a format written ahead of a track change: confirmed, superseded, cancelled, or given back, and to which device. |
 | [`Sources/RateCuePlatform/PlaybackSample.swift`](Sources/RateCuePlatform/PlaybackSample.swift), [`RateConfirmation.swift`](Sources/RateCuePlatform/RateConfirmation.swift) | One combined observation of playback, route and devices; readback polling after a write. |
 | [`Sources/RateCuePlatform/SwitchTrial.swift`](Sources/RateCuePlatform/SwitchTrial.swift), [`QualificationFixtures.swift`](Sources/RateCuePlatform/QualificationFixtures.swift), [`PCMComparison.swift`](Sources/RateCuePlatform/PCMComparison.swift) | Hardware trials, synthetic fixtures, and offline sample comparison. |
@@ -304,7 +305,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`RateCueApp+Remote.swift`](Sources/RateCue/RateCueApp+Remote.swift) | The **RateCue Remote** submenu, and what its items do. |
 | [`Sources/RateCue/ModelEditor.swift`](Sources/RateCue/ModelEditor.swift) | The Add Model form. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
-| [`Scripts`](Scripts) | `check.sh` (the full check), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
+| [`Scripts`](Scripts) | `check.sh` (the full check), `virtual-dac.sh` and `virtual-dac-cases.py` ([the made-up device](#a-made-up-device)), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
 | [`Packaging`](Packaging) | `build-app.sh`, `package-release.sh`, `notarize-release.sh`, `Info.plist` and the entitlements. |
 
 `RateCueApp` is one class written in thirteen files, in the folder `Sources/RateCue`. The split moved its code and changed none of it.
@@ -312,7 +313,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 - **State stays in `main.swift`.** Swift allows a stored property only in the class's own declaration, so every one is declared there. The other files are extensions and hold methods and computed properties.
 - **A member is `private` unless another file uses it.** Swift has no access level for "this class, in any file", so a member that two files share is visible to the whole app target. Keep a new member `private` until a second file needs it.
 - **A new file is named `RateCueApp+<Concern>.swift`.** [`InterfaceParityTests`](Tests/RateCueTests/InterfaceParityTests.swift) finds the menu's actions in `main.swift` and in the files so named. A menu item added in a file named otherwise is not checked for a command or for a tooltip.
-- **What decides about the device is not here.** The MIDI Setup Switcher was part of this class up to 0.11.5, where no test could reach it but through the functions it called. It is in `RateCuePlatform` since, as extensions of the protocol `SwitcherHost`, and this class is its host. What it needs of the app it asks for by that protocol. The move changed none of what it does: apart from the names of the clocks and of the calls the host answers, the text is the same.
+- **What decides about the device is not here.** The MIDI Setup Switcher was part of this class up to 0.11.5, where no test could reach it but through the functions it called. It is in `RateCuePlatform` since, as extensions of the protocol `SwitcherHost`, and this class is its host. What it needs of the app it asks for by that protocol. What RateCue says of the track and of the device went there too, so that a test can hold it against what is so. The move changed none of what it does: apart from the names of the clocks and of the calls the host answers, the text is the same.
 - **A menu item needs a command.** Its handler gets a line in `MenuCommands.actions`, with the command as `--help` writes it. The test fails when a handler has no line there, and when a line names a command that `--help` does not have.
 - **A menu item needs a tooltip.** A row that starts something gets its text from `MenuToolTips.actions`, by the name of its handler, and the same test fails when a handler has no line there. A row that only shows something names a `MenuToolTips.Line`, or passes the text itself when it is worked out with the row's own. The rows are made in the `append` helpers and nowhere else, which the test also holds.
 - **A line of the menu that shows a state needs a field.** The test reads the actions and not what the rows show. A state that a row or the session log gives in words, and no command gives as a value, is one an assistant cannot read: the MCP tools pass on no free text. The wait for a stream Music set aside was such a state in 0.9.0. Look for the field by hand when a row is added, and give the MCP tool the same.
@@ -3823,7 +3824,7 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 
 | File | Covers |
 | --- | --- |
-| [`VirtualDACTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACTests.swift), [`VirtualDACFaultTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACFaultTests.swift), [`VirtualDACListenerTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACListenerTests.swift), [`VirtualDACSkipTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACSkipTests.swift) | The switcher as a whole against [a made-up device](#a-made-up-device): the first cases of issue #132, what is done and said when the device does not do as it is told, is gone, or is not RateCue's to set, and what a listener does and Music does by itself: skips, one soon after the other, in a track's first moments, taken back at once, or with a track that is slow to come, a step back, a pause, a track put next, another stream inside a track. |
+| [`VirtualDACTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACTests.swift), [`VirtualDACFaultTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACFaultTests.swift), [`VirtualDACListenerTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACListenerTests.swift), [`VirtualDACSkipTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACSkipTests.swift), [`VirtualDACSweepTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACSweepTests.swift) | The switcher as a whole against [a made-up device](#a-made-up-device): the first cases of issue #132; what is done and said when the device does not do as it is told, is gone, or is not RateCue's to set; what a listener does and Music does by itself: skips, one soon after the other, in a track's first moments, taken back at once, or with a track that is slow to come, a step back, a pause, a track put next, an option turned on or off, another stream or another level; 40 cases made from seeds, and that a seed gives the same run each time. |
 | [`RateCueTests.swift`](Tests/RateCueTests/RateCueTests.swift) | The broad suite: evidence ranking, the bit-depth model, alignment, the display, Apple Event construction, transport, fixtures, the switcher, the `check` command and switch trials. |
 | [`DecoderLifecycleTests.swift`](Tests/RateCueTests/DecoderLifecycleTests.swift) | The parser and the lifecycle tracker. |
 | [`StreamDropTests.swift`](Tests/RateCueTests/StreamDropTests.swift) | A track Music drops to a lossy stream and takes back up, from Music's records of Dec 26, 2026, with no track metadata: what counts as a drop, that the device is left as it is, and `droppedFrom` in the snapshot and in `ratecue_get_format`. |
@@ -3870,6 +3871,56 @@ A test that needs settings makes a [`TestDomain`](Tests/RateCueTests/TestDomain.
 The tests in [`VirtualDAC`](Tests/RateCueTests/VirtualDAC) run RateCue's own switcher, from Music's records and the looks at it to the write and its readback, with no Core Audio, no Music and no device ([issue #132](https://github.com/troylefevre65/RateCue/issues/132)). `VirtualHardware` answers the calls of `CoreAudioCalls` for devices whose profiles are made up. `VirtualMusic` plays a queue, logs what Music logs and answers what Music is asked, at the moments given in the comments of the code. `VirtualHost` has the app's loop around the switcher. `VirtualClock` stands for time: nothing waits for real, and the same inputs give the same run.
 
 What a device is to have is worked out from its profile in `VirtualBench`, and not by RateCue's code. A profile is no product, and a case that passes says nothing of one. Nor is the made-up Music the real one: it does what was seen of Music on one Mac.
+
+**To run them:**
+
+```sh
+swift test --filter VirtualDAC             # the written cases and 40 seeds, as in Scripts/check.sh
+sh Scripts/virtual-dac.sh                  # a sweep: 2,000 changes of streams, from seed 1
+sh Scripts/virtual-dac.sh 5000 1000        # 5,000 of them, from seed 1000
+sh Scripts/virtual-dac.sh replay cases.jsonl
+```
+
+A sweep runs each case twice and says whether both runs were the same, to the microsecond. Its report goes to the terminal and, as text and JSON, to `.build/virtual-dac`: the revision, the seeds, what became of the changes on each profile, how long the device took, and for each fault the smallest case that still has it. The exit code is 0 only when all held that must hold.
+
+**A case** is one line of JSON: a device, RateCue's options, a queue of tracks, and what is done and when, in seconds after the first track is heard. A seed gives one. So does a hand:
+
+```json
+{"name": "a skip", "profile": "Per-rate", "startsAt": {"rate": 48000, "depth": 24}, "options": {"switcher": true, "matchBitDepth": true, "atLeast24Bits": false, "lead": 300, "hold": false}, "tracks": [{"stream": {"rate": 44100, "depth": 16}, "length": 40}, {"stream": {"rate": 96000, "depth": 24}, "length": 40}], "acts": [{"at": 12.5, "deed": "skip"}], "timing": {}}
+```
+
+`VirtualScenario.swift` has the deeds and what else a case can say, and `VirtualDevice.swift` the profiles. Music's log and the device are two inputs that know nothing of each other: what a track is comes from the queue alone.
+
+**What must hold,** in every case and at every write:
+
+- The switcher is on, the device is the one chosen, wired and played to by Music alone, and what is written is advertised, in the channels and the mixing mode that the device has.
+- Something called for the write: a track that begins or is about to, another stream inside one, a command, an option. It is for a stream of that moment, by what Music's log names or by what is heard, or it gives the device back what it had before it was prepared for a track that did not come.
+- A track that had its time ends with the device at its format, by one write. There are two where Music's log had named another stream, and where the room of **At Least 24 Bits When Music Changes the Level** was given ahead for a track that Music then leaves alone. The same format can be written once more, and the report counts how often it was: when Music gives a new track's name for a moment with the position of the track before, RateCue takes the next position for another start of the track.
+- What RateCue says is so. A format shown as confirmed is the one that is heard. The format given for the device is the one it has. A device that is said to match a format, to be set to it or to be prepared for it has it.
+- Music plays on after a write that held it.
+- RateCue asks Core Audio nothing that the made-up device does not know, and has nothing under way once it was quit.
+
+**What became of a change** is one of these. A report counts them for each profile:
+
+| Outcome | What it is |
+| --- | --- |
+| `ready` | The device had been set for the stream before it was heard |
+| `set` | It was set while the stream was heard already |
+| `alreadyThere` | It had the format, and nothing was written |
+| `left` | It is not RateCue's to set, cannot be set to that, or is left on purpose, and nothing was written |
+| `failed` | The device was made to refuse, to ignore the write or to go elsewhere |
+| `late` | It was not set in time in a run of changes, and the session log says so |
+| `overtaken` | Something else came before there was time to tell |
+| `unknown` | Music logged a skip in the first seconds of a track and did not carry it out. RateCue then cannot tell which track plays, and leaves the device, or has it ready for the next track for some four seconds. [Skips, traced](#skips-traced) has why |
+
+**What StreamWatch recorded** can be put through the same:
+
+```sh
+python3 Scripts/virtual-dac-cases.py > my-cases.jsonl
+sh Scripts/virtual-dac.sh replay my-cases.jsonl
+```
+
+The script takes the order of the tracks, their formats and when each was left, and no title, name, identifier or date. The lengths are still those of what was played: keep the file off public pages.
 
 ### Versions
 

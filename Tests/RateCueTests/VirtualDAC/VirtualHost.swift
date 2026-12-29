@@ -191,8 +191,45 @@ final class VirtualHost: SwitcherHost {
         logged(message)
     }
 
-    func updateButton() {}
+    /// Brings what it shows up to date, as the app does with its menu and with `menu-status`.
+    func updateButton() {
+        let display = display, device = previousDevice
+        let now = Shown(
+            format: display.format, isLossy: display.lossy, certainty: display.certainty,
+            device: Format(rate: device?.nominalRate, depth: device?.physicalFormat?.bitDepth),
+            match: deviceMatch(display, sample: previous)
+        )
+        if shown.last?.shown != now { shown.append((clock.now, now)) }
+    }
     func lookAgain() { signal() }
+
+    // MARK: What it shows
+
+    /// What RateCue says of the track that plays and of the device. The menu, `menu-status` and the remotes have it.
+    struct Shown: Equatable, Sendable {
+        var format: Format
+        var isLossy: Bool
+        var certainty: FormatDisplay.Certainty
+        var device: Format
+        /// Nil while RateCue does not say.
+        var match: DeviceMatch?
+    }
+
+    /// What it showed, one after another, with the moment of each.
+    private(set) var shown: [(at: TimeInterval, shown: Shown)] = []
+
+    func shown(at moment: TimeInterval) -> Shown? { shown.last { $0.at <= moment }?.shown }
+
+    /// What the app puts on display, with nothing read from Music's window and no file of the listener's own.
+    private var display: FormatDisplay {
+        FormatDisplay(
+            verified: Format(), playback: automation ? previous?.playback : nil, epoch: epoch,
+            depthEstimate: depthContext(for: previous).map {
+                depthCorrelation.resolve(context: $0, rateHz: previous?.playback?.reportedRate, now: uptime)
+            },
+            decoder: decoderConfirmation(), decoderReport: unconfirmedDecoderReport()
+        )
+    }
 
     // MARK: At a look
 
@@ -311,6 +348,7 @@ final class VirtualHost: SwitcherHost {
         previousDevice = preferred
         previousMusicPID = pid
         weighEvidence(lookHadAnswer: !look.isUnanswered)
+        updateButton()
     }
 
     private func goOn(since version: Int) {
