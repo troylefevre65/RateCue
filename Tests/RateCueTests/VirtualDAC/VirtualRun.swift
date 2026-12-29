@@ -471,6 +471,7 @@ extension VirtualMusic.Timing {
         answersAfter = own.answersAfter ?? answersAfter
         startsAfterDevice = own.startsAfterDevice ?? startsAfterDevice
         isToldOfEachStart = own.isToldOfEachStart ?? isToldOfEachStart
+        reportsAsItLetsGo = own.reportsAsItLetsGo ?? reportsAsItLetsGo
         if let from = own.answersMeanwhile?.first, let to = own.answersMeanwhile?.last { answersMeanwhile = from...to }
     }
 }

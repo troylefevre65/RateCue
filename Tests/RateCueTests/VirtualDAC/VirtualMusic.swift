@@ -74,6 +74,9 @@ final class VirtualMusic: @unchecked Sendable {
         var outputStopsAfter = 0.3
         /// Core Audio tells of Music's output when that begins to run or stops. True: at every start of a track too.
         var isToldOfEachStart = false
+        /// The item that a command leaves reports once more as Music lets go of it. Seen on one that Music was still going to,
+        /// 24 ms after the next skip.
+        var reportsAsItLetsGo = false
         /// From a command on, Music answers nothing until the item it leads to has begun, and for this long after that: it was
         /// seen to give no answer while it changes the track it shows.
         var answersAfter = 0.0
@@ -409,6 +412,10 @@ final class VirtualMusic: @unchecked Sendable {
     }
 
     private func go(to entry: Int, queueing: TimeInterval, buffering: TimeInterval) {
+        if timing.reportsAsItLetsGo, state == .playing, let left = goingTo ?? playing, left.isBuffered {
+            let format = goingTo == nil ? stream : (left.track.rate, left.track.depth)
+            clock.after(0.024) { [weak self] in self?.log(.reported, left, as: format) }
+        }
         dropPlans()
         dropCommand()
         isSilent = true

@@ -74,6 +74,7 @@ struct VirtualScenario: Codable, Equatable, Sendable {
         /// From and to: see `VirtualMusic.Timing.answersMeanwhile`.
         var answersMeanwhile: [Double]?
         var isToldOfEachStart: Bool?
+        var reportsAsItLetsGo: Bool?
     }
 
     var name: String
@@ -175,6 +176,7 @@ extension VirtualScenario {
             if more.chance(0.35) { timing.skipToBuffering = more.seconds(0.941...1.161) }
             if more.chance(0.25) { timing.answersAfter = more.seconds(0.02...0.2) }
             if more.chance(0.3) { timing.isToldOfEachStart = true }
+            if more.chance(0.3) { timing.reportsAsItLetsGo = true }
             if random.chance(0.15) {
                 timing.startsAfterDevice = random.seconds(0.8...1.3)
                 let from = random.seconds(0.5...0.9)
