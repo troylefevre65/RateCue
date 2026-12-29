@@ -6,7 +6,7 @@ RateCue is a menu bar app. Installing it is a download and one approval. It adds
 
 ## Install
 
-1. Download `RateCue-0.11.6.zip` from the [0.11.6 release](https://github.com/troylefevre65/RateCue/releases/tag/v0.11.6) and double-click it to unzip.
+1. Open [the releases](https://github.com/troylefevre65/RateCue/releases). The newest is at the top. Under **Assets**, download its `RateCue-<version>.zip`, and double-click it to unzip.
 2. Drag **RateCue** into your **Applications** folder and open it.
 3. macOS asks whether to open RateCue, because it was downloaded. Confirm. You do this once. From 0.9.4 the download is signed with a Developer ID and notarized by Apple, which is what lets macOS open it. A download before 0.9.4 is not notarized, and macOS says it could not verify RateCue: see [If something goes wrong](#if-something-goes-wrong).
 4. RateCue appears in the menu bar, not in the Dock. Click it and turn on **Monitor Apple Music**.
@@ -234,7 +234,7 @@ Your DAC keeps whatever setting it last had. Change it in Audio MIDI Setup if yo
 ## Checking the download (optional)
 
 ```sh
-shasum -a 256 ~/Downloads/RateCue-0.11.6.zip
+shasum -a 256 ~/Downloads/RateCue-*.zip
 ```
 
 Compare the result with the SHA-256 on the release page.
