@@ -672,29 +672,6 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return model.state.rawValue
     }
 
-    /// Whether the device has the format of the track on display, while RateCue can say.
-    func deviceMatch(_ display: FormatDisplay, sample: PlaybackSample?) -> DeviceMatch? {
-        let reason: DeviceMatch.Reason? = if let wait = stepUpWait, wait.rate == previousDevice?.nominalRate,
-                                             wait.trackID == sample?.playback?.trackID {
-            .setAside
-        } else if settings.midiSetupSwitcher, streamDroppedFrom != nil {
-            .dropped
-        } else if hasDepthRoom(display) {
-            .room
-        } else {
-            nil
-        }
-        return DeviceMatch(
-            display: display, device: previousDevice, route: sample?.route,
-            matchBitDepth: settings.midiSetupMatchBitDepth, reason: reason
-        )
-    }
-
-    /// Whether an option keeps the device at more bits than the track on display has.
-    func hasDepthRoom(_ display: FormatDisplay) -> Bool {
-        settings.midiSetupSwitcher && depthRoom.explains(previousDevice, for: display.format)
-    }
-
     func formatDisplay() -> FormatDisplay {
         // With Monitor Apple Music off there is no format to show, from the moment it is turned off: the
         // last sample taken while it was on is not shown until the next one replaces it.
