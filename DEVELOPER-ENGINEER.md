@@ -1049,6 +1049,8 @@ The rules are in `DecoderLifecycleTracker` (`itemStartedToPlay`, `itemBuffered`,
 - **Music gives a `desiredRate` of 0 for an item it goes to while it is paused,** and logs no other start when it is told to play. The order counts for those as well.
 - **A skip in the last seconds of a track goes to the item Music has begun to buffer.** That one was ordered before the command and is heard at once: 78 ms after the skip, on Dec 26, 2026. It is the track's unless Music has ordered another since, and when it was ordered behind a track that had begun: the item that the command before had led to had reported by then. Otherwise Music was still going to the item when it was told to go on, as in a row of quick skips. It lets go of it, and may report it once as it does. The tracker keeps the times of the last 64 commands for this, and says nothing of a time before the first of them.
 - **A command logged more than three seconds before Music ordered the item says nothing against it** (`startTolerance`). It led to the item playing, or Music did not act on it. In five hours of the log of Dec 28, 2026 there were 22 skips, and Music ordered the item each went to 0.19 to 1.16 seconds after the command. Through 0.11.5 a skip that Music had logged and not acted on, at any time in a track, hid what a skip in that track's last seconds went to: RateCue gave the new track no report, and the device stayed at the format of the one before. The made-up device found it.
+- **Nor does one logged just before the order, once the item has waited for more than three seconds.** An item that Music goes to is heard a moment after its order. One that still waits after three seconds was buffered behind the item playing. So Music did not act on the command before its order, and a skip now goes to that item.
+- **An item that first reports more than three seconds after a command is not one that the command left** (`supersededByCommand`). One player reports an item as it is heard, and lets go of one within moments of the command. So the item is that of a track which has followed by itself, and Music did not act on the command. Up to 0.11.5 it was set aside where something else looked like what the command had led to: the item that was playing, which Music starts to play once more when its stream changes, or nothing, after a second command that Music did not act on. That track had no report then, and the device stayed at the format of the one before. The made-up device found this too, and the one above.
 
 **What it had cost.** Of the tracks played for 12 seconds or more from Dec 10 to 27, 2026, whose item Music had reported, RateCue had confirmed 921 eight seconds later, and 14 not. Five of the 14 were this: the skip above, three skips made while Music was paused, and one track that simply followed the one before it, long after a command. After two of the three the device stayed at the rate of the track before, 96 kHz for a 48 kHz track and 176.4 kHz for a 44.1 kHz one. For the other nine the stream's label was wrong, Music gave no rate, or the row was not of a track played.
 
@@ -1063,7 +1065,7 @@ The rules are in `DecoderLifecycleTracker` (`itemStartedToPlay`, `itemBuffered`,
 
 The commands are made up. The items and their records are Music's.
 
-**What has been checked, and what has not.** The records of the skip above, of one made while Music was paused, and of the skip in a track's last seconds are in the tests as logged ([`OnePlayerSkipTests.swift`](Tests/RateCueTests/OnePlayerSkipTests.swift)). None of it has been seen in the running app yet. Not covered: a Mac on which Music runs two players, where a start without a `desiredRate` leaves the rules as they were; and a run of quick skips of which Music does not act on the last, as in [a wrong reading after a run of skips](#skips-traced), when Music has started the item it plays before that last one. Nor is a skip in a track's last seconds that follows one Music did not act on, made less than three seconds before Music began to buffer the next item.
+**What has been checked, and what has not.** The records of the skip above, of one made while Music was paused, and of the skip in a track's last seconds are in the tests as logged ([`OnePlayerSkipTests.swift`](Tests/RateCueTests/OnePlayerSkipTests.swift)). None of it has been seen in the running app yet. Not covered: a Mac on which Music runs two players, where a start without a `desiredRate` leaves the rules as they were; and a run of quick skips of which Music does not act on the last, as in [a wrong reading after a run of skips](#skips-traced), when Music has started the item it plays before that last one. Nor is a skip that comes within three seconds of the moment when Music began to buffer the next item, after another one that Music did not act on, made less than three seconds before that moment.
 
 ### Known behavior: estimates after RateCue starts
 
@@ -1496,6 +1498,13 @@ things were wrong, and both are mended:
   still at that format when RateCue is opened has the room. That also covers a
   track that was paused as RateCue was opened. As it goes on, Music reports it
   anew and logs no level with that: four times out of four on Dec 27.
+- **RateCue forgot it as it prepared the device for a track that did not come.**
+  With **Switch Ahead of Track Change** on, a skip that Music ignores has the
+  device set for the next track, and set back some seconds later. The room was
+  weighed for the next track by then, so `deviceMatch` said `differs` where the
+  extra bits were RateCue's own. `PreparedDevice` keeps the room now that the
+  device had, and gives it back with the format. Found with
+  [the made-up device](#a-made-up-device) on December 28, 2026.
 
 The rules are tested with that evening's formats
 ([`OpenedInATrackTests.swift`](Tests/RateCueTests/OpenedInATrackTests.swift)). The
@@ -3909,6 +3918,7 @@ A sweep runs each case twice and says whether both runs were the same, to the mi
 - The switcher is on, the device is the one chosen, wired and played to by Music alone, and what is written is advertised, in the channels and the mixing mode that the device has.
 - Something called for the write: a track that begins or is about to, another stream inside one, a command, an option. It is for a stream of that moment, by what Music's log names or by what is heard, or it gives the device back what it had before it was prepared for a track that did not come.
 - A track that had its time ends with the device at its format, by one write. There are two where Music's log had named another stream, and where the room of **At Least 24 Bits When Music Changes the Level** was given ahead for a track that Music then leaves alone. The same format can be written once more, and the report counts how often it was: when Music gives a new track's name for a moment with the position of the track before, RateCue takes the next position for another start of the track.
+- A stretch in which nothing happens is held as well, once there was time for all that RateCue waits for, however crowded the time before it was. The device has the stream's format, or RateCue has said why not. The stream's own format is shown as confirmed. What is said of the device follows from the stream, the device and the options. The report counts these stretches.
 - What RateCue says is so. A format shown as confirmed is the one that is heard. The format given for the device is the one it has. A device that is said to match a format, to be set to it or to be prepared for it has it.
 - Music plays on after a write that held it.
 - RateCue asks Core Audio nothing that the made-up device does not know, and has nothing under way once it was quit.
@@ -3924,7 +3934,7 @@ A sweep runs each case twice and says whether both runs were the same, to the mi
 | `failed` | The device was made to refuse, to ignore the write or to go elsewhere |
 | `late` | It was not set in time in a run of changes, and the session log says so |
 | `overtaken` | Something else came before there was time to tell |
-| `unknown` | Music logged a skip in the first seconds of a track and did not carry it out. RateCue then cannot tell which track plays, and leaves the device, or has it ready for the next track for some four seconds. [Skips, traced](#skips-traced) has why |
+| `unknown` | Music logged a skip in the first second of a track, or on its way to it, and did not carry it out. RateCue then cannot tell which track plays, and leaves the device, or has it ready for the next track for some four seconds. [Skips, traced](#skips-traced) has why. Or the track followed another one by itself within 0.75 seconds of that one's start, as it does when that one is moved to its end as it begins. RateCue withholds the reports of both (`competingMargin`), and shows the rate as unverified |
 
 **What StreamWatch recorded** can be put through the same:
 

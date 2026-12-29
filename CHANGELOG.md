@@ -10,7 +10,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Fixed
 
-Faults of the MIDI Setup Switcher. With all of these but the third, the output device could stay at another format than the track's for as long as the track played. With the third it was set twice where once is enough.
+Faults of the MIDI Setup Switcher. With all of these but the third and the last, the output device could stay at another format than the track's for as long as the track played. With the third it was set twice where once is enough. With the last only what RateCue showed was wrong.
 
 - **A track that begins while the device still changes for the one before is followed.** Some devices give no format while they change it. Music's log says once what a track is, and RateCue weighed that once. RateCue now weighs the track again at its next looks, until the device answers. A device that answers later than two seconds into the track is left as it is until the next one, and the session log says so.
 - **A skip in a track's first moments no longer leaves the device at that track's format.** The write for it can reach the device after RateCue has turned to the track you skipped to. RateCue now looks for that, for two seconds, and sets the device for the track that plays.
@@ -22,6 +22,8 @@ Faults of the MIDI Setup Switcher. With all of these but the third, the output d
 - **A better stream inside a track is followed.** Music can begin a track with one stream and go on to a better one some seconds in. When RateCue's first look at the track came before Music had logged its start, and the device had the right format already, RateCue did not take the better stream for that track's. The device stayed as it was, and the format turned amber.
 - **A track that begins within three seconds after you press play again is followed.** RateCue could take its format for that of the track you had paused. Then it had none for the track itself.
 - **A track that you skip to and move along in while Music is paused is followed when you press play.** RateCue looked for its format at the moment when the track would have begun, and not at the moment when you pressed play.
+- **The next track is followed when Music has ignored a skip shortly before it.** Where Music ignored a skip near the end of a track, and then changed that track's stream or ignored a second skip, RateCue took the next track's format for that of something you had skipped past. It had none for the track itself.
+- **A device that is set back has its extra bits on purpose.** With **At Least 24 Bits When Music Changes the Level** and **Switch Ahead of Track Change** on, RateCue sets the device for a track that then may not come, and sets it back. After that it said that the device differs from the track, where the extra bits were its own.
 
 The made-up device found all of them, and no listener has reported one. Music's log has left a trace of the third: for 19 of the 53 tracks that were not lossless in a month's records of one Mac, RateCue had held another one to be next.
 

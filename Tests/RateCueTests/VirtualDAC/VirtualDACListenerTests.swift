@@ -134,6 +134,32 @@ struct VirtualDACListenerTests {
         #expect(bench.problems == [])
     }
 
+    /// A device with more bits for Music's changes of level is prepared for a track that does not come. Set back, it has them
+    /// for the same reason as before, and RateCue says so. With the option off in the meantime there is no such reason.
+    @Test(arguments: [true, false])
+    func aDeviceThatIsSetBackHasItsBitsOnPurpose(staysOn: Bool) throws {
+        let bench = Bench(.a, at: .init(rate: 48_000, depth: 24), tracks: [
+            track("one", 44_100, 16, length: 60, level: 0.5), track("two", 96_000, 24)
+        ]) {
+            $0.midiSetupDepthRoom = true
+            $0.midiSetupPredictiveLeadMilliseconds = 300
+        }
+        bench.start()
+        bench.run(20)
+        #expect(bench.host.shown.last?.shown.match?.answer == .onPurpose)
+        bench.tell { $0.skip(isCarriedOut: false) }
+        bench.run(10)
+        #expect(bench.said("Restored 44.1 kHz / 24-bit"))
+        #expect(bench.host.shown.last?.shown.match?.answer == .onPurpose)
+        bench.change { $0.midiSetupDepthRoom = staysOn }
+        bench.run(5)
+        let match = try #require(bench.host.shown.last?.shown.match)
+        #expect(match.answer == (staysOn ? .onPurpose : .matches))
+        #expect(bench.format?.depth == (staysOn ? 24 : 16))
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
     /// A click on the option takes effect there and then, in the track that plays, and so does the next.
     @Test func theOptionTakesEffectAtTheClick() {
         let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 44_100, 16, length: 90, level: 0.5)])
@@ -334,20 +360,43 @@ struct VirtualDACListenerTests {
     }
 
     /// Music logs a skip and does not carry it out, and the track plays on. Another one in that track's last seconds goes
-    /// to the track Music has made ready by then, and the device is set for it.
-    @Test(arguments: [nil, 300])
-    func aSkipThatMusicIgnoredDoesNotHideALaterOne(lead: Int?) {
+    /// to the track Music has made ready by then, and the device is set for it. Music makes it ready 45 seconds into the
+    /// track, and may have ignored the first skip just before that.
+    @Test(arguments: [nil, 300], [20, 43.5])
+    func aSkipThatMusicIgnoredDoesNotHideALaterOne(lead: Int?, ignoredAt: TimeInterval) {
         let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [
             track("one", 44_100, 16, length: 60), track("two", 96_000, 24, length: 60), track("three", 48_000, 24)
         ]) { $0.midiSetupPredictiveLeadMilliseconds = lead }
         bench.start()
-        #expect(bench.runTo("two", and: 20))
+        #expect(bench.runTo("two", and: ignoredAt))
         bench.tell { $0.skip(isCarriedOut: false) }
-        bench.run(35)
+        bench.run(55 - ignoredAt)
         #expect(bench.isAligned)
         bench.tell { $0.skip() }
         #expect(bench.runTo("three", and: 6))
         #expect(bench.isAligned)
+        bench.finish()
+        #expect(bench.problems == [])
+    }
+
+    /// Music ignores a skip near the end of a track, and the next one follows by itself. In between the track goes on in
+    /// another stream, for which Music starts its item once more, or a second skip is ignored just after Music has made the
+    /// next one ready. Neither says that Music has gone anywhere, and the device is set for the track that follows.
+    @Test(arguments: [true, false])
+    func aTrackThatFollowsSkipsMusicIgnoredIsSet(changesStream: Bool) {
+        var two = track("two", 96_000, 24, length: 60)
+        if changesStream { two.changes = [.init(after: 50, rate: 192_000, depth: 24)] }
+        let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 44_100, 16), two, track("three", 48_000, 24)])
+        bench.start()
+        #expect(bench.runTo("two", and: changesStream ? 47 : 44))
+        bench.tell { $0.skip(isCarriedOut: false) }
+        if !changesStream {
+            bench.run(2.5)
+            bench.tell { $0.skip(isCarriedOut: false) }
+        }
+        #expect(bench.runTo("three", and: 6))
+        #expect(bench.isAligned)
+        #expect(bench.host.shown.last?.shown.certainty.isConfirmed == true)
         bench.finish()
         #expect(bench.problems == [])
     }

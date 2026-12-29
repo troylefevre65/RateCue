@@ -69,7 +69,8 @@ enum VirtualRun {
         case overtaken
         /// Music logged a skip in the track's first moments and did not carry it out. RateCue cannot tell then
         /// which track plays, for as long as it plays, or has prepared the device for the next one and has yet to
-        /// give it back: its engineer's guide names both among what is not covered.
+        /// give it back: its engineer's guide names both among what is not covered. Or the track before was over
+        /// within moments, by no command: RateCue withholds two items that it cannot tell apart.
         case unknown
     }
 
@@ -98,6 +99,8 @@ enum VirtualRun {
         var changesWhereNoneMayBeWritten = 0
         /// What RateCue showed of each change that had its time.
         var states: [VirtualState] = []
+        /// How many stretches in which nothing happened were held against what they are to come to.
+        var quiet = 0
     }
 
     private static let other = "other"
@@ -258,7 +261,11 @@ enum VirtualRun {
             let end = begun.at + settle
             let near = steps.dropFirst().filter { $0.at > begun.at - 5 && $0.at <= end }
             let state = steps.last { $0.at <= begun.at }!.state
-            let writes = bench.writes.filter { $0.uid == Bench.dac && $0.at > max(before + settle, begun.at - 5) && $0.at <= end }
+            // What a click or the device's coming back has asked for just before that is not written for this change.
+            let asked = steps.last { $0.at <= begun.at - 5 && !Self.commands.contains($0.deed) }?.at ?? -.infinity
+            let writes = bench.writes.filter {
+                $0.uid == Bench.dac && $0.at > max(before + settle, asked + settle, begun.at - 5) && $0.at <= end
+            }
             let repeats = zip(writes, writes.dropFirst()).filter { $0.kind == $1.kind && $0.rate == $1.rate && $0.depth == $1.depth }.count
             func add(_ outcome: Outcome, after: Int? = nil) {
                 result.changes.append(Change(
@@ -287,10 +294,12 @@ enum VirtualRun {
                 add(.overtaken)
                 continue
             }
-            // What it shows is of the device that is chosen. One that was chosen meanwhile has not had its time.
+            // What it shows is of the device that is chosen. One that was chosen meanwhile has not had its time, and neither has
+            // one that changed just before: RateCue has that from the look after it.
             let isOneDevice = near.allSatisfy { $0.at <= begun.at || $0.state.isChosen == state.isChosen }
-            if isOneDevice, let shown = bench.host.shown(at: end),
-               let has = bench.format(at: end, of: state.isChosen ? Bench.dac : other) {
+            let uid = state.isChosen ? Bench.dac : other
+            if isOneDevice, let shown = bench.host.shown(at: end), let has = bench.format(at: end, of: uid),
+               bench.format(at: end - 1, of: uid) == has {
                 if let words = notSo(shown, has: has, stream: begun.stream, mayBeOnPurpose: state.options.atLeast24Bits || begun.isDrop) {
                     problem(words)
                 }
@@ -301,10 +310,10 @@ enum VirtualRun {
                 continue
             }
             // The command that led to the track is its own. Any other deed near it is not.
-            let own: Set<VirtualScenario.Deed?> = begun.isInside ? [] : [.skip, .skipFromRemote, .back]
+            let own = begun.isInside ? [] : Self.commands
             // A skip that Music does not carry out has the device prepared, and given back some seconds later.
             let isAfterIgnoredSkip = bench.music.ignoredSkips.contains {
-                $0 < begun.at && $0 > begun.at - 6 - PreparedChange.patience
+                $0.at < begun.at && $0.at > begun.at - 6 - PreparedChange.patience
             }
             let isCrowded = before > begun.at - 5 || near.count > 1 || isAfterIgnoredSkip
                 || !near.allSatisfy { own.contains($0.deed) && $0.at < begun.at }
@@ -328,7 +337,7 @@ enum VirtualRun {
             let has = bench.format(at: end)
             let isThere = allowed.contains { $0.rate == has?.rate && ($0.depth == nil || $0.depth == has?.depth) }
             guard isThere else {
-                if isUnsure(begun, until: end, in: bench) {
+                if isUnsure(begun, until: end, in: bench, steps: steps) {
                     if !writes.isEmpty, !isCrowded { problem("the device was written to, and RateCue cannot tell what plays") }
                     add(.unknown)
                     continue
@@ -359,6 +368,7 @@ enum VirtualRun {
             let had = last.at + profile.changeTime
             add(had <= begun.at ? .ready : .set, after: Int(((had - begun.at) * 1_000).rounded()))
         }
+        judgeWhereNothingHappens(bench, beginnings: beginnings, steps: steps, profile: profile, settle: settle, ended: ended, into: &result)
         // Music goes on by itself: a write that holds it lets it go again.
         for (index, step) in steps.enumerated() where !step.state.isPaused {
             let next = index + 1 < steps.count ? steps[index + 1].at : bench.clock.now
@@ -368,6 +378,107 @@ enum VirtualRun {
         }
         result.transcript = bench.transcript
         return result
+    }
+
+    /// Holds every stretch in which nothing happens against what it is to come to, however crowded the time before it was.
+    ///
+    /// A change of streams that something else comes close to is left alone above, and a fault can need just that: a pause, a
+    /// second skip, an option. Once there was time for all that RateCue waits for, the device has what the stream is to be given
+    /// or RateCue has said why not, the stream's own format is shown as confirmed, and what is said of the device follows from
+    /// the two and from the options.
+    private static func judgeWhereNothingHappens(
+        _ bench: Bench, beginnings: [Beginning], steps: [Step], profile: DeviceProfile, settle: TimeInterval, ended: TimeInterval,
+        into result: inout Result
+    ) {
+        let ignored = bench.music.ignoredSkips.map(\.at)
+        let moments = (beginnings.map(\.at) + steps.dropFirst().map(\.at)).sorted() + [ended]
+        for (now, next) in zip(moments, moments.dropFirst()) {
+            // That Music did not act on a skip shows only some seconds after it. The device is given back then.
+            let wait = ignored.contains { $0 > now - Self.untilASkipIsGivenUp && $0 <= now + 0.001 } ? Self.untilASkipIsGivenUp : 0
+            let at = now + settle + 2 + wait
+            guard at < next - Bench.ahead(of: profile), bench.isHeard(from: now + 1, to: at),
+                  let index = beginnings.lastIndex(where: { $0.at <= now }) else { continue }
+            let begun = beginnings[index]
+            guard !isHidden(begun, in: bench, steps: steps) else { continue }
+            let near = steps.filter { $0.at > begun.at - 5 && $0.at <= at }
+            let states = [(steps.last { $0.at <= begun.at - 5 } ?? steps[0]).state] + near.map(\.state), state = states.last!
+            guard state.isConnected, !states.contains(where: \.isFaulty), let has = bench.format(at: at),
+                  let shown = bench.host.shown(at: at) else { continue }
+            result.quiet += 1
+            func problem(_ text: String) {
+                result.problems.append(
+                    "\(String(format: "%.3f", at - bench.startedAt)) s, \(begun.track.id) at \(begun.stream.words), \(String(format: "%.1f", at - now)) s "
+                        + "after anything happened: \(text). The device was at \(has.words)"
+                )
+            }
+            // The device, where it was RateCue's to set all the while and nobody else has set it since.
+            let isRateCues = states.allSatisfy(\.mayBeSet) && !near.contains { $0.deed == .setByHand }
+            let wanted = begun.isDrop ? [] : formats(for: begun.stream, on: profile, with: state.options)
+            if isRateCues, !wanted.isEmpty, !wanted.contains(where: { $0.isOf(has) }) {
+                let words = bench.host.log.filter { $0.at > begun.at - 1 && $0.at <= at }.map(\.line)
+                if !words.contains(where: { line in Self.explained.contains { line.contains($0) } }) {
+                    problem("the device does not have the format, and RateCue said nothing")
+                }
+            }
+            // The track. A stream that Music labelled as another one is not to be called confirmed: its two sources disagree.
+            let format = Format(rate: begun.stream.rate, depth: begun.stream.depth)
+            let isLabelledWrong = !begun.isInside && begun.track.labelled.map { Format(rate: $0.rate, depth: $0.depth) != format } ?? false
+            if shown.format != format {
+                problem("RateCue shows \(shown.format.rate ?? 0) Hz / \(shown.format.depth.map(String.init) ?? "–")")
+            } else if shown.certainty.isConfirmed == isLabelledWrong {
+                problem("the format is \(isLabelledWrong ? "confirmed, and Music labelled the stream as another" : "not confirmed")")
+            } else if isLabelledWrong, shown.certainty != .decoderReported, shown.certainty != .correlated {
+                problem("RateCue gives the format as \"\(shown.certainty.rawValue)\", and has the decoder's report of it")
+            }
+            // What is said of the device: nothing where the format is not confirmed or Music plays to another one than the one
+            // chosen. Where another one is chosen and Music plays to that, it is said of that one, which is not held here.
+            guard state.isChosen || state.isHere else { continue }
+            let isSaid = shown.certainty.isConfirmed && state.isChosen && state.isHere
+            let answers = isSaid ? answers(to: begun, has: has, profile: profile, options: state.options, isRateCues: isRateCues) : [nil]
+            if !answers.contains(shown.match?.answer) {
+                problem("of the device RateCue says \(shown.match?.answer.rawValue ?? "nothing"), and not \(answers[0]?.rawValue ?? "nothing")")
+            }
+        }
+    }
+
+    /// How long it takes until a skip that Music did not act on is given up: RateCue's own patience, and the look after it.
+    private static let untilASkipIsGivenUp = PreparedChange.patience + 1
+
+    /// The formats the device may have for a stream, by its profile and the options. None: it is left as it is.
+    private static func formats(
+        for stream: VirtualScenario.Stream, on profile: DeviceProfile, with options: VirtualScenario.Options
+    ) -> [Wanted] {
+        // With the option for Music's changes of level, a device may have 24 bits for fewer.
+        var depths = [stream.depth]
+        if options.atLeast24Bits, let depth = stream.depth { depths.append(max(depth, 24)) }
+        return depths.compactMap { depth in
+            Bench.wanted(profile, rate: stream.rate, depth: depth, matchDepth: options.matchBitDepth).map { Wanted(rate: $0.rate, depth: $0.depth) }
+        }
+    }
+
+    private struct Wanted {
+        var rate: Int
+        var depth: Int?
+        func isOf(_ format: VirtualHardware.Format) -> Bool { rate == format.rate && (depth == nil || depth == format.depth) }
+    }
+
+    /// What may be said of a device that Music plays to, by the stream, the device and the options alone.
+    private static func answers(
+        to begun: Beginning, has: VirtualHardware.Format, profile: DeviceProfile, options: VirtualScenario.Options, isRateCues: Bool
+    ) -> [DeviceMatch.Answer?] {
+        let stream = begun.stream
+        // The bits it offers for the stream at that rate, also where RateCue does not set them.
+        let offered = profile.isFormatSettable && profile.streams.count == 1 ? profile.streams[0].depths[stream.rate] : nil
+        let bits = options.matchBitDepth ? stream.depth.flatMap { depth in offered?.filter { $0 >= depth }.min() ?? offered?.max() } : nil
+        if has.rate == stream.rate, bits == nil || bits == has.depth { return [.matches] }
+        guard options.switcher else { return [.differs] }
+        // Left as it was when Music dropped the track to a lossy stream.
+        if begun.isDrop { return [.onPurpose] }
+        // More bits for Music's changes of level, on a device that RateCue sets. One that has them keeps them until Music is
+        // known to leave a track alone.
+        guard options.atLeast24Bits, has.rate == stream.rate, let depth = stream.depth, has.depth > depth,
+              Bench.wanted(profile, rate: stream.rate, depth: depth) != nil else { return [.differs] }
+        return begun.track.level != 1 && isRateCues ? [.onPurpose] : [.differs, .onPurpose]
     }
 
     /// Holds what RateCue shows against what is so: the format that it calls confirmed is the one that is heard, the one it
@@ -393,15 +504,27 @@ enum VirtualRun {
         }
     }
 
-    /// Whether Music ignored a skip that leaves RateCue unsure of a stream: one near the start of its track, or, for another
-    /// stream inside the track, one that has the device prepared for the next.
-    private static func isUnsure(_ begun: Beginning, until end: TimeInterval, in bench: Bench) -> Bool {
-        let start = bench.heard.last { $0.at <= begun.at }?.at ?? begun.at
-        return bench.music.ignoredSkips.contains { skip in
-            begun.isInside
-                ? (skip > start - 0.3 && skip < start + 1) || (skip > begun.at - PreparedChange.patience - 0.5 && skip <= end)
-                : skip > begun.at - 0.3 && skip <= end
-        }
+    /// The commands that lead Music to another item.
+    private static let commands: Set<VirtualScenario.Deed?> = [.skip, .skipFromRemote, .back]
+
+    /// Whether RateCue cannot tell which item is that of a stream's track, for as long as the track plays. Its engineer's guide
+    /// names the cases. Music ignored a skip in the track's first moments, or on its way there, once it had begun to buffer the
+    /// item. Or the track before was over within moments and no command ended it: items that began so close together are withheld.
+    private static func isHidden(_ begun: Beginning, in bench: Bench, steps: [Step]) -> Bool {
+        guard let index = bench.heard.lastIndex(where: { $0.at <= begun.at }) else { return false }
+        let (start, track) = bench.heard[index]
+        if bench.music.ignoredSkips.contains(where: {
+            $0.at < start + 1 && $0.at > start - ($0.onTheWayTo == track.id ? DecoderLifecycleTracker.startTolerance : 0.3)
+        }) { return true }
+        guard index > 0, start - bench.heard[index - 1].at < DecoderLifecycleTracker.competingMargin else { return false }
+        return !steps.contains { commands.contains($0.deed) && $0.at >= bench.heard[index - 1].at && $0.at <= start }
+    }
+
+    /// Whether RateCue cannot tell what a stream is in its first moments: its track is hidden, or Music ignored a skip as the
+    /// stream began. For another stream inside a track that can be one that still has the device prepared for the next.
+    private static func isUnsure(_ begun: Beginning, until end: TimeInterval, in bench: Bench, steps: [Step]) -> Bool {
+        let earliest = begun.at - (begun.isInside ? PreparedChange.patience + 0.5 : 0.3)
+        return isHidden(begun, in: bench, steps: steps) || bench.music.ignoredSkips.contains { $0.at > earliest && $0.at <= end }
     }
 
     /// What RateCue says when it has not set the device in time.

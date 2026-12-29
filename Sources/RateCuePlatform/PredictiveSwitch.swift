@@ -7,6 +7,8 @@ public struct PreparedDevice: Equatable, Sendable {
     public let endpoint: String
     public let rateBefore: Int
     public let depthBefore: Int?
+    /// The room for Music's changes of level that it had in that format, if it had any.
+    public let roomBefore: DepthRoom.Given?
     public let rate: Int
     /// Nil where the write did not read it.
     public let depth: Int?
@@ -15,11 +17,12 @@ public struct PreparedDevice: Equatable, Sendable {
 
     /// `before` is the device as it was when the write was decided. Nil where a rate is missing: there would be
     /// nothing to give back.
-    public init?(before: OutputDevice, readback: RateReadback) {
+    public init?(before: OutputDevice, room: DepthRoom.Given? = nil, readback: RateReadback) {
         guard let rateBefore = before.nominalRate, let rate = readback.rate else { return nil }
         endpoint = before.endpoint
         self.rateBefore = rateBefore
         depthBefore = before.physicalFormat?.bitDepth
+        roomBefore = room
         self.rate = rate
         depth = readback.depth
         foundAt = readback.at

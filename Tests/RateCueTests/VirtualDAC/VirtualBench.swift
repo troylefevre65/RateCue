@@ -267,18 +267,22 @@ final class Bench {
 
     /// RateCue says that the device chosen has a format only where it does. One that is on its way to another and still
     /// gives the format it had is taken at its word: RateCue cannot know better, and has to follow it once it is there.
-    /// A write for a device that was chosen until just now can still come back, and is of that one.
+    /// A write for a device that was chosen until just now can still come back, and is of that one. And what RateCue has read is
+    /// said a moment later: somebody can have set the device by hand in between.
     private func weigh(_ line: String) {
         guard let claim = line.range(of: "Device set to ") ?? line.range(of: "Device already at ") ?? line.range(of: "Prepared "),
               let device = host.settings.preferredOutputUID.flatMap({ hardware.device($0) }) else { return }
         let words = line[claim.upperBound...]
-        func isSo(_ device: VirtualHardware.Device) -> Bool {
-            words.hasPrefix(FormatText.format(rate: device.format.rate, depth: device.format.depth))
-                || words.hasPrefix(FormatText.rate(device.format.rate))
+        func isSo(_ format: VirtualHardware.Format) -> Bool {
+            words.hasPrefix(FormatText.format(rate: format.rate, depth: format.depth)) || words.hasPrefix(FormatText.rate(format.rate))
         }
         let before = options.indices.last { options[$0].at <= clock.now - 1 } ?? 0
         let lately = options[before...].compactMap(\.settings.preferredOutputUID).compactMap { hardware.device($0) }
-        guard !([device] + lately).contains(where: isSo) else { return }
+        guard !([device] + lately).map(\.format).contains(where: isSo) else { return }
+        let isSetByHand = hardware.writes.contains { $0.author == .somebody && $0.uid == device.uid && $0.at > clock.now - 1 }
+        let had = hardware.formats.filter { $0.uid == device.uid }
+        let since = had.lastIndex { $0.at <= clock.now - 1 } ?? 0
+        guard !isSetByHand || !had[since...].compactMap(\.format).contains(where: isSo) else { return }
         problem("it said “\(line)”, and the device was at \(FormatText.format(rate: device.format.rate, depth: device.format.depth))")
     }
 }

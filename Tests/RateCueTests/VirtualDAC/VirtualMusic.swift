@@ -110,8 +110,8 @@ final class VirtualMusic: @unchecked Sendable {
     private(set) var states: [(at: TimeInterval, state: Playback.State)] = []
     /// When the track that played was to give way to the next, as it stood after each thing that changed it.
     private(set) var ends: [(at: TimeInterval, end: TimeInterval?)] = []
-    /// The skips that Music logged and did not carry out.
-    private(set) var ignoredSkips: [TimeInterval] = []
+    /// The skips that Music logged and did not carry out, each with the track whose item it had begun to buffer on its way there.
+    private(set) var ignoredSkips: [(at: TimeInterval, onTheWayTo: String?)] = []
     /// The streams that tracks changed to while they were heard. Music naming the stream it plays once more is none.
     private(set) var changesHeard: [(at: TimeInterval, rate: Int, depth: Int?)] = []
     /// True while Music answers nothing: between a command and the start of the item it leads to, and while
@@ -338,11 +338,19 @@ final class VirtualMusic: @unchecked Sendable {
                 let lossy = change.depth == nil
                 if before != (change.rate, change.depth) { changesHeard.append((clock.now, change.rate, change.depth)) }
                 log(lossy ? .prebufferedLossy : .prebuffered, item, as: lossy ? nil : (change.rate, change.depth), plays: true)
-                later(0.03) { [weak self] in self?.log(.reported, item, as: (change.rate, change.depth)) }
+                report(item, as: (change.rate, change.depth), after: 0.03)
             }
         }
         ends.append((clock.now, clock.now + length + timing.nextAfterEnd - at))
         later(length + timing.nextAfterEnd - at) { [weak self] in self?.ended() }
+    }
+
+    /// The report of what is heard comes whatever is planned anew meanwhile, as it is for a track put next.
+    private func report(_ item: Item, as format: (rate: Int, depth: Int?)?, after seconds: TimeInterval) {
+        clock.after(seconds) { [weak self] in
+            guard let self, state == .playing, goingTo == nil, playing?.tag == item.tag else { return }
+            log(.reported, item, as: format)
+        }
     }
 
     private func ended() {
@@ -390,7 +398,7 @@ final class VirtualMusic: @unchecked Sendable {
         if inWindow { log(.skipRequested) }
         clock.after(0.0005) { [weak self] in self?.log(.skipRequested, fromPlayer: true) }
         guard isCarriedOut, let from = goingTo?.entry ?? playing?.entry, tracks.indices.contains(from + 1) else {
-            ignoredSkips.append(clock.now)
+            ignoredSkips.append((clock.now, goingTo.flatMap { $0.isBuffered ? $0.track.id : nil }))
             return
         }
         go(to: from + 1, queueing: timing.choiceToQueueing, buffering: timing.skipToBuffering)
@@ -477,8 +485,7 @@ final class VirtualMusic: @unchecked Sendable {
         plan()
         guard state == .playing else { return }
         log(.orderedRendering, item)
-        let now = stream
-        later(0.05) { [weak self] in self?.log(.reported, item, as: now) }
+        report(item, as: stream, after: 0.05)
     }
 
     func pause() {

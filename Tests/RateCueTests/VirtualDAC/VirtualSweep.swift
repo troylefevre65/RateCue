@@ -40,6 +40,8 @@ struct VirtualReport: Codable, Sendable {
     var source: String
     var cases = 0
     var changes = 0
+    /// Stretches in which nothing happened, each held against what it is to come to.
+    var quiet = 0
     var profiles: [String: Profile] = [:]
     /// The other way round: changes during which RateCue is to write nothing, and what it wrote then.
     var changesWhereNoneMayBeWritten = 0
@@ -58,7 +60,8 @@ struct VirtualReport: Codable, Sendable {
             "RateCue's MIDI Setup Switcher against made-up devices and a made-up Music",
             "Revision: \(revision ?? "not given")",
             "Cases: \(cases), \(source), each run twice",
-            "Changes of streams: \(changes)", ""
+            "Changes of streams: \(changes)",
+            "Stretches in which nothing happened: \(quiet)", ""
         ]
         let names = VirtualRun.Outcome.allCases.map(\.rawValue)
         lines.append("profile | cases | changes | writes | " + names.joined(separator: " | ") + " | ready before, ms | set after, ms")
@@ -118,6 +121,7 @@ enum VirtualSweep {
             })
             report.cases += 1
             report.changes += result.changes.count
+            report.quiet += result.quiet
             report.changesWhereNoneMayBeWritten += result.changesWhereNoneMayBeWritten
             report.writesWhereNoneMayBe += result.writesWhereNoneMayBe
             var profile = report.profiles[scenario.profile] ?? .init()
