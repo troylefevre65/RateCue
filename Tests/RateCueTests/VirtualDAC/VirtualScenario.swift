@@ -44,6 +44,9 @@ struct VirtualScenario: Codable, Equatable, Sendable {
         case chooseOther, chooseBack, disconnect, connect, connectAnew, playElsewhere, playHere
         case otherProgramPlays, otherProgramStops, setByHand
         case refuseWrites, ignoreWrites, goElsewhere, giveNoFormat, behave
+        /// Music gives no answer, for as long as `Act.lasting` says. No seed makes one: it is for a case that is written down.
+        /// It is nobody's deed, so the judge takes a change of track near it as one that nothing came close to.
+        case answerNothing
     }
 
     struct Act: Codable, Equatable, Sendable {
@@ -54,6 +57,8 @@ struct VirtualScenario: Codable, Equatable, Sendable {
         var to: Double?
         /// The track put next.
         var track: Track?
+        /// For how many seconds Music gives no answer.
+        var lasting: Double?
     }
 
     /// The figures of the made-up Music that differ from the ones it has by itself.

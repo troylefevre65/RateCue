@@ -169,7 +169,8 @@ enum VirtualRun {
         var deed: VirtualScenario.Deed?
     }
 
-    /// Does what the act says. False for one that changes nothing, such as an option that was so already.
+    /// Does what the act says. False for one that changes nothing, such as an option that was so already, and for a Music that
+    /// gives no answer, which is nobody's deed.
     private static func carryOut(
         _ act: VirtualScenario.Act, number: Int, on bench: Bench, profile: DeviceProfile, start: VirtualHardware.Format,
         state: inout State
@@ -188,6 +189,10 @@ enum VirtualRun {
             bench.tell { $0.play() }
             state.isPaused = false
         case .seek: bench.tell { $0.seek(to: act.to ?? 0) }
+        case .answerNothing:
+            // Nobody's deed: a change of track near it is judged as one that nothing came close to.
+            bench.music.answersNothingUntil = bench.clock.now + (act.lasting ?? 0)
+            return false
         case .putNext:
             guard let track = act.track else { return false }
             bench.tell { $0.putNext(VirtualTrack(track, id: "n\(number + 1)")) }
