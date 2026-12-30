@@ -9,7 +9,7 @@
     <key>CFBundleIconFile</key><string>RateCue</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.11.6</string>
-    <key>CFBundleVersion</key><string>43</string>
+    <key>CFBundleVersion</key><string>44</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>NSHumanReadableCopyright</key><string>© 2026 the RateCue contributors. GPL-3.0-only.</string>
