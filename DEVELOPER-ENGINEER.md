@@ -308,7 +308,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`RateCueApp+Remote.swift`](Sources/RateCue/RateCueApp+Remote.swift) | The **RateCue Remote** submenu, and what its items do. |
 | [`Sources/RateCue/ModelEditor.swift`](Sources/RateCue/ModelEditor.swift) | The Add Model form. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
-| [`Scripts`](Scripts) | `check.sh` (the full check), `virtual-dac.sh` and `virtual-dac-cases.py` ([the made-up device](#a-made-up-device)), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
+| [`Scripts`](Scripts) | `check.sh` (the full check), `virtual-dac.sh`, `virtual-dac-cases.py`, `moments/count-the-moments.py` and `time-music-answers.js` ([the made-up device](#a-made-up-device)), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
 | [`Packaging`](Packaging) | `build-app.sh`, `package-release.sh`, `notarize-release.sh`, `Info.plist` and the entitlements. |
 
 `RateCueApp` is one class written in thirteen files, in the folder `Sources/RateCue`. The split moved its code and changed none of it.
@@ -3991,8 +3991,11 @@ Core Audio tells RateCue when Music's output begins to run or stops and when it 
 swift test --filter VirtualDAC             # the written cases and 40 seeds, as in Scripts/check.sh
 sh Scripts/virtual-dac.sh                  # a sweep: 2,000 changes of streams, from seed 1
 sh Scripts/virtual-dac.sh 5000 1000        # 5,000 of them, from seed 1000
+sh Scripts/virtual-dac.sh quick plain 200  # 200 cases of quick deeds
 sh Scripts/virtual-dac.sh replay cases.jsonl
 ```
+
+**Before a release,** on the commit that ships, both sweeps are run: `sh Scripts/virtual-dac.sh 2000 1` and `sh Scripts/virtual-dac.sh 2000 1000`. Nothing may be wrong in them, and nothing different the second time. Then `python3 Scripts/moments/count-the-moments.py .` goes through some 26,000 moments at which a second deed follows the first, one by one, and has to end with 0.
 
 A sweep runs each case twice and says whether both runs were the same, to the microsecond. Its report goes to the terminal and, as text and JSON, to `.build/virtual-dac`: the revision, the seeds, what became of the changes on each profile, how long the device took, and for each fault the smallest case that still has it. The exit code is 0 only when all held that must hold.
 
@@ -4003,6 +4006,43 @@ A sweep runs each case twice and says whether both runs were the same, to the mi
 ```
 
 `VirtualScenario.swift` has the deeds and what else a case can say, and `VirtualDevice.swift` the profiles. Music's log and the device are two inputs that know nothing of each other: what a track is comes from the queue alone.
+
+**Quick deeds.** A seed of the sweep leaves 4 to 45 seconds between two things, which is time enough for all that RateCue waits for. Both sweeps passed while faults were there that 0.11.6 mends: cases like these found them, the count of moments, and the development Mac's own rounds of cases. `quick` makes cases in which two to five things come within moments of each other, five times in each ([`VirtualQuickDeeds.swift`](Tests/RateCueTests/VirtualDAC/VirtualQuickDeeds.swift)):
+
+| Kind | What comes on the heels of what |
+| --- | --- |
+| `plain` | What a listener does with Music: a skip, a step back, a pause, a move along the track, a track put next |
+| `labels` | The same, and now and then Music's log names another stream for a track than the one it plays in |
+| `options` | Clicks in RateCue as well |
+| `device` | The device goes and comes back, Music plays to another one for a while, or somebody sets the device by hand |
+| `ignored` | Music ignores a skip now and then |
+
+They are judged more strictly than the others: a device that is left at another format is wrong there also where RateCue has said that it came too late.
+
+**Known failures.** Eight cases are known in which RateCue leaves the made-up device wrong, or shows less of a track than it could. All were found by made-up cases: the first three by `quick`, the next four by rounds of cases that the development Mac made for 0.11.6, and the eighth by the cases for that version's last mend. Each takes deeds within moments of each other, a Music that is slower than a seed makes it, or one that gives no answer for longer than a seed has it. None was seen with the real Music, and whether the real Music brings one about has not been tried. No release waits for them, and they stay recorded here until they are mended.
+
+The cases are the lines of [`virtual-dac-known-failures.jsonl`](Tests/virtual-dac-known-failures.jsonl), each as small as it could be made. A case that is judged strictly ends 14 seconds after its last deed, and the table says how things stand then. `sh Scripts/virtual-dac.sh replay Tests/virtual-dac-known-failures.jsonl strict` shows them, and ends with 1 as long as one is left. [`VirtualDACKnownFailureTests.swift`](Tests/RateCueTests/VirtualDAC/VirtualDACKnownFailureTests.swift) runs each as a known issue, so the full check passes with them. It fails when a case comes right, and when one goes wrong in another way than its line says under `wrong`. Then the line and its row here are changed, or go.
+
+| Case | What is done | What goes wrong |
+| --- | --- | --- |
+| `quick deeds, plain 3410, smaller` | **Switch Ahead of Track Change** at 500 ms and **Pause Music While the Device Switches** are on. A skip 0.2 s before a track's end, a step back 0.19 s after it, and a skip 0.77 s after that | The device is left at 176.4 kHz / 24 bits, the format of the track before, under a track of 192 kHz / 24 bits. The session log says "Switch deadline passed" |
+| `quick deeds, options 1488, smaller` | **Switch Ahead of Track Change** at 0 ms and **Pause Music While the Device Switches** are on. A step back 0.33 s before a track's end, and **Match Bit Depth** turned off 0.25 s after it | The device is left at 48 kHz / 16 bits, the format of the track that follows, under the track that plays again at 96 kHz / 24 bits. The session log says "Switch deadline passed" |
+| `quick deeds, plain 8175, smaller` | Three skips in the first two seconds of a track that began by itself: the second 0.69 s after the first, the third 0.023 s after the second | 1.6 s after the last skip the device is set to 88.2 kHz / 24 bits, the format of the track that the first skip led to and the second left |
+| `rightAfterSkip 361` | A skip, and a move along the new track 0.35 s after it | The device stays at 44.1 kHz / 16 bits, the format of the track before, under a track of 192 kHz / 24 bits, and the session log does not say why. RateCue shows the rate without the bit depth |
+| `rightAfterSkip 736` | A skip, and a move along the new track 0.77 s after it | The device has the track's format, 88.2 kHz / 24 bits, and RateCue does not show that format as confirmed |
+| `lateNames 100` | Music names a new track 1.18 s after it begins, where a seed has it take 0.12 s at most. Two skips 0.99 s apart, and a move along the track 1.04 s after the second | The device stays at 44.1 kHz / 16 bits, the format of the first track, under the third at 192 kHz / 24 bits, and the session log does not say why. RateCue shows the rate without the bit depth |
+| `earlySlowAnswers 0` | Nothing is done. Music takes 0.12 s for each answer, where a seed has it take 0.03 s at most, and the first track has another rate than the device | The device is not set: it stays at 48 kHz / 24 bits under a track of 44.1 kHz / 24 bits. The session log says "Playback changed or the switch deadline expired." and "Switch deadline passed" |
+| `no answer as a track begins, 1.5 s` | Nothing is done, and **Switch Ahead of Track Change** is off. A track of another format follows by itself, and Music gives no answer for 1.5 s, from 0.3 s after that track begins | The device is not set: it stays at 44.1 kHz / 16 bits, the format of the track before, under a track of 96 kHz / 24 bits. The session log says "Switch deadline passed" |
+
+**The track after.** Where deeds leave the device at another format, in the first, second, fourth and sixth row, that lasts for the one track: the next track sets the device right again. So it does in the last row, where a silence of Music left it there. That is of Dec 29, 2026, with each case run on to the end of its queue and one more track of another format behind it. In the second row the next track gets its rate alone, since the case itself turns **Match Bit Depth** off. In the seventh row nothing is ever written, as that case's Music is slow all the time.
+
+**The row with slow answers has a sharp edge.** Before it writes, RateCue looks at Music once more. That look asks seven questions and has to be through within half a second, so by arithmetic no write comes about where each answer takes 0.072 seconds or more. The development Mac tried it with the made-up device on Dec 29, 2026: in 144 cases with answers of 0.015 to 0.070 seconds nothing was wrong, and in 240 cases from 0.075 seconds on not one change of rate reached the device, with **Switch Ahead of Track Change** or without it. `osascript -l JavaScript Scripts/time-music-answers.js` asks the real Music those seven questions once a second and says how long it took, with questions only. On the Mac with the DAC, with macOS 27.3.1 and RateCue 0.11.5, 600 looks from 5:10 PM on that day took 0.105 seconds in the middle and 0.121 seconds at 99 of 100, and the longest answer of a look took 17.5 ms in the middle and 32 ms at 99 of 100. Three answers of the 4,200 took 0.19, 0.83 and 0.83 seconds, and the two looks with an answer of 0.83 seconds took 0.92 seconds, more than the half second. Those two began about six and about five seconds after their tracks began, and the third within a second of its track's start, each give or take a second. They came at two of the three tracks that began in that time. Other programs asked Music then as well, one of them started anew seconds before the first of the three, and tests ran on that Mac at a low priority. What a single slow look does to a write was not seen there: the device had the rate of both tracks already.
+
+**The row with no answer is a narrow one.** Since 0.11.6 RateCue asks again at once while a track has begun that it has not seen, and where its look just before a write gets no answer, it tries again until two seconds into the track. What is left was counted with the made-up device on Dec 29, 2026: a track of 96 kHz / 24 bits after one of 44.1 kHz / 16 bits, and a Music that gives no answer from one of 25 moments, 0.05 s apart, with the track's beginning at eight places between two of RateCue's looks. That is 200 cases for each length of the silence, judged strictly. Where the track follows by itself, the moments go from 0.4 s before it begins to 0.8 s after it. With **Switch Ahead of Track Change** off the device was left at the old format in none of the 200 for a silence of 0.83 s and of 1.2 s, in 6 for 1.5 s and in 48 for 1.8 s. Where a skip brings the track, the moments go from the skip to 1.2 s after it, and the track begins 0.26 s after the skip: none, none, 8 and 40. In all 14 with 1.5 s the silence begins 0.2 to 0.3 s after the track does. With the option at 150 ms and at 300 ms nothing was wrong in any of the 3,200 cases. The development Mac's own count for the mend, with other cases, is in [pull request 148](https://github.com/troylefevre65/RateCue/pull/148).
+
+With the real Music a look that comes to nothing as a track begins is common, and that is all that was seen of this row. On the Mac with the DAC, with macOS 27.3.1, RateCue 0.11.6 and the option at 150 ms, the session log of 47 minutes from 6:22 PM on Dec 29, 2026, has "Holding current playback through transient Music observation failure" 17 times, each near a change of track: within a second of 8 of the 13 changes, and once more four to seven seconds into 8 of them. Two such looks in a row came once and three never, and the device had each track's format. How long Music gave no answer each time was not measured. Three session logs of 0.11.5 from that Mac, of Dec 28 and 29, have the line within a second of 24 of 37 changes.
+
+**Music has one player here.** So it did on the Mac with the DAC. In the mode with [two players](#two-players-the-next-item-reports-early) no case runs here, and no device has been switched. That mode is not qualified.
 
 **What must hold,** in every case and at every write:
 
