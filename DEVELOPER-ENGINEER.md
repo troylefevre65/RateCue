@@ -109,6 +109,7 @@ The menu app runs one loop on the main actor: observe, decide, wait. How long it
 | Otherwise | 1 s |
 | A log backfill probe is due within 300 ms | Until the probe, and at least 20 ms |
 | Playing, and a track change is being held or a decoder item began in the last 2 s that no track has claimed | At most 40 ms |
+| There is no playback to go by, since Music gave no answer, and a decoder item began in the last 2 s that no track has claimed | At most 40 ms |
 | A predictive switch is active | At most 100 ms |
 | A predicted write time is set, and the sample in hand will be no older than 0.45 s by then | Until that time. The write is then decided on that sample, without reading Music again |
 | A predicted write time is set further off | Until a sample begun then would be in hand 30 ms before that time, and at least 15 ms |
@@ -2556,6 +2557,21 @@ A write made ahead of a change of tracks has a second thing to put right. With *
 And it is set back only while the track plays, since nothing is written in a pause. Where the listener paused just as the device was to be set back, that was the end of it through 0.11.5, and the device had the next track's format once they pressed play. What was prepared now stays on record until something has been written, and the device is set back once the track plays on.
 
 A write that was not made is another matter. Just before each write `MIDISetupSwitcher` asks Music and Core Audio once more, and writes nothing where Music gives no answer, plays to no device or has gone to another track. Through 0.11.5 the track counted as dealt with all the same. Where the next look showed it as before, on the same device, that device kept its old format for as long as the track played. Now the track is weighed again at that look, until its two seconds are over. The session log then has `Playback changed or the switch deadline expired.` and another `Switching to` after it. The development Mac's review found this with a made-up Music that had no device for 20 ms, or no answer, just then.
+
+A Music that gives no answer for a moment as a track begins could cost the track its format, too. Two looks in a row that come to nothing are taken as the one before them (`TransientPlaybackObservationHold`). After a third there is no playback to go by, and through 0.11.5 RateCue then waited a second for the next look, however lately an item had begun. The first of the three can be the look in which the track changed, and a question waits 0.35 s for its answer, so three quarters of a second were enough. The look after that wait saw the track when its two seconds were as good as over, and the device kept its old format for as long as the track played. While an item has begun in the last 2 s that no track has claimed, the next look now comes after 40 ms at most there as well (`pace`).
+
+The Mac with the DAC measured on Dec 29, 2026 how long the real Music takes. In ten minutes two of its answers took 0.83 s, about five and six seconds into a track, where nothing comes of it. A silence of that length just as a track begins has not been seen. The development Mac's review tried one with a made-up Music, at 25 moments from 0.4 s before a track began to 0.8 s after it, with RateCue's looks at eight places against the start and on two made-up devices, once where the track followed by itself and once after a skip. With **Switch Ahead of Track Change** off the device was wrong for the track in this many of the 800 cases:
+
+| How long Music gave no answer | Just before this was mended | Now |
+| --- | --- | --- |
+| 0.5 s | 0 | 0 |
+| 0.75 s | 14 | 0 |
+| 0.83 s | 28 | 0 |
+| 1.2 s | 202 | 0 |
+| 1.5 s | 310 | 28 |
+| 1.8 s | 388 | 196 |
+
+What is left are silences that end when the two seconds are nearly over. With that option on, at 300 and at 500 ms, none of the cases went wrong, before or now.
 
 After a skip that is taken back at once, Music starts the same track over, with another item. Through 0.11.5 two rules stood in the way of its format. When the position has gone back and an item has begun that no track has claimed, a look waits up to 1.5 s for Music to show another track (`trackChangeHold`). Here none comes, and with **Switch Ahead of Track Change** on the write for the track then missed its 2 s. So there is no wait where the item that began last is of the same entry of Music's queue as one recorded for the track (`beganAnew`). Nor is there one in the look after the first that showed the track, where that one had the position of the track before: the track has not gone back, it has only just come. And in a track's first half second the position has hardly moved, so the epoch is the one it was, and what had been done for the item before counted for the new one. An item that Music has made since the last attempt gets one of its own. The development Mac's review of the mends for 0.11.6 found both with made-up listeners, for a step back made within half a second of the skip.
 
