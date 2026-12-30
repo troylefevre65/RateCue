@@ -978,6 +978,10 @@ final class RateCueApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 let arguments = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-psn_") }
+// `--help` behind a command shows the list of commands, and the command is not carried out: also none of those below.
+if RateCueCLI.asksForHelp(arguments) {
+    exit(RateCueCLI.run(arguments))
+}
 if let command = arguments.first, ["--make-fixtures", "--make-qualification-kit"].contains(command) {
     guard arguments.count == 2 else {
         FileHandle.standardError.write(Data("Usage: RateCue \(command) <new-folder>\n".utf8))

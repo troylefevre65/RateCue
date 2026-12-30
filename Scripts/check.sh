@@ -17,7 +17,12 @@ python3 -m unittest discover -s Tests -p 'test_local_agent.py'
 sh Packaging/build-app.sh
 bundle="${RATECUE_BUILD_DIR:-dist}/RateCue.app/Contents"
 test -x "$bundle/MacOS/RateCueMCP"
-"$bundle/MacOS/RateCue" --help > /dev/null
+help=$("$bundle/MacOS/RateCue" --help)
+# `--help` behind a command shows the same list, and the command is not carried out.
+for words in 'help' '-h' 'devices --help' 'config show -h' 'playback pause --help' '--diagnose --help'; do
+    # shellcheck disable=SC2086
+    test "$("$bundle/MacOS/RateCue" $words)" = "$help"
+done
 name=$(plutil -extract CFBundleName raw -o - "$bundle/Info.plist")
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$bundle/Info.plist")
 build=$(plutil -extract CFBundleVersion raw -o - "$bundle/Info.plist")

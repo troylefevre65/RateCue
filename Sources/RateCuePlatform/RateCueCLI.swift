@@ -7,7 +7,8 @@ public enum RateCueCLI {
     RateCue CLI
     Usage: RateCue <command>
 
-      --help                                       Show this list of commands.
+      --help                                       Show this list of commands. Behind a command it does the
+                                                    same, and the command is not carried out.
       --version                                    Show the application version and build.
       --credits                                    Show the bundled credits and notices.
       devices                                      List Core Audio outputs as JSON.
@@ -348,14 +349,21 @@ public enum RateCueCLI {
         let observation: Observation
     }
 
+    /// True where the words ask for the list of commands: `help` first, or `--help` or `-h` anywhere among them.
+    /// The list is shown then and the command is not carried out, so `devices --help` lists no device.
+    public static func asksForHelp(_ args: [String]) -> Bool {
+        args.first == "help" || args.contains("--help") || args.contains("-h")
+    }
+
     @MainActor
     public static func run(_ args: [String]) -> Int32 {
+        guard !asksForHelp(args) else {
+            print(usage)
+            return 0
+        }
         let store = SettingsStore()
         do {
             switch args.first {
-            case "help", "--help", "-h":
-                try requireArgumentCount(args, 1)
-                print(usage)
             case "version", "--version":
                 try requireArgumentCount(args, 1)
                 print(try AppInformation().versionDescription)

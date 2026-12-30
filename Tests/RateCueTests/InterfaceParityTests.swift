@@ -48,6 +48,21 @@ struct InterfaceParityTests {
         }
     }
 
+    @Test func helpBehindACommandShowsTheListAndTheCommandIsNotCarriedOut() async {
+        // `RateCue devices --help` was refused as "Unexpected arguments": `--help` was known only by itself.
+        for words in [["help"], ["--help"], ["-h"], ["devices", "--help"], ["config", "show", "-h"], ["playback", "pause", "--help"],
+                      ["--make-fixtures", "--help"], ["--diagnose", "-h"], ["help", "devices"], ["remote", "forget", "--help"]] {
+            #expect(RateCueCLI.asksForHelp(words), "\(words)")
+        }
+        // A word that only looks like it, and `help` where a command takes a word of its own, ask for nothing.
+        for words in [[], ["devices"], ["config", "show"], ["remote", "forget", "help"], ["--helpful"], ["-help"], ["status", "h"]] {
+            #expect(!RateCueCLI.asksForHelp(words), "\(words)")
+        }
+        // The command itself: it ends with 0 where it ended with 2, before it has read a setting or a device.
+        #expect(await RateCueCLI.run(["devices", "--help"]) == 0)
+        #expect(await RateCueCLI.run(["playback", "pause", "-h"]) == 0)
+    }
+
     @Test func helpSaysWhatEveryCommandAndOptionDoes() {
         // The menu says something of every row. `--help` is held to the same: a line that names a
         // command, or an option of the command above it, says what it does on that line or on the
