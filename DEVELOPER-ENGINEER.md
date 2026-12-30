@@ -307,7 +307,7 @@ Two values in `MenuBarBrand` decide the look. To show the mark alone in the firs
 | [`RateCueApp+Remote.swift`](Sources/RateCue/RateCueApp+Remote.swift) | The **RateCue Remote** submenu, and what its items do. |
 | [`Sources/RateCue/ModelEditor.swift`](Sources/RateCue/ModelEditor.swift) | The Add Model form. |
 | [`Sources/RateCueMCPCore`](Sources/RateCueMCPCore) | `Server.swift` (protocol), `Tools.swift` (the tool surface), `Snapshot.swift` (validated snapshot output). |
-| [`Scripts`](Scripts) | `check.sh` (the full check), `virtual-dac.sh` and `virtual-dac-cases.py` ([the made-up device](#a-made-up-device)), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
+| [`Scripts`](Scripts) | `check.sh` (the full check), `virtual-dac.sh`, `virtual-dac-cases.py` and `moments/count-the-moments.py` ([the made-up device](#a-made-up-device)), `mcp-call.py`, `local-agent.py` and `evaluate-agent.py` (the agent experiment). |
 | [`Packaging`](Packaging) | `build-app.sh`, `package-release.sh`, `notarize-release.sh`, `Info.plist` and the entitlements. |
 
 `RateCueApp` is one class written in thirteen files, in the folder `Sources/RateCue`. The split moved its code and changed none of it.
