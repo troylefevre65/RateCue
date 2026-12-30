@@ -483,7 +483,14 @@ struct VirtualDACListenerTests {
     /// Two skips one soon after the other, by the step. Through quick skips Music shows a track a moment after it has
     /// started its item, so that a look between the two has the track before. Whether the new position comes before the
     /// new name, with it or after it is not known, so each is tried. The device ends at the last track's format.
-    @Test(arguments: [(0.05, 0), (0.11, 0), (0.2, 0), (0.11, 0.11), (0.2, 0.2), (0.05, 0.2), (0.11, 0.3)])
+    ///
+    /// In the last three the name comes more than half a second after the item began. The last look that showed the track
+    /// before is then too late to say that the item is the new track's, and only the position that Music gives with the
+    /// new name says it (`releaseItemGoneTo`, where the track changes). With that taken away these three fail and no
+    /// other test does, as a planted fault showed on Dec 30, 2026. A seed of the sweep has a name come 0.12 s late at most.
+    @Test(arguments: [
+        (0.05, 0), (0.11, 0), (0.2, 0), (0.11, 0.11), (0.2, 0.2), (0.05, 0.2), (0.11, 0.3), (0.8, 0), (0.8, 0.8), (1.2, 0)
+    ])
     func twoQuickSkipsEndAtTheLastTrack(namesAfter: TimeInterval, positionAfter: TimeInterval) async {
         var wrong: [Int] = [], problems: [String] = []
         for milliseconds in Array(stride(from: 200, to: 1_000, by: 20)) + Array(stride(from: 1_000, through: 3_400, by: 200)) {
