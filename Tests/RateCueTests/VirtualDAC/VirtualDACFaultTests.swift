@@ -149,6 +149,30 @@ struct VirtualDACFaultTests {
         #expect(problems == [])
     }
 
+    /// On the Mac with the DAC the real Music took 0.83 s for one answer, twice in ten minutes of Dec 29, 2026, five and six
+    /// seconds into a track. Nothing comes of it there. Just as a track begins it can: the look in which the track changes comes
+    /// to nothing, and so do the next two. RateCue asked again only a second later, and then it was too late to set the device
+    /// for the track. By the step, for the moment at which the silence begins.
+    @Test(arguments: [0.83, 1.2])
+    func aMusicThatIsSilentAsATrackBeginsIsAskedAgainSoon(for seconds: TimeInterval) async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: -400, through: 400, by: 50) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 44_100, 16, length: 12), track("two", 96_000, 24)])
+            bench.music.timing.answerTakes = 0.015
+            bench.start()
+            bench.runToLast(1)
+            bench.run(1 + bench.music.timing.nextAfterEnd + Double(milliseconds) / 1_000)
+            bench.music.answersNothingUntil = bench.clock.now + seconds
+            bench.run(6)
+            bench.finish()
+            if summary(bench.writes) != ["dac format 96000/24"] || !bench.isAligned { wrong.append(milliseconds) }
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the track's beginning, where the device was not set once")
+        #expect(problems == [])
+    }
+
     // MARK: What is not RateCue's to set
 
     /// A screen with sound, a device with one rate, and one whose rate cannot be set are left alone.

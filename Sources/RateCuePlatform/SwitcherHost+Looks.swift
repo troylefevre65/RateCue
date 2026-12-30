@@ -274,6 +274,11 @@ extension SwitcherHost {
                     interval = min(interval, max(15, milliseconds(until: by)))
                 }
             }
+        } else if automation, previousMusicPID != nil, previous?.playback == nil,
+                  decoderTracker.hasUnclaimedStart(since: wallClock.addingTimeInterval(-2)) {
+            // Music has given several looks in a row no answer, just as a new item began. A device is set for it within
+            // two seconds after that or not at all, so the next look does not wait for its turn.
+            interval = min(interval, 40)
         }
         return .look(afterMilliseconds: interval)
     }
