@@ -4,6 +4,11 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- **A command with `--help` behind it shows the list of commands.** `RateCue devices --help` was refused as "Unexpected arguments": `--help` was known only by itself. Now `--help` or `-h` anywhere among the words shows the list, as `help` does as the first word, and the command is not carried out. That holds for `--make-fixtures`, `--make-qualification-kit`, `--compare-pcm` and `--diagnose` too, where `--diagnose --help` listed the devices and `--make-fixtures --help` would have made a folder of that name.
+- **The MCP helper answers two mistakes of a client as the standard has them.** A call of a tool that is not offered gets a protocol error, `-32602`, where it got a tool's error when it came without arguments. Arguments that do not fit a tool's input schema get a tool's error that carries that schema and nothing of what was sent, where they got a protocol error: since MCP `2025-11-25` they are a tool's error, so that a model can put them right. Nothing is carried out in either case, as before.
+
 ### Changed
 
 - **For developers: the made-up device has cases of quick deeds, and what is known to fail there is recorded.** `sh Scripts/virtual-dac.sh quick` makes cases in which two to five things come within moments of each other, and judges them more strictly than a sweep's. Eight cases in which RateCue leaves the made-up device wrong, or shows less of a track than it could, are in `Tests/virtual-dac-known-failures.jsonl` and in [the engineer's guide](DEVELOPER-ENGINEER.md#a-made-up-device) under "Known failures", and a test tells when one comes right. None was seen with the real Music. The count of moments that is run before a release is in `Scripts/moments`. Nothing of what RateCue does has changed.

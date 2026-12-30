@@ -227,7 +227,12 @@ struct MCPAdapterTests {
         #expect(list.count == 1)
         #expect(list[0]["name"] as? String == "ratecue_get_diagnostics")
         #expect(list[0]["outputSchema"] != nil)
-        #expect((all[3]["error"] as? [String: Any])?["code"] as? Int == -32602)
+        // Arguments that do not fit are a tool's error. It carries the tool's schema, and nothing of what was sent.
+        let misfit = all[3]["result"] as? [String: Any]
+        #expect(misfit?["isError"] as? Bool == true)
+        let said = String(describing: misfit)
+        #expect(said.contains("The arguments do not fit this tool's input schema: {"))
+        #expect(said.contains("additionalProperties") && !said.contains("bad"))
         #expect((all[4]["result"] as? [String: Any])?["isError"] as? Bool == true)
         #expect(all.count == 6)
         #expect(all[5]["id"] as? Int == 6)
@@ -301,7 +306,12 @@ struct MCPAdapterTests {
         #expect(listed.count == 7)
         #expect(listed.values.allSatisfy { $0 })
         let unavailablePlayback = try await call(readOnly, readMessages, "ratecue_playback", ["command": "play"])
-        #expect(String(describing: unavailablePlayback).contains("Invalid arguments"))
+        // A tool that this server does not offer is a protocol error, with arguments and without.
+        #expect(unavailablePlayback["code"] as? Int == -32602)
+        #expect(unavailablePlayback["message"] as? String == "Unknown tool.")
+        let unknown = try await call(readOnly, readMessages, "ratecue_no_such_tool")
+        #expect(unknown["code"] as? Int == -32602)
+        #expect(unknown["message"] as? String == "Unknown tool.")
         #expect(requests.all().isEmpty)
 
         let settingsReply = try await call(readOnly, readMessages, "ratecue_get_settings")
@@ -319,7 +329,8 @@ struct MCPAdapterTests {
         #expect(structured["ruleHypothesis"] as? String == "insufficientTrace")
         #expect((structured["timeline"] as? [String])?.isEmpty == false)
         let invalidDeadline = try await call(readOnly, readMessages, "ratecue_get_first_track_assessment", ["deadlineMilliseconds": true])
-        #expect(invalidDeadline["code"] as? Int == -32602)
+        #expect(invalidDeadline["isError"] as? Bool == true)
+        #expect(String(describing: invalidDeadline).contains("deadlineMilliseconds"))
         #expect(!String(describing: readMessages.all()).lowercased().contains("secret"))
 
         let controlMessages = Messages()
@@ -335,15 +346,18 @@ struct MCPAdapterTests {
         let played = try #require(playReply["structuredContent"] as? [String: Any])
         #expect(played["confirmed"] as? Bool == false)
         let invalidPlayback = try await call(controlled, controlMessages, "ratecue_playback", ["command": "eject"])
-        #expect(invalidPlayback["code"] as? Int == -32602)
+        #expect(invalidPlayback["isError"] as? Bool == true)
+        #expect(!requests.all().contains { $0["argument"] as? String == "eject" })
         let invalidBoolean = try await call(controlled, controlMessages, "ratecue_set_preference", ["name": "autoSwitch", "enabled": 1])
-        #expect(invalidBoolean["code"] as? Int == -32602)
+        #expect(invalidBoolean["isError"] as? Bool == true)
         let invalidPreference = try await call(controlled, controlMessages, "ratecue_set_preference", ["name": "preferredUID", "enabled": true])
-        #expect(invalidPreference["code"] as? Int == -32602)
+        #expect(invalidPreference["isError"] as? Bool == true)
         // Developer Mode is the condition for the StreamWatch tools, so a client cannot turn it on for itself.
         for enabled in [true, false] {
             let refused = try await call(controlled, controlMessages, "ratecue_set_preference", ["name": "developerMode", "enabled": enabled])
-            #expect(refused["code"] as? Int == -32602)
+            #expect(refused["isError"] as? Bool == true)
+            // The schema it is given names what can be set, and Developer Mode is not among it.
+            #expect(String(describing: refused).contains("autoSwitch") && !String(describing: refused).contains("developerMode"))
         }
         #expect(try !store.read().developerMode)
         let stillOff = try await call(controlled, controlMessages, "ratecue_get_streamwatch_status")

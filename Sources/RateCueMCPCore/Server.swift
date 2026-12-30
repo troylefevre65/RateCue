@@ -183,12 +183,13 @@ public final class MCPServer: @unchecked Sendable {
                 error(requestID, -32602, "Expected a tool name and an arguments object."); return
             }
             let arguments = Arguments(value: params["arguments"] as? [String: Any] ?? [:])
+            // The standard has a protocol error for a tool that is not offered, with arguments or without.
             guard let tool = tools.first(where: { $0.name == name }) else {
-                guard arguments.value.isEmpty else { error(requestID, -32602, "Invalid arguments."); return }
-                result(requestID, Self.toolError("Unknown tool.")); return
+                error(requestID, -32602, "Unknown tool."); return
             }
+            // Arguments that do not fit are a tool's error since MCP 2025-11-25, so that a model can put them right.
             guard tool.accepts(arguments.value) else {
-                error(requestID, -32602, "Invalid arguments for this tool."); return
+                result(requestID, Self.toolError(Self.doesNotFit(tool))); return
             }
             lock.lock()
             let now = uptime()
@@ -236,6 +237,13 @@ public final class MCPServer: @unchecked Sendable {
         pending = nil
         lock.unlock()
         result(active.1, value)
+    }
+
+    /// What a call gets whose arguments do not fit its tool: the tool's own input schema, and nothing of what was sent.
+    static func doesNotFit(_ tool: MCPTool) -> String {
+        let schema = (try? JSONSerialization.data(withJSONObject: tool.inputSchema, options: [.sortedKeys]))
+            .flatMap { String(data: $0, encoding: .utf8) }
+        return "The arguments do not fit this tool's input schema" + (schema.map { ": \($0)" } ?? ".")
     }
 
     private static func toolError(_ message: String) -> [String: Any] {
