@@ -4,6 +4,10 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **For developers: the made-up device has cases of quick deeds, and what is known to fail there is recorded.** `sh Scripts/virtual-dac.sh quick` makes cases in which two to five things come within moments of each other, and judges them more strictly than a sweep's. Seven cases in which RateCue leaves the made-up device wrong, or shows less of a track than it could, are in `Tests/virtual-dac-known-failures.jsonl` and in [the engineer's guide](DEVELOPER-ENGINEER.md#a-made-up-device) under "Known failures", and a test tells when one comes right. None was seen with the real Music. The count of moments that is run before a release is in `Scripts/moments`. Nothing of what RateCue does has changed.
+
 ## [0.11.6] - 2026-12-29
 
 After some skips and pauses, several quick ones in a row among them, and where a track began while the device was still changing for the one before, the device could stay at another track's format for the whole of the track. RateCue follows those tracks now, and a better stream that Music goes on to inside a track. A device that is slow to change is set once for a track, where it could be set several times. The code that decides about the device can be tested as a whole, against a made-up device. The update from 0.11.5 keeps the signature, and the log helper stays as it is. The build number goes from 42 to 43.

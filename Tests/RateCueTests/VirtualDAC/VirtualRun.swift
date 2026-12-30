@@ -105,7 +105,12 @@ enum VirtualRun {
 
     private static let other = "other"
 
-    static func run(_ scenario: VirtualScenario) -> Result {
+    /// How long a strict run goes on once the last thing was done, in seconds: time enough for all that RateCue waits for.
+    private static let restOfAStrictRun = 14.0
+
+    /// `isStrict` is for things that come on each other's heels: a device that is left at another format is wrong then as well where
+    /// RateCue has said that it came too late. And the case ends some seconds after the last of them, and not with its queue.
+    static func run(_ scenario: VirtualScenario, isStrict: Bool = false) -> Result {
         guard let profile = DeviceProfile.all.first(where: { $0.name == scenario.profile }) else {
             return Result(problems: ["no profile is named \(scenario.profile)"])
         }
@@ -131,12 +136,16 @@ enum VirtualRun {
                 steps.append(Step(at: bench.clock.now, state: state, deed: act.deed))
             }
         }
-        // To the end of the queue, however long that is. Music that stays paused does not get there.
-        bench.run(until: { bench.music.isOver }, within: bench.music.tracks.reduce(0) { $0 + $1.length + 5 })
-        bench.run(3)
+        if isStrict {
+            bench.run(restOfAStrictRun)
+        } else {
+            // To the end of the queue, however long that is. Music that stays paused does not get there.
+            bench.run(until: { bench.music.isOver }, within: bench.music.tracks.reduce(0) { $0 + $1.length + 5 })
+            bench.run(3)
+        }
         let ended = bench.clock.now
         bench.finish()
-        return judge(bench, steps: steps, profile: profile, zero: zero, ended: ended)
+        return judge(bench, steps: steps, profile: profile, zero: zero, ended: ended, isStrict: isStrict)
     }
 
     /// What a change of streams meets: whose the device is, and what the listener wants.
@@ -250,7 +259,7 @@ enum VirtualRun {
     }
 
     private static func judge(
-        _ bench: Bench, steps: [Step], profile: DeviceProfile, zero: TimeInterval, ended: TimeInterval
+        _ bench: Bench, steps: [Step], profile: DeviceProfile, zero: TimeInterval, ended: TimeInterval, isStrict: Bool
     ) -> Result {
         var result = Result(problems: bench.problems)
         let beginnings = beginnings(of: bench)
@@ -306,7 +315,9 @@ enum VirtualRun {
             let uid = state.isChosen ? Bench.dac : other
             if isOneDevice, let shown = bench.host.shown(at: end), let has = bench.format(at: end, of: uid),
                bench.format(at: end - 1, of: uid) == has {
-                if let words = notSo(shown, has: has, stream: begun.stream, mayBeOnPurpose: state.options.atLeast24Bits || begun.isDrop) {
+                // The option for more bits can have been clicked since the stream began.
+                let hasRoom = state.options.atLeast24Bits || near.contains { $0.state.options.atLeast24Bits }
+                if let words = notSo(shown, has: has, stream: begun.stream, mayBeOnPurpose: hasRoom || begun.isDrop) {
                     problem(words)
                 }
                 result.states.append(VirtualState(shown, of: begun.stream, has: has, switches: state.options.switcher))
@@ -375,7 +386,9 @@ enum VirtualRun {
             let had = last.at + profile.changeTime
             add(had <= begun.at ? .ready : .set, after: Int(((had - begun.at) * 1_000).rounded()))
         }
-        judgeWhereNothingHappens(bench, beginnings: beginnings, steps: steps, profile: profile, settle: settle, ended: ended, into: &result)
+        judgeWhereNothingHappens(
+            bench, beginnings: beginnings, steps: steps, profile: profile, settle: settle, ended: ended, isStrict: isStrict, into: &result
+        )
         // Music goes on by itself: a write that holds it lets it go again.
         for (index, step) in steps.enumerated() where !step.state.isPaused {
             let next = index + 1 < steps.count ? steps[index + 1].at : bench.clock.now
@@ -395,7 +408,7 @@ enum VirtualRun {
     /// the two and from the options.
     private static func judgeWhereNothingHappens(
         _ bench: Bench, beginnings: [Beginning], steps: [Step], profile: DeviceProfile, settle: TimeInterval, ended: TimeInterval,
-        into result: inout Result
+        isStrict: Bool, into result: inout Result
     ) {
         let ignored = bench.music.ignoredSkips.map(\.at)
         let moments = (beginnings.map(\.at) + steps.dropFirst().map(\.at)).sorted() + [ended]
@@ -425,6 +438,8 @@ enum VirtualRun {
                 let words = bench.host.log.filter { $0.at > begun.at - 1 && $0.at <= at }.map(\.line)
                 if !words.contains(where: { line in Self.explained.contains { line.contains($0) } }) {
                     problem("the device does not have the format, and RateCue said nothing")
+                } else if isStrict {
+                    problem("the device does not have the format, and RateCue said that it was too late")
                 }
             }
             // The track. A stream that Music labelled as another one is not to be called confirmed: its two sources disagree.

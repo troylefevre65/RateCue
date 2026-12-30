@@ -51,6 +51,8 @@ struct VirtualReport: Codable, Sendable {
     /// Cases whose second run was not the same as the first.
     var differentTheSecondTime: [String] = []
     var failedCases = 0
+    /// The names of those, of which `failures` has the first few made small.
+    var failed: [String] = []
     var failures: [Failure] = []
 
     var isGood: Bool { failedCases == 0 && differentTheSecondTime.isEmpty && writesWhereNoneMayBe == 0 && changes > 0 }
@@ -77,7 +79,7 @@ struct VirtualReport: Codable, Sendable {
             "", "Where nothing may be written: \(changesWhereNoneMayBeWritten) changes, \(writesWhereNoneMayBe) writes",
             "The same format written once more: \(repeats) times",
             "Different the second time: \(differentTheSecondTime.isEmpty ? "none" : differentTheSecondTime.joined(separator: ", "))",
-            "Cases with something wrong: \(failedCases)"
+            "Cases with something wrong: \(failedCases)" + (failed.isEmpty ? "" : ": \(failed.joined(separator: "; "))")
         ]
         for failure in failures {
             lines += ["", "\(failure.name):"] + failure.problems.prefix(4).map { "  \($0)" }
@@ -103,17 +105,17 @@ extension Encodable {
 @MainActor
 enum VirtualSweep {
     /// Runs each case twice, and makes the first few that go wrong as small as they can be.
-    /// `took` is given what RateCue showed in each case.
+    /// `took` is given what RateCue showed in each case. `isStrict` is that of `VirtualRun.run`.
     static func report(
-        of scenarios: some Sequence<VirtualScenario>, source: String, enough: (Int) -> Bool = { _ in false },
+        of scenarios: some Sequence<VirtualScenario>, source: String, isStrict: Bool = false, enough: (Int) -> Bool = { _ in false },
         took: ([VirtualState]) throws -> Void = { _ in }
     ) rethrows -> VirtualReport {
         var report = VirtualReport(source: source)
         var ready: [String: [Int]] = [:], set: [String: [Int]] = [:]
         for scenario in scenarios {
             if enough(report.changes) { break }
-            let result = VirtualRun.run(scenario)
-            if VirtualRun.run(scenario) != result { report.differentTheSecondTime.append(scenario.name) }
+            let result = VirtualRun.run(scenario, isStrict: isStrict)
+            if VirtualRun.run(scenario, isStrict: isStrict) != result { report.differentTheSecondTime.append(scenario.name) }
             try took(result.states.enumerated().map { index, state in
                 var state = state
                 state.name = "\(scenario.name) on \(scenario.profile), \(index + 1)"
@@ -139,11 +141,12 @@ enum VirtualSweep {
             report.profiles[scenario.profile] = profile
             guard !result.problems.isEmpty else { continue }
             report.failedCases += 1
+            report.failed.append(scenario.name)
             guard report.failures.count < 3 else { continue }
-            let smallest = smallest(scenario, with: result.problems[0])
+            let smallest = smallest(scenario, with: result.problems[0], isStrict: isStrict)
             report.failures.append(.init(
                 name: scenario.name, problems: result.problems, smallest: smallest,
-                problemsOfTheSmallest: VirtualRun.run(smallest).problems
+                problemsOfTheSmallest: VirtualRun.run(smallest, isStrict: isStrict).problems
             ))
         }
         for name in report.profiles.keys {
@@ -160,11 +163,11 @@ enum VirtualSweep {
     }
 
     /// Takes one thing after another out of a case for as long as the same kind of thing goes wrong.
-    static func smallest(_ scenario: VirtualScenario, with problem: String) -> VirtualScenario {
+    static func smallest(_ scenario: VirtualScenario, with problem: String, isStrict: Bool = false) -> VirtualScenario {
         let kind = kind(problem)
         var best = scenario
         search: while true {
-            for next in smaller(best) where VirtualRun.run(next).problems.contains(where: { Self.kind($0) == kind }) {
+            for next in smaller(best) where VirtualRun.run(next, isStrict: isStrict).problems.contains(where: { Self.kind($0) == kind }) {
                 best = next
                 continue search
             }
@@ -173,6 +176,11 @@ enum VirtualSweep {
             return best
         }
     }
+
+    private static let figures: [WritableKeyPath<VirtualScenario.Timing, Double?>] = [
+        \.logDelay, \.answerTakes, \.queuesNextAfter, \.buffersBeforeEnd, \.nextAfterEnd, \.skipToBuffering, \.bufferingToReport,
+        \.backToQueueing, \.queueingToBuffering, \.namesAfter, \.positionAfter, \.answersAfter, \.startsAfterDevice, \.musicIsOffFor
+    ]
 
     private static func smaller(_ scenario: VirtualScenario) -> [VirtualScenario] {
         var all: [VirtualScenario] = []
@@ -188,6 +196,12 @@ enum VirtualSweep {
         }
         for index in scenario.acts.indices.reversed() { add { $0.acts.remove(at: index) } }
         add { $0.timing = .init() }
+        // Where not all of Music's figures can go, one after another.
+        for figure in figures { add { $0.timing[keyPath: figure] = nil } }
+        add { $0.timing.answersMeanwhile = nil }
+        add { $0.timing.isToldOfEachStart = nil }
+        add { $0.timing.reportsAsItLetsGo = nil }
+        add { $0.timing.musicIsOffThroughout = nil }
         add { $0.options.hold = false }
         add { $0.options.atLeast24Bits = false }
         add { $0.options.matchBitDepth = true }

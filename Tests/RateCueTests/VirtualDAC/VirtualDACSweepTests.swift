@@ -21,6 +21,15 @@ struct VirtualDACSweepTests {
         }
     }
 
+    /// Several things within moments of each other, which the seeds above keep apart.
+    @Test(arguments: VirtualScenario.QuickDeeds.allCases)
+    func theFirstSeedsOfQuickDeeds(_ kind: VirtualScenario.QuickDeeds) async {
+        for seed in UInt64(0)..<6 {
+            #expect(VirtualRun.run(VirtualScenario(kind, seed: seed), isStrict: true).problems == [], "seed \(seed)")
+            await Task.yield()
+        }
+    }
+
     /// The same case twice is the same run, to the last line and the microsecond.
     @Test(arguments: [UInt64(3), 11, 19])
     func theSameSeedGivesTheSameRun(_ seed: UInt64) async {
@@ -110,12 +119,20 @@ struct VirtualDACSweepTests {
         let path = try #require(Self.asked["RATECUE_VIRTUAL_DAC_REPORT"])
         var report: VirtualReport, states: [String] = []
         func take(_ all: [VirtualState]) throws { states += try all.map { try $0.line } }
+        let first = Self.asked["RATECUE_VIRTUAL_DAC_SEED"].flatMap(UInt64.init) ?? 1
         if let replay = Self.asked["RATECUE_VIRTUAL_DAC_REPLAY"] {
             let lines = try String(contentsOfFile: replay, encoding: .utf8).split(separator: "\n").filter { $0.hasPrefix("{") }
             let scenarios = try lines.map { try JSONDecoder().decode(VirtualScenario.self, from: Data($0.utf8)) }
-            report = try VirtualSweep.report(of: scenarios, source: "from a file", took: take)
+            let isStrict = Self.asked["RATECUE_VIRTUAL_DAC_STRICT"] != nil
+            report = try VirtualSweep.report(of: scenarios, source: "from a file", isStrict: isStrict, took: take)
+        } else if let name = Self.asked["RATECUE_VIRTUAL_DAC_QUICK"] {
+            let kind = try #require(VirtualScenario.QuickDeeds(rawValue: name))
+            let cases = Self.asked["RATECUE_VIRTUAL_DAC_CASES"].flatMap(UInt64.init) ?? 200
+            report = try VirtualSweep.report(
+                of: (first..<first + cases).lazy.map { VirtualScenario(kind, seed: $0) },
+                source: "quick deeds (\(name)) from seed \(first) on", isStrict: true, took: take
+            )
         } else {
-            let first = Self.asked["RATECUE_VIRTUAL_DAC_SEED"].flatMap(UInt64.init) ?? 1
             let changes = Self.asked["RATECUE_VIRTUAL_DAC_CHANGES"].flatMap(Int.init) ?? 1_000
             report = try VirtualSweep.report(
                 of: (first...).lazy.map { VirtualScenario(seed: $0) }, source: "from seed \(first) on",
