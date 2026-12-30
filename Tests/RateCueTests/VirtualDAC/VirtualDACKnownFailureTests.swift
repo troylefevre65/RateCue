@@ -4,8 +4,8 @@ import Testing
 @testable import RateCuePlatform
 
 /// What RateCue is known to get wrong with the made-up device. Each case was found by made-up cases, with deeds within moments of each
-/// other or with a Music that is slower than a seed makes it, and none with the real Music. No release waits for them, and they are
-/// recorded as failures all the same: here, and in the engineer's guide under "Known failures".
+/// other, with a Music that is slower than a seed makes it or with one that gives no answer for longer, and none with the real Music.
+/// No release waits for them, and they are recorded as failures all the same: here, and in the engineer's guide under "Known failures".
 ///
 /// The cases are in `Tests/virtual-dac-known-failures.jsonl`, each as small as it could be made, and `Scripts/virtual-dac.sh replay`
 /// takes that file too, with `strict`. A line says as well what goes wrong in its case, under `wrong`, in the judge's own words. Where a

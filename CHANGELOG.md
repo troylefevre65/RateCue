@@ -6,7 +6,7 @@ Notable changes to RateCue. The format follows [Keep a Changelog](https://keepac
 
 ### Changed
 
-- **For developers: the made-up device has cases of quick deeds, and what is known to fail there is recorded.** `sh Scripts/virtual-dac.sh quick` makes cases in which two to five things come within moments of each other, and judges them more strictly than a sweep's. Seven cases in which RateCue leaves the made-up device wrong, or shows less of a track than it could, are in `Tests/virtual-dac-known-failures.jsonl` and in [the engineer's guide](DEVELOPER-ENGINEER.md#a-made-up-device) under "Known failures", and a test tells when one comes right. None was seen with the real Music. The count of moments that is run before a release is in `Scripts/moments`. Nothing of what RateCue does has changed.
+- **For developers: the made-up device has cases of quick deeds, and what is known to fail there is recorded.** `sh Scripts/virtual-dac.sh quick` makes cases in which two to five things come within moments of each other, and judges them more strictly than a sweep's. Eight cases in which RateCue leaves the made-up device wrong, or shows less of a track than it could, are in `Tests/virtual-dac-known-failures.jsonl` and in [the engineer's guide](DEVELOPER-ENGINEER.md#a-made-up-device) under "Known failures", and a test tells when one comes right. None was seen with the real Music. The count of moments that is run before a release is in `Scripts/moments`. Nothing of what RateCue does has changed.
 
 ## [0.11.6] - 2026-12-29
 
