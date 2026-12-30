@@ -173,6 +173,32 @@ struct VirtualDACFaultTests {
         #expect(problems == [])
     }
 
+    /// The same where a skip brings the track. Music gives no answer from the skip until the item begins, so a silence that begins
+    /// before the track does costs the looks all the same. Through 0.11.5 one of 1.2 s was enough, from 0.4 s before the track
+    /// to 0.15 s after it. By the step, for the moment at which the silence begins.
+    @Test func aMusicThatIsSilentAsATrackComesBySkipIsAskedAgainSoon() async {
+        var wrong: [Int] = [], problems: [String] = []
+        for milliseconds in stride(from: -400, through: 400, by: 50) {
+            let bench = Bench(.a, at: .init(rate: 44_100, depth: 16), tracks: [track("one", 44_100, 16), track("two", 96_000, 24)])
+            bench.music.timing.answerTakes = 0.015
+            bench.start()
+            bench.run(6)
+            let untilHeard = bench.music.timing.skipToBuffering + bench.music.timing.bufferingToReport
+            bench.clock.after(max(0, untilHeard + Double(milliseconds) / 1_000)) { [weak bench] in
+                guard let bench else { return }
+                bench.music.answersNothingUntil = bench.clock.now + 1.2
+            }
+            bench.tell { $0.skip() }
+            bench.run(8)
+            bench.finish()
+            if summary(bench.writes) != ["dac format 96000/24"] || !bench.isAligned { wrong.append(milliseconds) }
+            problems += bench.problems
+            await Task.yield()
+        }
+        #expect(wrong == [], "the milliseconds from the track's beginning, where the device was not set once")
+        #expect(problems == [])
+    }
+
     // MARK: What is not RateCue's to set
 
     /// A screen with sound, a device with one rate, and one whose rate cannot be set are left alone.
