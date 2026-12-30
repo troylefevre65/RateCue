@@ -558,7 +558,11 @@ an assistant would be told the access was on while every read was refused.
 - Declare a tool output schema; return structured content with a compatible
   serialized-text fallback. Malformed JSON-RPC, unsupported methods and invalid
   protocol requests use protocol errors; source failures use tool results with
-  `isError: true` and allowlisted, actionable messages. Follow the negotiated
+  `isError: true` and allowlisted, actionable messages. A call of a tool that
+  is not offered is a protocol error (`-32602`). Arguments that do not fit a
+  tool's input schema are a tool result with `isError: true` that carries that
+  schema and nothing of what was sent, so that a model can put them right, as
+  MCP `2025-11-25` has it. Neither carries anything out. Follow the negotiated
   MCP version's lifecycle and cancellation semantics rather than inventing
   responses to notifications.
 - Initial implementation limits: one in-flight call, at most four calls per
