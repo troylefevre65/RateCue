@@ -4,7 +4,9 @@
   <img src="Branding/RateCue-Icon-1024.png" alt="RateCue icon" width="160">
 </p>
 
-<p align="center"><strong>See what Apple Music is really playing, and keep your DAC in step with it.</strong></p>
+<p align="center"><strong>The right sample rate, on cue.</strong></p>
+
+<p align="center">See what Apple Music is really playing, and keep your DAC in step with it.</p>
 
 <p align="center">
   <a href="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml"><img src="https://github.com/troylefevre65/RateCue/actions/workflows/check.yml/badge.svg" alt="macOS checks"></a>
