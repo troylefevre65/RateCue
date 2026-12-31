@@ -158,6 +158,12 @@ No. It changes the DAC just before the current track ends, using a lead time you
 
 **Switch Ahead of Track Change** is in beta and off by default.
 
+<p align="center">
+  <img src="Branding/RateCue-Switch-Ahead.png" alt="The list under Switch Ahead of Track Change in RateCue 0.11.6: Off, At the Predicted Track End, which is ticked, and 150, 300 or 500 ms Before the Predicted Track End. Below a line is Pause Music While the Device Switches (Beta), also ticked." width="324">
+</p>
+
+<p align="center"><em>The choices in 0.11.6, with the switch set for the predicted end of the track and the pause turned on. The blue line is only where the pointer was.</em></p>
+
 ### What happens on a gapless album?
 
 It depends on the format.
