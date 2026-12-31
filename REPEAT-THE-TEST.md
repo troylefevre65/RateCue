@@ -9,11 +9,11 @@ You need two songs, one at 44.1 kHz and one at 192 kHz, and a USB or Thunderbolt
 | | |
 | --- | --- |
 | Filmed | Dec 30, 2026, in one take. RateCue made both changes itself |
-| RateCue | 0.11.6 |
-| Mac and macOS | *Still to come from the Mac that was filmed* |
-| DAC | One Schiit Yggdrasil. *What is between it and the Mac is still to come* |
-| RateCue's settings | *Still to come* |
-| Music's settings | *Still to come* |
+| RateCue | 0.11.6 (build 44) |
+| Mac and macOS | Mac mini with M2 and 8 GB (Mac14,3), macOS 27.3.1 (26C91) |
+| DAC | The Mac by USB to a Schiit Eitr 2, and from there to one Schiit Yggdrasil, whose lights are in the film |
+| RateCue's settings | **MIDI Setup Switcher** and **Match Bit Depth** on, **Switch Ahead of Track Change** at **At the Predicted Track End**. Three more were on that are off unless you turn them on: **Pause Music While the Device Switches**, **Switch for the Stream Music Steps Up To**, and **At Least 24 Bits When Music Changes the Level**. RateCue does not pause Music for a skip or a step back, with that option or without it |
+| Music's settings | **Lossless audio** on, streaming at the highest quality, **Sound Check** off. The songs were streamed |
 
 The two songs, both from Apple Music in the United States:
 
@@ -22,7 +22,7 @@ The two songs, both from Apple Music in the United States:
 | First | Diamond Girl | Seals & Crofts | *Still to come* | 44.1 kHz / 16-bit |
 | Second | All Mixed Up | The Cars | *Still to come* | 192 kHz / 24-bit |
 
-**The edition matters.** Apple Music can have the same song on several albums, in different formats, and can replace a file at any time. Before you begin, play each song and look at **Track Format** in RateCue's menu. If it says something else than the table, choose another edition or another song. Any pair at these two rates tests the same thing.
+**The edition matters.** Apple Music can have the same song on several albums, in different formats, and can replace a file at any time. Before you begin, play each song and look at **Track Format** in RateCue's menu. If it says something else than the table, choose another edition or another song. Any pair at these two rates tests the same thing. If you have bought one of the songs, Music may play your copy instead, at another rate.
 
 ## Set up
 
@@ -41,7 +41,7 @@ Both of RateCue's switching options are in beta and off until you turn them on. 
 2. Point a camera at the DAC's lights, fixed in place. 60 pictures a second show the dark time to about 0.02 s, 30 to about 0.03 s.
 3. Play the first song for 10 seconds or more.
 4. Skip to the second. Wait 10 seconds or more.
-5. Go back to the first. Music may need the button twice: the first press can go to the start of the song that plays.
+5. Go back to the first. Once some seconds of a song have played, Music's button for the previous song starts the *same* song over, so press it twice. In the film the two presses were 0.57 s apart.
 6. Do it again, as often as you have patience for. One change says little about the next one.
 
 ## Read the result
@@ -73,7 +73,9 @@ To count from the command, add the first number to each of the others.
 | Music's decoder reported the song | 103 ms | 1,236 ms |
 | The DAC's lights were dark for | 0.87 s | 0.78 s |
 
-The film and the log were joined afterwards, to about 0.1 s.
+On the step back the times count from the second press, the one that went to the song before. The film and the log were joined afterwards, to about 0.1 s.
+
+**Why the step back takes longer.** On a skip the next song is already prepared, and RateCue has its format when Music logs the command. On a step back Music makes a new item for the song before, and RateCue waits until Music has selected that item's stream. The guide for developers has [the wait on earlier steps back](DEVELOPER-ENGINEER.md#midi-setup-switcher), 332 to 492 ms over seven of them on Dec 4, 2026.
 
 **Over 20 changes each way:** *still to come, with the smallest, the middle and the largest value of each, and every change counted.*
 
