@@ -3590,8 +3590,10 @@ read ends. The wording is in
 so the menu, the alert, the log and the command say the same thing.
 
 <p align="center">
-  <img src="Branding/RateCue-Developer-Mode.png" alt="The Developer Mode menu of RateCue 0.11.6. It shows the StreamWatch collector running and the agent stopped, the model in use, whose endpoint cannot be reached, the report's age, and counts of observed tracks, cycles and findings. Below are commands to stop and restart the collector, to start and restart the agent, to choose its model and check the model's endpoint, to open StreamWatch's report and the week's masters, to copy the status and to refresh it." width="413">
+  <img src="Branding/RateCue-Developer-Mode.png" alt="The Developer Mode menu of RateCue 0.11.6. It shows the StreamWatch collector running and the agent stopped, the model in use, whose endpoint cannot be reached, the report's age, and counts of observed tracks, cycles and findings. Below are commands to stop and restart the collector, to start and restart the agent, to choose its model and check the model's endpoint, to open StreamWatch's report and the week's masters, to copy the status and to refresh it." width="408">
 </p>
+
+<p align="center"><em>Developer Mode in 0.11.6, with the collector running and the agent stopped. The blue line is only where the pointer was.</em></p>
 
 Control goes through `launchctl` and nothing else ([`StreamWatchDeveloper.swift`](Sources/RateCuePlatform/StreamWatchDeveloper.swift)). The two services are `com.streamwatch.collector` and `com.streamwatch.agent`. StreamWatch's optional [DAC sensors](https://github.com/troylefevre65/StreamWatch/blob/main/DEVELOPER-ENGINEER.md#the-dac-sensors) are a third, `com.streamwatch.sensors`, which RateCue does not show or control. Start is `launchctl bootstrap gui/<uid>` with the property list in `~/Library/LaunchAgents`, stop is `launchctl bootout`, and status comes from `launchctl print`. launchd answers `bootout` while the program is still ending, and refuses to load the service again before it is gone (`Bootstrap failed: 5: Input/output error`), so a stop and a restart wait for that, ten seconds at the most. On Dec 25, 2026, with macOS 27.3.1, a trial program that took a second to end was gone 1.15 seconds after `bootout`, and one that never ended was killed after 5.16.
 
