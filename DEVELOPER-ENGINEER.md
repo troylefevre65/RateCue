@@ -3419,7 +3419,7 @@ The two distances count as they are shown, with one decimal. Music's peaks lie 1
 
 `menu-status` carries `masterLoudness`, `masterLoudestPassage` and `masterTruePeak`, as Music has them and not rounded. Each is absent when it is not known. `decoder-status` gives them for the latest item of either player, as `loudness`, `loudestPassage` and `truePeak` in `master`. The MCP tool `ratecue_get_format` returns the three, and **Copy Diagnostics** has the line **Master of the track**.
 
-**Over a week.** [StreamWatch](https://github.com/troylefevre65/StreamWatch) after 0.4.0 stores these numbers for every play and makes a page of the last seven days: the loudest masters, the most dynamic ones, and what Music turned each of them to. The page names the tracks, so it stays on the Mac that plays. **Advanced Diagnostics → Developer Mode → Open the Week's Masters** opens it, and `developer masters` says where it is. The MCP adapter says nothing of it.
+**Over a week.** [StreamWatch](https://github.com/troylefevre65/StreamWatch) stores these numbers for every play since its 0.5.0, and makes a page of the last seven days: the loudest masters, the most dynamic ones, and what Music turned each of them to. The page names the tracks, so it stays on the Mac that plays. **Advanced Diagnostics → Developer Mode → Open the Week's Masters** opens it, and `developer masters` says where it is. The MCP adapter says nothing of it.
 
 **What it does not cover.** An account that reads through the [log helper](#the-log-helper) needs the helper installed again: one installed before version 16 of the parser does not relay the record.
 
