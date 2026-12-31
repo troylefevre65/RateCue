@@ -20,7 +20,7 @@ The two songs, both from Apple Music in the United States:
 | | Song | Artist | Album | Format |
 | --- | --- | --- | --- | --- |
 | First | Diamond Girl | Seals & Crofts | *Diamond Girl* | 44.1 kHz / 16-bit |
-| Second | All Mixed Up | The Cars | *The Cars* | 192 kHz / 24-bit |
+| Second | All Mixed Up | The Cars | *The Cars*, 1978 | 192 kHz / 24-bit |
 
 **The edition matters.** Apple Music can have the same song on several albums, in different formats, and can replace a file at any time. Before you begin, play each song and look at **Track Format** in RateCue's menu. If it says something else than the table, choose another edition or another song. Any pair at these two rates tests the same thing. If you have bought one of the songs, Music may play your copy instead, at another rate.
 
@@ -65,7 +65,7 @@ The songs used here, one for each rate, all streamed from Apple Music in the Uni
 | 88.2 kHz / 24-bit | The Rising | Bruce Springsteen | *The Rising*, 2002 |
 | 96 kHz / 24-bit | Like a Rolling Stone | Bob Dylan | *Highway 61 Revisited*, 1965 |
 | 176.4 kHz / 24-bit | Blue Rondo à la Turk | The Dave Brubeck Quartet | *Time Out*, 1959 |
-| 192 kHz / 24-bit | All Mixed Up | The Cars | *The Cars* |
+| 192 kHz / 24-bit | All Mixed Up | The Cars | *The Cars*, 1978 |
 
 ## Read the result
 
@@ -112,7 +112,8 @@ Every one of the 30 changes between two of the six rates, at least twice each. I
 
 - **The DAC's own lights showed the right rate after all 80.** This film has 24 pictures a second, so the times of the lights are no finer than 0.04 s.
 - **The lights took about 0.9 s at 40 of the changes and about 1.2 s at the other 40,** with nothing in between. Why is not known.
-- **At five changes the lights showed another rate for about a quarter of a second** before the new one: on a skip from 192 to 88.2 kHz, for example, 176.4. Why is not known either.
+- **At four changes the lights showed another rate for about a quarter of a second** before the new one: 176.4 kHz at changes 6 and 8, 44.1 at 17 and 88.2 at 72. At change 80 the new rate's lights came on, went dark for 0.8 s and came back. Why is not known either.
+- **Music's decoder reported the song after about 0.1 s on every skip from *Diamond Girl* to *All Mixed Up*,** and after about 0.9 s on all other skips. Why is not known.
 - **Two to four of each change are too few** to say that one change is quicker than another.
 
 <details><summary>All 80. The lights in seconds, all else in ms since Music logged the command</summary>
