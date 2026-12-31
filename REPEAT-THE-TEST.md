@@ -91,6 +91,67 @@ On the step back the times count from the second press, the one that went to the
 
 **Why the step back takes longer.** On a skip the next song is already prepared, and RateCue has its format when Music logs the command. On a step back Music makes a new item for the song before, and RateCue waits until Music has selected that item's stream. The guide for developers has [the wait on earlier steps back](DEVELOPER-ENGINEER.md#midi-setup-switcher), 332 to 492 ms over seven of them on Dec 4, 2026.
 
+**Over 20 changes each way,** the same evening, with the two songs of the film. Each cell has the smallest, the middle and the largest value, in ms since Music logged the command:
+
+| | 44.1 to 192 kHz, on a skip (20) | 192 to 44.1 kHz, on a step back (20) |
+| --- | --- | --- |
+| RateCue decided | 1 / 2 / 5 | 286 / 333.5 / 544 |
+| RateCue sent the new format | 13 / 17.5 / 22 | 292 / 340.5 / 557 |
+| macOS confirmed it | 161 / 222 / 239 | 502 / 558.5 / 768 |
+| Music's decoder reported the song | 95 / 104 / 117 | 1,142 / 1,204.5 / 1,429 |
+
+- **All 40 went right.** RateCue set the DAC ahead of the song each time, and Music's decoder then reported the format that had been set.
+- **The DAC's lights were not filmed in this run,** so how long they were dark is known for the two changes of the film alone.
+- **A script gave the commands,** `next track` and `previous track`, one change every 12 seconds. A step back is two commands 0.6 s apart, and the times count from the second.
+- **Every change of the run is counted.** Before it came a try that stopped after one command, because the script had given Music a queue of one song, and a few single commands to try the mended script. Those are not among the 40.
+
+<details><summary>All 40, in ms since Music logged the command</summary>
+
+| No. | Command | Decided | Sent | Confirmed | Decoder |
+| --- | --- | --- | --- | --- | --- |
+| 1 | skip | 2 | 14 | 217 | 108 |
+| 2 | step back | 329 | 338 | 557 | 1203 |
+| 3 | skip | 2 | 17 | 221 | 103 |
+| 4 | step back | 325 | 333 | 541 | 1190 |
+| 5 | skip | 2 | 22 | 239 | 114 |
+| 6 | step back | 434 | 443 | 650 | 1289 |
+| 7 | skip | 2 | 19 | 229 | 95 |
+| 8 | step back | 333 | 340 | 563 | 1199 |
+| 9 | skip | 2 | 17 | 228 | 104 |
+| 10 | step back | 307 | 314 | 523 | 1167 |
+| 11 | skip | 4 | 18 | 222 | 117 |
+| 12 | step back | 329 | 337 | 543 | 1206 |
+| 13 | skip | 2 | 19 | 218 | 104 |
+| 14 | step back | 339 | 347 | 567 | 1245 |
+| 15 | skip | 2 | 18 | 223 | 104 |
+| 16 | step back | 305 | 313 | 523 | 1201 |
+| 17 | skip | 1 | 13 | 225 | 104 |
+| 18 | step back | 334 | 341 | 562 | 1238 |
+| 19 | skip | 2 | 21 | 161 | 105 |
+| 20 | step back | 294 | 302 | 519 | 1142 |
+| 21 | skip | 1 | 15 | 211 | 108 |
+| 22 | step back | 303 | 310 | 544 | 1200 |
+| 23 | skip | 3 | 22 | 168 | 110 |
+| 24 | step back | 437 | 447 | 682 | 1311 |
+| 25 | skip | 2 | 20 | 235 | 102 |
+| 26 | step back | 342 | 351 | 560 | 1218 |
+| 27 | skip | 3 | 16 | 222 | 105 |
+| 28 | step back | 295 | 303 | 509 | 1152 |
+| 29 | skip | 2 | 14 | 183 | 106 |
+| 30 | step back | 351 | 359 | 580 | 1206 |
+| 31 | skip | 2 | 21 | 225 | 98 |
+| 32 | step back | 286 | 292 | 502 | 1186 |
+| 33 | skip | 1 | 15 | 235 | 111 |
+| 34 | step back | 335 | 343 | 557 | 1193 |
+| 35 | skip | 1 | 13 | 220 | 101 |
+| 36 | step back | 353 | 362 | 572 | 1219 |
+| 37 | skip | 1 | 17 | 224 | 104 |
+| 38 | step back | 373 | 382 | 593 | 1243 |
+| 39 | skip | 5 | 18 | 221 | 99 |
+| 40 | step back | 544 | 557 | 768 | 1429 |
+
+</details>
+
 **Over every change between the rates, twice, and 10 steps back:** *still to come, with the smallest, the middle and the largest value of each, and every change counted.*
 
 ## What should be the same for you, and what may not
