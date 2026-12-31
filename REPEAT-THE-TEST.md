@@ -44,6 +44,20 @@ Both of RateCue's switching options are in beta and off until you turn them on. 
 5. Go back to the first. Once some seconds of a song have played, Music's button for the previous song starts the *same* song over, so press it twice. In the film the two presses were 0.57 s apart.
 6. Do it again, as often as you have patience for. One change says little about the next one.
 
+## Every change between the rates
+
+Two songs show two changes. With one song for each rate you can go through all of them, and this order makes every change from one rate to another exactly once, each by one skip:
+
+| Rates | Changes | Order, in kHz |
+| --- | --- | --- |
+| Four | 12 | 44.1, 192, 96, 192, 48, 192, 44.1, 96, 48, 96, 44.1, 48, 44.1 |
+| Five | 20 | 44.1, 192, 96, 192, 88.2, 192, 48, 192, 44.1, 96, 88.2, 96, 48, 96, 44.1, 88.2, 48, 88.2, 44.1, 48, 44.1 |
+| Six | 30 | 44.1, 192, 176.4, 192, 96, 192, 88.2, 192, 48, 192, 44.1, 176.4, 96, 176.4, 88.2, 176.4, 48, 176.4, 44.1, 96, 88.2, 96, 48, 96, 44.1, 88.2, 48, 88.2, 44.1, 48, 44.1 |
+
+Put the songs in a playlist in that order, each as often as it comes, with shuffle off. Leave out a rate that your DAC does not take.
+
+The songs used here, one for each rate: *still to come, with artist, album edition and format.*
+
 ## Read the result
 
 **The rate** is on the DAC. Many show a number. The Yggdrasil lights two lamps together: "44" and "x1" for 44.1 kHz, "48" and "x4" for 192 kHz. Such lights show the rate and not the bit depth.
@@ -77,7 +91,7 @@ On the step back the times count from the second press, the one that went to the
 
 **Why the step back takes longer.** On a skip the next song is already prepared, and RateCue has its format when Music logs the command. On a step back Music makes a new item for the song before, and RateCue waits until Music has selected that item's stream. The guide for developers has [the wait on earlier steps back](DEVELOPER-ENGINEER.md#midi-setup-switcher), 332 to 492 ms over seven of them on Dec 4, 2026.
 
-**Over 20 changes each way:** *still to come, with the smallest, the middle and the largest value of each, and every change counted.*
+**Over every change between the rates, twice, and 10 steps back:** *still to come, with the smallest, the middle and the largest value of each, and every change counted.*
 
 ## What should be the same for you, and what may not
 
