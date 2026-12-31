@@ -16,10 +16,10 @@
 </p>
 
 <p align="center">
-  <img src="Branding/RateCue-Menu.png" alt="The RateCue menu on macOS. The menu bar shows RateCue's mark, a waveform joined to a target ring, and reads 96 kHz / 24-bit in green. The menu shows the track format confirmed by Music's decoder, the next track's format, and the DAC matching the track." width="424">
+  <img src="Branding/RateCue-Menu.png" alt="The menu of RateCue 0.11.6 on macOS. The menu bar shows RateCue's mark, a waveform joined to a target ring, then 96 kHz / 24-bit in green and a violet arrow that points down. The menu says that the format is confirmed by Music's decoder, how loud the track was mastered, which format comes next, that the DAC matches the track, and that Music turns this track down to 61%, so that 23.3 of its 24 bits get through. Below are the settings, with MIDI Setup Switcher turned on." width="522">
 </p>
 
-<p align="center"><em>The menu as it was in 0.4.0. It has had more in it since.</em></p>
+<p align="center"><em>The menu of 0.11.6. Green says that Music's decoder confirmed the format, and the Status line says that the DAC is set to match it. The violet arrow says that Music itself turns this track down. Several options are turned on. Of those ticked here, only <strong>Match Bit Depth</strong> and <strong>Keep Alerts Off the Output Device</strong> are on by default.</em></p>
 
 RateCue is a macOS menu bar app and command-line toolkit for Apple Music listeners with an external DAC. It shows the sample rate and bit depth of the track that is playing, says how it knows, shows the format of the track that comes next, and can set the DAC to match.
 
@@ -42,7 +42,7 @@ The [installation guide](INSTALL.md) covers the permissions macOS asks for, upda
 
 - **The format in plain words.** `96 kHz / 24-bit` in the menu bar: green when Music's own decoder confirms it, amber with `≈` when it is an estimate.
 - **What comes next.** Music buffers the next track early; RateCue shows the format it chose before the track starts.
-- **A DAC that follows the music.** The MIDI Setup Switcher, in beta, sets the device's sample rate and bit depth when the track's format changes, optionally just ahead of the track change.
+- **A DAC that follows the music.** The MIDI Setup Switcher, in beta, sets the device's sample rate and bit depth when the track's format changes, optionally [just ahead of the track change](FAQ.md#does-switch-ahead-wait-for-a-gap-between-songs).
 - **Evidence you can inspect.** Every reading names its source. Track format, device setting, output route and bit-perfect status are never mixed up.
 - **Scriptable.** The same executable is a CLI with JSON output, built for repeatable checks.
 - **A remote, if you want one.** [RateCue Remote](https://github.com/troylefevre65/RateCue-Remote) is a separate project of mine, and a development preview too. From a phone or a tablet you control Music on the Mac, search Apple Music, and see the format that RateCue shows. RateCue works without it.
