@@ -19,7 +19,7 @@
   <img src="Branding/RateCue-Menu.png" alt="The menu of RateCue 0.11.6 on macOS. The menu bar shows RateCue's mark, a waveform joined to a target ring, then 96 kHz / 24-bit in green and a violet arrow that points down. The menu says that the format is confirmed by Music's decoder, how loud the track was mastered, which format comes next, that the DAC matches the track, and that Music turns this track down to 61%, so that 23.3 of its 24 bits get through. Below are the settings, with MIDI Setup Switcher turned on." width="522">
 </p>
 
-<p align="center"><em>The menu of 0.11.6. Green says that Music's decoder confirmed the format, and the Status line says that the DAC is set to match it. The violet arrow says that Music itself turns this track down. Several options are turned on here. Of those ticked here, only <strong>Match Bit Depth</strong> and <strong>Keep Alerts Off the Output Device</strong> are on by default.</em></p>
+<p align="center"><em>The menu of 0.11.6. Green says that Music's decoder confirmed the format, and the Status line says that the DAC is set to match it. The violet arrow says that Music itself turns this track down. Several options are turned on. Of those ticked here, only <strong>Match Bit Depth</strong> and <strong>Keep Alerts Off the Output Device</strong> are on by default.</em></p>
 
 RateCue is a macOS menu bar app and command-line toolkit for Apple Music listeners with an external DAC. It shows the sample rate and bit depth of the track that is playing, says how it knows, shows the format of the track that comes next, and can set the DAC to match.
 
