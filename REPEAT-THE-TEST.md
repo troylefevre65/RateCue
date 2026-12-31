@@ -27,10 +27,10 @@ The two songs, both from Apple Music in the United States:
 ## Set up
 
 1. In Music's settings, under **Playback**, turn on **Lossless audio** and choose **Hi-Res Lossless** for streaming.
-2. [Install RateCue](INSTALL.md) and turn on **Monitor Apple Music**.
+2. [Install RateCue](INSTALL.md) and turn on **Monitor Apple Music**. RateCue confirms a format from Music's records in the system log, and macOS lets only an administrator account read that log. From a standard account, install the [log helper](INSTALL.md#the-log-helper-for-an-account-that-is-not-an-administrator) first. Without it every format stays an amber estimate, and you may see no change at the DAC.
 3. Choose your DAC under **Select Output Device**, and let Music play to it.
 4. Turn on **MIDI Setup Switcher** and leave **Match Bit Depth** on.
-5. Turn on **Switch Ahead of Track Change** to have the device set on a skip before the new song starts. Without it RateCue waits for Music's decoder, and the change comes a moment into the song.
+5. Under **Switch Ahead of Track Change** choose **At the Predicted Track End**, as in the film, to have the device set on a skip before the new song starts. Without it RateCue waits for Music's decoder, and the change comes a moment into the song.
 6. Quit other apps that play to the DAC or change its rate. RateCue does not write to a device that another app plays to.
 
 Both of RateCue's switching options are in beta and off until you turn them on. **Your DAC is silent for a moment at each change.** Begin with the amplifier turned down.
