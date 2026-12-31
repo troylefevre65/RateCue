@@ -247,6 +247,7 @@ Use **Advanced Diagnostics → Copy Diagnostics** for a status summary designed 
 
 - [Installing RateCue](INSTALL.md): download, first launch, permissions, updating and uninstalling.
 - [FAQ](FAQ.md): short answers to common questions about the display, switching, gapless albums and permissions.
+- [Repeat this test](REPEAT-THE-TEST.md): the film of a DAC going from 44.1 to 192 kHz and back, with what you need to see the same with yours.
 - [How RateCue compares](COMPARISON.md): what it does differently from LosslessSwitcher and other rate switchers, and where they are ahead.
 - [For developers and engineers](DEVELOPER-ENGINEER.md): the architecture, detection and confirmation in detail, Core Audio reads and writes, the command reference, Developer Mode, RateCue Remote's helper and the MCP adapter.
 - [How Apple Music behaves](MUSIC-BEHAVIOR.md): what RateCue has seen Music do, in one page: each behavior with its dates and counts, what was seen once or never explained, and what was never looked at.
