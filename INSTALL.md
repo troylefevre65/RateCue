@@ -2,7 +2,7 @@
 
 RateCue is a menu bar app. Installing it is a download and one approval. It adds no audio driver and no background service, and it never sits in the audio path.
 
-**You need** a Mac with macOS 15 or later, Apple silicon or Intel, and the Music app. A DAC is optional: without one, RateCue still shows what is playing.
+**You need** a Mac with macOS 15 or later, Apple silicon or Intel, and the Music app. **With Music it has been tried on macOS 27.2 to 27.3.1 alone.** On an older one it may not find in Music's log what it goes by: formats then stay estimates, and the DAC is left as it is. A DAC is optional: without one, RateCue still shows what is playing.
 
 ## Install
 
