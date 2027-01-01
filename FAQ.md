@@ -152,7 +152,7 @@ On a standard account, the RateCue menu tells you this and offers a **log helper
 
 No. Switching is off until you choose your DAC under **Select Output Device** and turn on **MIDI Setup Switcher**, which is in beta. Without it, RateCue shows you the format and leaves your DAC's format alone.
 
-It changes only a device that macOS lists as connected by USB or Thunderbolt. With any other, RateCue still shows the format, and the switcher does nothing. In 0.11.6 the menu does not say so.
+It changes only a device that macOS lists as connected by USB or Thunderbolt. With any other, RateCue still shows the format, and the switcher does nothing. In 0.11.6 the menu does not tell you when the device you chose is one that it cannot change.
 
 ### Does Switch Ahead wait for a gap between songs?
 
