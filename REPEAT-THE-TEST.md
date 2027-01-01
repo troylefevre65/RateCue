@@ -26,7 +26,7 @@ The two songs, both from Apple Music in the United States:
 
 ## Set up
 
-1. In Music's settings, under **Playback**, turn on **Lossless audio** and choose **Hi-Res Lossless** for streaming.
+1. In Music's settings, under **Playback**, turn on **Lossless audio** and choose **High Resolution Lossless** for streaming.
 2. [Install RateCue](INSTALL.md) and turn on **Monitor Apple Music**. RateCue confirms a format from Music's records in the system log, and macOS lets only an administrator account read that log. From a standard account, install the [log helper](INSTALL.md#the-log-helper-for-an-account-that-is-not-an-administrator) first. Without it every format stays an amber estimate, and you may see no change at the DAC.
 3. Choose your DAC under **Select Output Device**, and let Music play to it.
 4. Turn on **MIDI Setup Switcher** and leave **Match Bit Depth** on.
