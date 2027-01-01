@@ -152,11 +152,13 @@ On a standard account, the RateCue menu tells you this and offers a **log helper
 
 No. Switching is off until you choose your DAC under **Select Output Device** and turn on **MIDI Setup Switcher**, which is in beta. Without it, RateCue shows you the format and leaves your DAC's format alone.
 
+It changes only a device that macOS lists as connected by USB or Thunderbolt. With any other, RateCue still shows the format, and the switcher does nothing. In 0.11.6 the menu does not tell you when the device you chose is one that it cannot change.
+
 ### Does Switch Ahead wait for a gap between songs?
 
 No. It changes the DAC just before the current track ends, using a lead time you choose. Sample rate and bit depth are set together.
 
-**Switch Ahead of Track Change** is in beta and off by default.
+**Switch Ahead of Track Change** is in beta and off by default. To find it, turn on **MIDI Setup Switcher** in the RateCue menu first. Switch Ahead then stands beneath it. While the switcher is off, the menu does not show it.
 
 <p align="center">
   <img src="Branding/RateCue-Switch-Ahead.png" alt="The list under Switch Ahead of Track Change in RateCue 0.11.6: Off, At the Predicted Track End, which is ticked, and 150, 300 or 500 ms Before the Predicted Track End. Below a line is Pause Music While the Device Switches (Beta), also ticked." width="324">
