@@ -6,4 +6,4 @@ RateCue welcomes listeners, developers, and hardware reviewers of every backgrou
 - Keep discussion on topic. Support claims about formats or hardware with reproducible observations.
 - Do not harass, insult, or share anyone's private information.
 
-The maintainer may edit or remove contributions and restrict participation that violates this code. Report concerns privately to the maintainer through the contact options on the [maintainer's GitHub profile](https://github.com/troylefevre65).
+The maintainer may edit or remove contributions and restrict participation that violates this code. Report concerns privately by email to RateCue at [ratecue@icloud.com](mailto:ratecue@icloud.com). Only the maintainer reads it.

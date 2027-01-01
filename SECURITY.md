@@ -4,7 +4,7 @@ RateCue is a development preview. Security fixes are made on `main`; there are n
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through GitHub's [private vulnerability reporting](https://github.com/troylefevre65/RateCue/security/advisories/new). Do not open a public issue for a suspected vulnerability.
+Report vulnerabilities privately through GitHub's [private vulnerability reporting](https://github.com/troylefevre65/RateCue/security/advisories/new). That form takes a GitHub account. Without one, write to [ratecue@icloud.com](mailto:ratecue@icloud.com) instead. Do not open a public issue for a suspected vulnerability.
 
 Include the affected revision, macOS version, the minimal steps to reproduce, and the impact you observed. Redact track identifiers, personal file paths, device UIDs, and credentials.
 
