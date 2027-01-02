@@ -205,7 +205,7 @@ The converter. RateCue sets and reads back the device your Mac is connected to. 
 
 This is about that one DAC. RateCue sets only the device you chose under **Select Output Device**. Your Mac's speakers and any other output keep their own rates.
 
-**When you unplug the DAC,** RateCue writes nothing and chooses no other device. Once the DAC is back, RateCue sets it at the next track that needs another format, and not in the middle of the one that plays.
+**When you unplug the DAC,** RateCue writes nothing and chooses no other device.
 
 One case differs. With **Switch Ahead of Track Change** on, a DAC that was set for a track that then doesn't come gets back what it had.
 
