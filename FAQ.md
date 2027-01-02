@@ -199,6 +199,16 @@ USB and Thunderbolt devices, and only while Music is playing to the device and n
 
 The converter. RateCue sets and reads back the device your Mac is connected to. A DAC behind it follows on its own and reports nothing to the Mac, so any extra time it takes to lock is not something RateCue can measure.
 
+### What happens to my DAC when I quit RateCue, or unplug the DAC?
+
+**When you quit RateCue,** the DAC stays at the last format. RateCue puts nothing back: it writes nothing as it quits, and it doesn't keep what the DAC had before. The same goes for turning **MIDI Setup Switcher** off. The DAC keeps that format until something changes it: you in Audio MIDI Setup, or another app. If you go on playing through it, macOS converts whatever has another sample rate.
+
+This is about that one DAC. RateCue sets only the device you chose under **Select Output Device**. Your Mac's speakers and any other output keep their own rates.
+
+**When you unplug the DAC,** RateCue writes nothing and chooses no other device.
+
+One case differs. With **Switch Ahead of Track Change** on, a DAC that was set for a track that then doesn't come gets back what it had.
+
 ### Can I run RateCue and LosslessSwitcher together?
 
 You can, but let only one of them do the switching. Both change the device's sample rate, so each can undo the other's change. While RateCue's switching is on and LosslessSwitcher is open, RateCue shows a warning in its menu.
